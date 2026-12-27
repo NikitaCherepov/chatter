@@ -253,6 +253,35 @@ try {
         return <WidgetSurface><button onClick={increment}>{count}</button></WidgetSurface>;
       }
     });`);
+  virtualFiles.set(path.join(virtualRoot, 'Spatial.tsx'), `
+    import React from 'react';
+    import { SpatialObject, world, ui, useMessageEvents, useActivity, type SpatialHandle } from '@chatter/ui';
+    export function Foreground() {
+      useMessageEvents(e => { if (e.type === 'complete') console.log(e.anchor.id); });
+      return null;
+    }
+    export function WindowOverlay() {
+      const ref = React.useRef<SpatialHandle>(null);
+      const message = world.find('message-assistant');
+      if (message) { ui.transform(message, { rotation: 2 }); ui.release(message); }
+      const hit = world.nearestSurface({ x: 25, y: 80, direction: 'down', maxDistance: 500,
+        excludeSelf: true, size: { width: 80, height: 100 }, searchRadius: 60, sameDisplay: true, avoid: [] });
+      if (hit) {
+        const pin = world.attach(hit.anchor);
+        console.log(pin.current, pin.reason, pin.status);
+      }
+      const { composerFocused, typing, lastActivityAt } = useActivity();
+      const win = world.nearestSurface({ x: 25, y: 80, kind: 'window' });
+      // @ts-expect-error only cardinal directions are supported
+      world.nearestSurface({ x: 0, y: 0, direction: 'diagonal' });
+      return <SpatialObject ref={ref} draggable depth="auto" elevation="interactive"
+        proximity={120} onProximity={e => { if (e.type !== 'leave') console.log(e.direction.x, e.distance); }}
+        anchor={win?.anchor} position={{ x: 0, y: -100 }} collisions={{ kind: 'window' }}
+        onCollision={e => { if (e.normal.y < 0 && win) ref.current?.attach(win.anchor.windowId); }}
+        onInteraction={e => { if (e.type === 'click') ref.current?.resetPosition(); }}>
+        {hit?.edge} {hit?.distance}
+      </SpatialObject>;
+    }`);
   const editorProgram = ts.createProgram([...virtualFiles.keys()], compilerOptions, compilerHost);
   assert.deepEqual(ts.getPreEmitDiagnostics(editorProgram).filter((item: any) => item.category === ts.DiagnosticCategory.Error)
     .map((item: any) => ts.flattenDiagnosticMessageText(item.messageText, '\n')), [], 'generated @chatter/ui declarations type-check with the real React API');

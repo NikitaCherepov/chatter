@@ -11,6 +11,7 @@ export type Anchor = Partial<WidgetIdentity> & { regionId?: string; properties?:
 export type Scene = {
   view?: Point & { id: number; scale: number }; keepAlive?: boolean; widgetVisible?: boolean; desktop?: boolean;
   surface: number; origin: Point; scrollTop: number;
+  rowChanges?: { id: number; state: 'virtualized' | 'offscreen' | 'removed' }[];
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
   cursor: Point | null; anchors: Anchor[]; visible: boolean; intensity: number; reducedMotion: boolean;
 };
@@ -120,6 +121,9 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
   const content = viewport?.querySelector<HTMLElement>('[data-effect-content]');
   const contents = new WeakMap<Element, Rect | undefined>();
+  // Keep the bubble's opaque identity on its virtual row, across DOM remounts.
+  const rows = new WeakMap<Element, { message: string; kind: string; id: number }>();
+  const changedRows = new Set<Element>();
   let raf = 0, dirty = true, rescan = true, intersecting = false;
   let elements = new Set<Element>(), pointer: Point | null = null;
   let visible = false, windowVisible = true, scrollTop = viewport?.scrollTop ?? 0;
@@ -155,7 +159,12 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
     const message = windowLayer ? undefined : el.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
     // A recycled row must never accept commands for the previous message.
     if (!ids.has(el) || (!windowLayer && bubbleKeys.get(el) !== message)) {
-      ids.set(el, ++seq);
+      const row = message && (kind === 'message-user' || kind === 'message-assistant')
+        ? el.closest('[data-virtual-row-id]') : null;
+      const stable = row && rows.get(row);
+      const next = stable && stable.message === message && stable.kind === kind ? stable.id : ++seq;
+      if (row && message) rows.set(row, { message, kind, id: next });
+      ids.set(el, next);
       if (!windowLayer) bubbleKeys.set(el, message);
       contents.delete(el);
     }
@@ -232,6 +241,18 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
         }, () => ++seq);
       }
       messages?.end();
+      if (changedRows.size) {
+        patch.rowChanges = [];
+        for (const row of changedRows) {
+          const entry = rows.get(row);
+          if (!entry) continue;
+          const removed = !pane.contains(row) || row.getAttribute('data-virtual-row-id') !== entry.message;
+          patch.rowChanges.push({ id: entry.id, state: removed ? 'removed'
+            : row.hasAttribute('data-virtual-row-placeholder') ? 'virtualized' : 'offscreen' });
+          if (removed) rows.delete(row);
+        }
+        changedRows.clear();
+      } else if (!windowLayer) patch.rowChanges = undefined;
       Object.assign(patch, { width: box.width, height: box.height, anchors, reducedMotion: reduced.matches,
         origin: { x: box.left, y: box.top }, scrollTop: viewport?.scrollTop ?? 0 });
     }
@@ -313,6 +334,9 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
           continue;
         }
       } else {
+        if (target && rows.has(target)) changedRows.add(target);
+        for (const node of record.removedNodes) if (node.nodeType === 1 && rows.has(node as Element))
+          changedRows.add(node as Element);
         const bubble = target?.closest('[data-appearance-part^="message-"]');
         if (bubble) contents.delete(bubble);
         if (record.type === 'characterData' || !elements.has(record.target as Element)) changed = true;
@@ -326,7 +350,7 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
     attributeFilter: windowLayer
       ? ['data-appearance-part', 'data-appearance-active', 'data-effect-target', 'data-effect-expanded', 'aria-hidden', 'data-dragging',
         'data-effect-peer', 'data-tools-panel-open', 'aria-expanded', 'aria-pressed', 'hidden', 'inert', 'data-held', 'data-settling']
-      : ['data-appearance-part', 'data-message-avatar', 'data-message-id', 'data-settling', 'data-held'] });
+      : ['data-appearance-part', 'data-message-avatar', 'data-message-id', 'data-virtual-row-placeholder', 'data-settling', 'data-held'] });
   const visibilityObserver = new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting; visibility(); });
   visibilityObserver.observe(host);
   const unsubscribe = win.electronAPI?.onWindowVisibility?.(value => { windowVisible = value; visibility(); });

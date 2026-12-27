@@ -2,7 +2,10 @@ import { project } from '../../interactive/spatial';
 import type { Scene } from './native-effect-scene';
 import { DESKTOP_PLANE } from './window-attachment';
 
-type Zone = { id: number; windowId?: number; x: number; y: number; width: number; height: number };
+type Zone = { id: number; windowId?: number; x: number; y: number; width: number; height: number;
+  proximity?: number; passive?: boolean };
+export type Proximity = { type: 'enter' | 'move'; distance: number; direction: Point }
+  | { type: 'leave'; distance: null; direction: null };
 export type Interaction = {
   id: number; type: 'enter' | 'leave' | 'down' | 'drag' | 'up' | 'click' | 'cancel';
   x: number; y: number; dx: number; dy: number; buttons: number;
@@ -110,6 +113,26 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
   const win = root.ownerDocument.defaultView!;
   const localInput: DesktopInput = seat ?? {};
   const zones = new Map<number, Zone>();
+  const nearby = new Set<number>();
+  let cursor: Point | undefined;
+  function leave(id: number) {
+    if (nearby.delete(id)) port.postMessage({ proximity: { id, type: 'leave', distance: null, direction: null } });
+  }
+  function sense(z: Zone) {
+    if (!z.proximity || !cursor || !scene.visible) return leave(z.id);
+    const dx = cursor.x - z.x - z.width / 2, dy = cursor.y - z.y - z.height / 2;
+    const distance = Math.hypot(Math.max(0, Math.abs(dx) - z.width / 2), Math.max(0, Math.abs(dy) - z.height / 2))
+      * (scene.view?.scale ?? 1);
+    if (distance > z.proximity || !exposed(z, cursor.x, cursor.y)) return leave(z.id);
+    const length = Math.hypot(dx, dy) || 1;
+    port.postMessage({ proximity: { id: z.id, type: nearby.has(z.id) ? 'move' : 'enter',
+      distance, direction: { x: dx / length, y: dy / length } } });
+    nearby.add(z.id);
+  }
+  function clearCursor() {
+    cursor = undefined;
+    nearby.forEach(leave);
+  }
   let hover = 0, clickUntil = 0, capturedClick = -1;
   let active: { id: number; pointer: number; stop?: () => void } | undefined;
   let point = { x: 0, y: 0, dx: 0, dy: 0 };
@@ -145,6 +168,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     if (id) emit('enter', id);
   }
   function reset() {
+    clearCursor();
     active?.stop?.();
     over(0);
     clickUntil = 0;
@@ -189,7 +213,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     // A monitor can have the same zone registered off its visible edge.
     if (p.x < 0 || p.y < 0 || p.x >= scene.width || p.y >= scene.height) return false;
     for (const z of [...zones.values()].reverse()) {
-      if (z.windowId !== windowId || p.x < z.x || p.x >= z.x + z.width || p.y < z.y || p.y >= z.y + z.height) continue;
+      if (z.passive || z.windowId !== windowId || p.x < z.x || p.x >= z.x + z.width || p.y < z.y || p.y >= z.y + z.height) continue;
       begin(e, z.id, p.x, p.y, (e.target as Element).ownerDocument.documentElement, true);
       return true;
     }
@@ -202,7 +226,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     const x = e.clientX - box.left, y = e.clientY - box.top;
     let hit = 0;
     for (const z of zones.values())
-      if (x >= z.x && y >= z.y && x < z.x + z.width && y < z.y + z.height && exposed(z, x, y)) hit = z.id;
+      if (!z.passive && x >= z.x && y >= z.y && x < z.x + z.width && y < z.y + z.height && exposed(z, x, y)) hit = z.id;
     return hit;
   }
   const peers = layers.get(root) ?? new Set<HitLayer>();
@@ -212,6 +236,10 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
 
   function pointer(e: PointerEvent) {
     if (!scene.visible || !e.isPrimary || !e.isTrusted) return;
+    if (e.pointerType === 'mouse' && e.type === 'pointermove' && zones.size) {
+      cursor = { x: e.clientX - scene.origin.x, y: e.clientY - scene.origin.y };
+      for (const z of zones.values()) if (z.proximity) sense(z);
+    }
     if (desktop?.drag && e.pointerType === 'mouse') {
       desktop.drag(e, scene);
       if (e.type !== 'pointerdown') {
@@ -248,22 +276,29 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     e.preventDefault();
   }, options);
   for (const type of ['pointermove', 'pointerdown', 'pointerup'] as const) root.addEventListener(type, pointer, options);
-  root.addEventListener('pointerleave', () => { if (!active) over(0); }, { signal: abort.signal });
-  win.addEventListener('blur', () => { if (!active) over(0); }, options);
+  function exit() { clearCursor(); if (!active) over(0); }
+  root.addEventListener('pointerleave', exit, { signal: abort.signal });
+  win.addEventListener('blur', exit, options);
   return {
     update(z: Zone) {
       if (!Number.isSafeInteger(z.id) || z.id <= 0) return;
       if (![z.x, z.y, z.width, z.height].every(Number.isFinite) || z.width <= 0 || z.height <= 0
         || z.width > (desktop ? 256 : 512) || z.height > (desktop ? 256 : 512)) {
         zones.delete(z.id);
+        leave(z.id);
         // Removing the original hit area must not release a drag crossing a display edge.
         if (active?.id === z.id) {
           if (!desktop?.drag) reset();
         } else if (hover === z.id) over(0);
       } else if (zones.size < (desktop ? 8 : 64) || zones.has(z.id)) {
+        const radius = z.proximity ?? 0;
+        z = { ...z, proximity: Number.isFinite(radius) ? Math.min(256, Math.max(0, radius)) : 0 };
         zones.set(z.id, z);
-        if (desktop && hover === z.id && !active && (point.x < z.x || point.y < z.y ||
-          point.x >= z.x + z.width || point.y >= z.y + z.height || !exposed(z, point.x, point.y))) over(0);
+        sense(z);
+        if (hover === z.id && !active) {
+          const outside = point.x < z.x || point.y < z.y || point.x >= z.x + z.width || point.y >= z.y + z.height;
+          if (z.passive || (desktop && (outside || !exposed(z, point.x, point.y)))) over(0);
+        }
       }
     },
     consumeClick() {

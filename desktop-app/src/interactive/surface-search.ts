@@ -2,7 +2,7 @@ import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window-attachment';
 import type { Point } from '../renderer/lib/native-effect-scene';
 import type { WorldAnchor, Query } from './effect-world';
-import { intersects, type Box } from './spatial';
+import { contains, intersects, type Box } from './spatial';
 
 type Surface = Pick<WorldAnchor, 'kind' | 'id' | 'rect' | 'windowId' | 'owner' | 'objectId'>;
 const directions = {
@@ -13,7 +13,8 @@ const directions = {
 } as const;
 type Direction = keyof typeof directions;
 type Options = Pick<Query, 'kind' | 'properties' | 'excludeSelf'>;
-type Probe = Options & Point & { direction?: Direction; maxDistance?: number; size?: Pick<Box, 'width' | 'height'> };
+type Probe = Options & Point & { direction?: Direction; maxDistance?: number; size?: Pick<Box, 'width' | 'height'>;
+  searchRadius?: number; sameDisplay?: boolean; avoid?: Box[] };
 export type SurfaceHit = { anchor: Surface; point: Point; distance: number; normal: Point; edge: string };
 const axes = Object.values(directions);
 const end = (r: Box, horizontal: boolean) => horizontal ? r.x + r.width : r.y + r.height;
@@ -45,27 +46,65 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
     if (!plane || plane.covers.some(r => intersects(strip, r) || (body && intersects(body, r)))) return false;
     return a.kind === 'display' || !visibleParts(strip, [plane.rect]).length;
   }
-  function nearestSurface({ x, y, direction = 'down', maxDistance = Infinity, size, ...options }: Probe) {
+  function nearestSurface({ x, y, direction = 'down', maxDistance = Infinity, size,
+    searchRadius = 0, sameDisplay = false, avoid = [], ...options }: Probe) {
     const d = directions[direction];
     const w = size?.width ?? 0, h = size?.height ?? 0;
-    if (!d || ![x, y, w, h].every(Number.isFinite) || w < 0 || h < 0 || !(maxDistance >= 0)) return;
+    if (!d || ![x, y, w, h, searchRadius].every(Number.isFinite) || w < 0 || h < 0 || searchRadius < 0 || !(maxDistance >= 0)) return;
     const horizontal = !!d.x, sign = d.x || d.y;
     const along = horizontal ? x : y, across = horizontal ? y : x;
     const breadth = Math.max(epsilon, horizontal ? h : w);
+    const screens = displays();
+    const home = sameDisplay && screens.find(({ rect, workArea }) => {
+      const r = rect ?? workArea;
+      return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+    });
+    if (sameDisplay && !home) return;
+    const controls = searchRadius ? query({ visible: true, excludeSelf: true })
+      .filter(a => a.kind.endsWith('-button') || ['settings-close', 'new-chat', 'model-select'].includes(a.kind)) : [];
     let best: SurfaceHit | undefined;
     for (const anchor of candidates(options)) {
       const r = anchor.rect, inside = anchor.kind === 'display';
       const face = edge(r, horizontal, inside ? sign : -sign);
-      const distance = (face - along) * sign;
-      if (distance < 0 || distance > maxDistance || (best && distance >= best.distance)) continue;
-      if (across - breadth / 2 < start(r, !horizontal) || across + breadth / 2 > end(r, !horizontal)) continue;
-      const point = horizontal ? { x: face, y } : { x, y: face };
-      const body = { x: point.x - (1 + d.x) * w / 2, y: point.y - (1 + d.y) * h / 2, width: w, height: h };
-      const strip = horizontal
-        ? { x: face + Math.min(0, sign * epsilon), y: y - breadth / 2, width: epsilon, height: breadth }
-        : { x: x - breadth / 2, y: face + Math.min(0, sign * epsilon), width: breadth, height: epsilon };
-      if (!exposed(anchor, strip, w && h ? body : undefined)) continue;
-      best = { anchor, point, distance, normal: { x: -d.x || 0, y: -d.y || 0 }, edge: inside ? d.inner : d.outer };
+      const travel = (face - along) * sign;
+      if (travel < 0 || travel > maxDistance || (best && travel >= best.distance)) continue;
+      if (home && inside && home.id !== anchor.id) continue;
+      const half = breadth / 2;
+      const lo = Math.max(start(r, !horizontal) + half, across - searchRadius);
+      const hi = Math.min(end(r, !horizontal) - half, across + searchRadius);
+      if (lo > hi) continue;
+      const blockers = controls.filter(a => a.windowId === anchor.windowId && a.id !== anchor.id).map(a => a.rect).concat(avoid);
+      // The nearest valid center is the projection onto the edge or a boundary
+      // of a free interval. Test those exact coordinates, never scan pixels.
+      const centers = new Set([Math.max(lo, Math.min(hi, across))]);
+      if (searchRadius) {
+        const limits = screens.map(s => s.workArea);
+        const id = inside ? DESKTOP_PLANE : anchor.windowId;
+        const plane = id == null ? null : windowPlane(windows(), id);
+        if (plane && !inside) limits.push(plane.rect);
+        const add = (n: number) => { if (n >= lo && n <= hi) centers.add(n); };
+        for (const limit of limits) {
+          add(start(limit, !horizontal) + half);
+          add(end(limit, !horizontal) - half);
+        }
+        for (const block of [...blockers, ...(plane?.covers ?? []), ...limits]) {
+          add(start(block, !horizontal) - half);
+          add(end(block, !horizontal) + half);
+        }
+      }
+      for (const center of centers) {
+        const distance = Math.hypot(travel, center - across);
+        if (distance > maxDistance || (best && distance >= best.distance)) continue;
+        const point = horizontal ? { x: face, y: center } : { x: center, y: face };
+        const body = { x: point.x - (1 + d.x) * w / 2, y: point.y - (1 + d.y) * h / 2, width: w, height: h };
+        const strip = horizontal
+          ? { x: face + Math.min(0, sign * epsilon), y: center - half, width: epsilon, height: breadth }
+          : { x: center - half, y: face + Math.min(0, sign * epsilon), width: breadth, height: epsilon };
+        if (home && !contains(home.workArea, body)) continue;
+        if (blockers.some(b => intersects(strip, b) || (w && h && intersects(body, b)))) continue;
+        if (!exposed(anchor, strip, w && h ? body : undefined)) continue;
+        best = { anchor, point, distance, normal: { x: -d.x || 0, y: -d.y || 0 }, edge: inside ? d.inner : d.outer };
+      }
     }
     return best;
   }

@@ -6,7 +6,7 @@ import type { Scene, EffectEvent, Point, Anchor } from '../renderer/lib/native-e
 import { layerEvents } from './layer-events';
 import { widgetController } from './widget-definition';
 import type { Surface } from '../renderer/lib/native-effect-runtime';
-import type { Interaction } from '../renderer/lib/native-effect-interaction';
+import type { Interaction, Proximity } from '../renderer/lib/native-effect-interaction';
 import { windowAttachments } from './attached-window';
 import { spatialObject } from './spatial-object';
 import { effectWorld, worldPublisher, type WorldAnchor, type WorldObject } from './effect-world';
@@ -116,7 +116,8 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
       port.postMessage({ transform: { surface, id, pose: null } }),
   });
   expose({ getWorld, useWorld, useWorldObject, publish, world: map.world, ui: map.ui });
-  function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, targets, screenUpdate, worldObjects }: {
+  function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, reason, targets, screenUpdate, worldObjects }: {
+    reason?: 'chat-changed' | 'surface-closed';
     surfaceUpdate?: Surface; surfaceRemoved?: number; targets?: EffectTarget[];
     screenUpdate?: typeof screens; worldObjects?: WorldAnchor[];
   }) {
@@ -127,8 +128,14 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
       return;
     }
     if (screenUpdate) screens = screenUpdate;
-    if (update) surfaces.set(update.surface, update);
-    if (removed !== undefined) surfaces.delete(removed);
+    if (update) {
+      surfaces.set(update.surface, update);
+      map.surfaceState(update.surface, undefined, update.rowChanges);
+    }
+    if (removed !== undefined) {
+      surfaces.delete(removed);
+      map.surfaceState(removed, reason ?? 'surface-hidden');
+    }
     const byId = new Map<number, typeof world[number]>();
     for (const { anchors, origin, surface, kind } of surfaces.values()) {
       const view = screens?.views[surface];
@@ -175,18 +182,24 @@ const useMessageEvents = (handler: (event: Signal<'message'>) => void) => useSig
 function interactions(port: MessagePort, content: boolean, layer: string,
   events: ReturnType<typeof layerEvents> | undefined, controlsWorld: boolean) {
   const handlers = new Map<number, (event: Interaction) => void>();
+  const proximityHandlers = new Map<number, (event: Proximity) => void>();
   // Keep the initiating callback alive if its projection unmounts on a monitor boundary.
   let capture: { event: Interaction; handle: (event: Interaction) => void } | undefined;
   let sequence = 0;
-  type Rect = Point & { width: number; height: number; windowId?: number };
-  function useInteraction(target: React.RefObject<Element | null> | (() => Rect | null), handler: (event: Interaction) => void) {
+  type Rect = Point & { width: number; height: number; windowId?: number; proximity?: number; passive?: boolean };
+  function useInteraction(target: React.RefObject<Element | null> | (() => Rect | null), handler: (event: Interaction) => void,
+    proximity?: number, onProximity?: (event: Proximity) => void, passive?: boolean) {
     const [id] = React.useState(() => ++sequence);
     const last = React.useRef<Rect | null>(null);
     const latest = React.useRef(handler);
     latest.current = handler;
+    const observer = React.useRef(onProximity);
+    observer.current = onProximity;
     React.useLayoutEffect(() => {
       handlers.set(id, event => latest.current(event));
+      proximityHandlers.set(id, event => observer.current?.(event));
       return () => {
+        proximityHandlers.delete(id);
         handlers.delete(id);
         last.current = null;
         port.postMessage({ zone: { id } });
@@ -206,8 +219,9 @@ function interactions(port: MessagePort, content: boolean, layer: string,
       const y = box.y + (manual && content ? scene.scrollTop : 0);
       const windowId = manual ? (box as Rect).windowId :
         Number(target.current?.closest('[data-effect-window]')?.getAttribute('data-effect-window')) || undefined;
-      if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height && prev.windowId === windowId) return;
-      last.current = { x, y, width, height, windowId };
+      if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height && prev.windowId === windowId
+        && prev.proximity === proximity && prev.passive === passive) return;
+      last.current = { x, y, width, height, windowId, proximity, passive };
       port.postMessage({ zone: { id, ...last.current } });
     }
     React.useLayoutEffect(measure);
@@ -243,7 +257,7 @@ function interactions(port: MessagePort, content: boolean, layer: string,
     else if (event.type === 'up' || event.type === 'cancel') capture = undefined;
     handle(event);
   }
-  return { useInteraction, receive };
+  return { useInteraction, receive, proximity({ id, ...event }: Proximity & { id: number }) { proximityHandlers.get(id)?.(event); } };
 }
 
 // Keep only active entrances. Share the frame clock and follow the bubble during scroll.
@@ -318,6 +332,7 @@ window.addEventListener('message', async event => {
     if (data.sdk) return sdk?.receive(data.sdk, data.value);
     if (data.layerEvent || data.emitted) return events?.receive(data);
     if (data.interaction) return interact.receive(data.interaction);
+    if (data.proximity) return interact.proximity(data.proximity);
     if (data.attachment) return attach?.receive(data.attachment);
     if (data.toolCall) return void toolCall?.(data.toolCall);
     if (data.event) {

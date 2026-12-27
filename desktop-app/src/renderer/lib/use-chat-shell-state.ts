@@ -1,4 +1,5 @@
 import { useMemo, useEffect, type ReactElement } from 'react';
+import { useComposerActivity } from './use-composer-activity';
 import type { TFunction } from 'i18next';
 import type { AppearanceShellState } from '../../main/appearance-shell-types';
 import { confirmationCardId } from '../components/ConfirmationCard';
@@ -129,6 +130,7 @@ export function useChatShellState(options: Options) {
   const { preparingAttachments, shellComposer } = options.attachments;
   const appearanceShell = appearanceProfile?.shell;
   const workspaceContent = appearanceShell?.scope === 'workspace' || hasWidgets;
+  const activity = useComposerActivity(viewId, viewChatId, !!(appearanceShell || hasWidgets || appearanceProfile?.effectSource));
   const shellConfirmationsJSON = JSON.stringify(
     confirmationCards.map(
       (card) =>
@@ -318,6 +320,7 @@ export function useChatShellState(options: Options) {
       olderMessagesLoading: loadingOlderMessages,
       sending,
       // Agent completion can precede chat_queue_done. Don't flash "waiting" after the final token.
+      ...activity,
       generation: !sending || streamingState === 'done' ? 'idle'
         : currentHistory && streamingMsgId != null && streamingState !== 'idle' ? streamingState : 'waiting',
       canSend: Boolean(canCompose && voiceStatus === 'idle'),
@@ -335,6 +338,7 @@ export function useChatShellState(options: Options) {
     };
   }, [
     shellLibrary,
+    activity,
     viewChatId,
     locale,
     appearanceProfile,

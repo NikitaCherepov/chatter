@@ -9,7 +9,7 @@ export type ScreenUpdate = Pick<ScreenState, 'desktop' | 'tracking' | 'windows' 
   widgets: ReturnType<ReturnType<typeof desktopWidgetAnchors>>;
   views: Record<number, NonNullable<Scene['view']>>;
 };
-export type Surface = Pick<Scene, 'surface' | 'origin' | 'anchors'> & {
+export type Surface = Pick<Scene, 'surface' | 'origin' | 'anchors' | 'rowChanges'> & {
   kind: EffectOverlay | 'chat';
 };
 export type LayerTarget = { chatId?: number; surface?: number; layer?: string };
@@ -145,14 +145,14 @@ class EffectRuntime {
   update(scene: Scene, overlay?: EffectOverlay) {
     const { surface, origin, anchors } = scene;
     if (!scene.visible) return this.remove(surface);
-    const value: Surface = { surface, origin, anchors, kind: overlay ?? 'chat' };
+    const value: Surface = { surface, origin, anchors, kind: overlay ?? 'chat', ...(scene.rowChanges && { rowChanges: scene.rowChanges }) };
     this.surfaces.set(surface, value);
     this.owner?.postMessage({ surfaceUpdate: value });
   }
 
-  remove(surface: number) {
+  remove(surface: number, reason?: 'chat-changed' | 'surface-closed') {
     this.bubbles.get(surface)?.clear(surface);
-    if (this.surfaces.delete(surface)) this.owner?.postMessage({ surfaceRemoved: surface });
+    if (this.surfaces.delete(surface) || reason) this.owner?.postMessage({ surfaceRemoved: surface, ...(reason && { reason }) });
   }
 
   mount(surface: number, layers: string[], chatId?: number, slot = '', controller = true) {
@@ -163,6 +163,7 @@ class EffectRuntime {
     }));
     for (const entry of entries) this.destinations.add(entry);
     const release = () => {
+      if (this.slots.has(surface)) this.remove(surface, 'surface-closed');
       this.slots.delete(surface);
       this.views.delete(surface);
       for (const entry of entries) {
@@ -175,6 +176,7 @@ class EffectRuntime {
     // and pending deliveries, keeping the live ports and subscriptions.
     const retarget = (next: number, nextChatId?: number) => {
       if (next === surface) return;
+      this.remove(surface, 'chat-changed');
       if (this.slots.delete(surface)) this.slots.set(next, slot);
       this.views.delete(surface);
       surface = next;

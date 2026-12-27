@@ -251,6 +251,29 @@ test('a decoration captures its own gesture, never a native control or a drag as
   layer.dispose();
 });
 
+test('passive proximity uses screen units, follows a moving zone and never captures clicks', () => {
+  const { effectInteraction } = require('../src/renderer/lib/native-effect-interaction');
+  const messages: any[] = [], listeners: Record<string, Function> = {};
+  const root = { ownerDocument: { defaultView: new EventTarget() },
+    addEventListener(type: string, handler: Function) { listeners[type] = handler; } };
+  const frame = { parentElement: root, dataset: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+  const layer = effectInteraction(frame, { visible: true, origin: { x: 0, y: 0 }, view: { x: -800, y: 0, scale: 2 } },
+    { postMessage: (m: any) => messages.push(m) }, {});
+  const zone = { id: 2, x: 50, y: 0, width: 20, height: 20, passive: true, proximity: 30 };
+  const fire = (type: string, clientX: number) => listeners[type]({ type, clientX, clientY: 10, button: 0,
+    isTrusted: true, isPrimary: true, pointerType: 'mouse', target: { closest: () => null } });
+  layer.update(zone);
+  fire('pointermove', 30);
+  fire('pointermove', 40);
+  fire('pointermove', 60);
+  fire('pointerdown', 60);
+  layer.update({ ...zone, x: 100 });
+  assert.deepEqual(messages.map(m => m.proximity.type), ['enter', 'move', 'leave']);
+  assert.equal(messages[0].proximity.distance, 20);
+  assert.deepEqual(messages[2].proximity, { id: 2, type: 'leave', distance: null, direction: null });
+  layer.dispose();
+});
+
 test('desktop drag stays with the source across scaled views, a missing zone and browser capture loss', () => {
   const { effectInteraction } = require('../src/renderer/lib/native-effect-interaction');
   const desktop: any = {}, events: any[] = [], listeners: Record<string, Function> = {};
@@ -407,12 +430,18 @@ test('world filters shared objects and follows a named object only for its owner
   assert.deepEqual(windowPoint.current, { x: -30, y: 15 });
   win.visible = false;
   assert.equal(windowPoint.current, null);
+  assert.equal(windowPoint.reason, 'hidden');
+  Object.assign(win, { minimized: true });
+  assert.equal(windowPoint.reason, 'minimized');
+  assert.equal(windowPoint.status, 'unavailable');
   const point = world.attach(cat, { x: 1, y: .2 });
   assert.deepEqual(point.current, { x: -20, y: 12 });
   anchors.splice(1, 1);
   assert.equal(point.current, null);
+  assert.equal(point.reason, 'object-removed');
   anchors.push({ ...cat, id: 4, rect: { ...rect, x: 100 } });
   assert.deepEqual(point.current, { x: 120, y: 12 });
+  assert.equal(point.status, 'attached');
 });
 
 test('surface search fits a body on exposed edges and skips seams, self and decoration', () => {
@@ -427,6 +456,13 @@ test('surface search fits a body on exposed edges and skips seams, self and deco
   const { world } = effectWorld(() => anchors, () => () => {}, [], async () => {}, () => [cover, win], () => displays);
   const probe = { x: -180, y: 80, size: { width: 40, height: 35 }, maxDistance: 170 };
   assert.equal(world.nearestSurface(probe), undefined);
+  const nearby = { ...probe, kind: 'window', searchRadius: 20, sameDisplay: true };
+  assert.equal(world.nearestSurface({ ...nearby, size: undefined }).point.x, -180);
+  assert.equal(world.nearestSurface(nearby).point.x, -170);
+  assert.equal(world.nearestSurface({ ...nearby, searchRadius: 9 }), undefined);
+  assert.equal(world.nearestSurface({ ...nearby, avoid: [box(-180, 160, 10, 20)] }), undefined);
+  assert.equal(world.nearestSurface({ ...nearby, x: 15, searchRadius: 150 }), undefined);
+  assert.equal(world.nearestSurface({ ...nearby, x: 15, searchRadius: 150, sameDisplay: false }).point.x, -80);
   assert.equal(world.nearestSurface({ ...probe, excludeSelf: false }).anchor.id, 2);
   cover.visible = false;
   const hit = world.nearestSurface(probe);

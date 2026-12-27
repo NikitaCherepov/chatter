@@ -90,6 +90,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions | Wid
       const snapshot = {
         scopeId: 'effect', widget: themeId.startsWith('widget:'), conversation: { viewId: String(revision), chatId: next.chatId === null ? null : revision },
         sending: state.sending, generation: state.generation,
+        composerFocused: state.composerFocused, typing: state.typing, lastActivityAt: state.lastActivityAt,
         speech: { status: state.speech.status, messageId: state.speech.messageId },
         voice: { status: state.voice?.status, call: { status: state.voice?.call?.status, muted: state.voice?.call?.muted } },
       };

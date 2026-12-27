@@ -188,6 +188,9 @@ export type AppearanceShellState = {
   olderMessagesLoading: boolean;
   sending: boolean;
   generation?: 'idle' | 'waiting' | 'reasoning' | 'content';
+  composerFocused?: boolean;
+  typing?: boolean;
+  lastActivityAt?: number | null;
   canSend: boolean;
   attachmentCount: number;
   composer: { busy: boolean; error: string | null; items: { id: string; kind: 'image' | 'document'; name: string; mimeType: string; sizeBytes: number }[];

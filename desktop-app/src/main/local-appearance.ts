@@ -1395,6 +1395,7 @@ export type ThemeState = {
   speech:{messageId:number|null;status:'idle'|'loading'|'playing'|'paused';canControl?:boolean};
   confirmations:Confirmation[];
   messagesLoading:boolean;hasOlderMessages:boolean;olderMessagesLoading:boolean;sending:boolean;generation?:'idle'|'waiting'|'reasoning'|'content';canSend:boolean;attachmentCount:number;
+  composerFocused?:boolean;typing?:boolean;lastActivityAt?:number|null;
   composer:{busy:boolean;error:string|null;items:{id:string;kind:'image'|'document';name:string;mimeType:string;sizeBytes:number}[];limits:{maxImageCount:number;maxImageBytes:number;maxDocumentBytes:number;imageFormats:string[];documentExtensions:string[]}};
   locale:string;dark:boolean;palette:{background:string;text:string;accent:string;surface:string};labels:Labels;
 };
@@ -1512,6 +1513,45 @@ declare module '@chatter/ui' {
   export type WorldWindowHit = Omit<WorldWindow,'kind'> & {
     kind:'window'; windowKind:WorldWindow['kind']; windowId:number; collidable:true;
   };
+  export type WorldDisplayHit = {kind:'display'; id:number; rect:WorldRect};
+  export type SurfaceAnchor = WorldAnchor | WorldWindowHit | WorldDisplayHit;
+  export type SurfaceFilter = Pick<WorldQuery,'kind'|'properties'|'excludeSelf'>;
+  export type SurfaceProbe = WorldPoint & SurfaceFilter & {
+    searchRadius?:number; sameDisplay?:boolean; avoid?:WorldRect[];
+    direction?:'down'|'up'|'left'|'right'; maxDistance?:number; size?:Pick<WorldRect,'width'|'height'>;
+  };
+  export type SurfaceHit<T extends SurfaceAnchor = SurfaceAnchor> = {
+    anchor:T; point:WorldPoint; distance:number; normal:WorldPoint; edge:'top'|'bottom'|'left'|'right';
+  };
+  export type SpatialHandle = {
+    attach(windowId:number):boolean;
+    detach():void;
+    bringToFront():void;
+    resetPosition():void;
+    visibility():'visible'|'partial'|'hidden';
+  };
+  export type ProximityEvent = {type:'enter'|'move'; distance:number; direction:WorldPoint}
+    | {type:'leave'; distance:null; direction:null};
+  export type WorldPin = {
+    readonly current:WorldPoint|null;
+    readonly status:'attached'|'unavailable'|'removed';
+    readonly reason:null|'minimized'|'hidden'|'window-missing'|'display-missing'|'offscreen'|'virtualized'
+      |'surface-hidden'|'surface-closed'|'chat-changed'|'object-removed'|'removed';
+  };
+  export type SpatialObjectProps = {
+    proximity?:number;
+    onProximity?:(event:ProximityEvent)=>void;
+    id?:string; ref?:import('react').Ref<SpatialHandle>; children?:import('react').ReactNode;
+    position?:WorldPoint & Partial<Pick<WorldRect,'width'|'height'>>;
+    anchor?:number | {id?:number; kind?:string; windowId?:number; rect:WorldPoint} | null;
+    depth?:'auto'|'desktop'|'window'|'topmost';
+    elevation?:'auto'|'attached'|'floating'|'interactive';
+    draggable?:boolean; collisions?:SurfaceFilter;
+    onCollision?:(hit:SurfaceHit)=>void;
+    onInteraction?:(event:WorldInteraction & {id:number; position:WorldPoint})=>void;
+  };
+  /** WindowOverlay, DesktopOverlay and SettingsOverlay. Position is an offset when anchored. */
+  export function SpatialObject(props:SpatialObjectProps): import('react').ReactElement | null;
   /** Effect controller only. Pass null to withdraw a previously published object. */
   export function useWorldObject(spec: WorldObject | null): void;
   export function getWorld(): WorldAnchor[];
@@ -1524,13 +1564,17 @@ declare module '@chatter/ui' {
     query(query: WorldQuery & {kind:'window'}): WorldWindowHit[];
     query(query: WorldQuery & {kind:'object'}): (WorldAnchor & {objectId:string; owner:string; self:boolean; collidable:boolean})[];
     query(query?: WorldQuery): (WorldAnchor | WorldWindowHit)[];
-    attach(anchor: WorldAnchor | WorldWindowHit, position?: Partial<WorldPoint>): {readonly current:WorldPoint|null};
+    attach(anchor: SurfaceAnchor, position?: Partial<WorldPoint>): WorldPin;
     find(target:string, kind?:string): WorldAnchor | undefined;
     waitFor(target:string, options?:{kind?:string; active?:boolean; expanded?:boolean; timeout?:number; signal?:AbortSignal}): Promise<WorldAnchor>;
     regions(widget:WorldAnchor | undefined, regionId?:string): WorldAnchor[];
     at(x:number, y:number, key?:string): WorldAnchor[];
     near(x:number, y:number, radius:number, key?:string): WorldAnchor[];
     nearest(point:WorldPoint, key?:string): WorldAnchor | undefined;
+    /** Probe from the middle of the leading edge in screen units. Defaults to down. */
+    nearestSurface(probe:SurfaceProbe & {kind:'window'}): SurfaceHit<WorldWindowHit> | undefined;
+    nearestSurface(probe:SurfaceProbe & {kind:'display'}): SurfaceHit<WorldDisplayHit> | undefined;
+    nearestSurface(probe:SurfaceProbe): SurfaceHit | undefined;
     intersect(rect:WorldRect, key?:string): WorldAnchor[];
     windows(): WorldWindow[];
     windowAt(x:number, y:number): WorldWindow | undefined;
@@ -1542,6 +1586,28 @@ declare module '@chatter/ui' {
     maximizeWindow(id:number): Promise<boolean>;
     restoreWindow(id:number): Promise<boolean>;
   };
+  export type EffectTarget = {
+    target:string; label:string; parent:string|null; available:boolean; actions:('open'|'close')[];
+    visible:boolean; active:boolean; expanded?:boolean; anchors:WorldAnchor[];
+  };
+  export type EffectBranch = EffectTarget & {children:EffectBranch[]};
+  /** Effect controller only. */
+  export const ui: {
+    listTargets():EffectTarget[];
+    getTarget(target:string):EffectTarget|undefined;
+    tree():EffectBranch[];
+    open(target:string):Promise<true>;
+    close(target:string):Promise<true>;
+    transform(anchor:Pick<WorldAnchor,'surface'|'id'>, pose:{
+      x?:number; y?:number; rotation?:number; scale?:number;
+      origin?:'center'|'top-left'|'top-right'|'bottom-left'|'bottom-right';
+    }):void;
+    release(anchor:Pick<WorldAnchor,'surface'|'id'>):void;
+  };
+  export function useMessageEvents(handler:(event:{
+    kind:'message'; type:'arrival'|'streamStart'|'complete'; role:'user'|'assistant';
+    duration:number; delay:number; anchor:Omit<WorldAnchor,'surface'>;
+  })=>void):void;
   /** Effect layers only. Frame time is in seconds. */
   export function useFrame(draw: (scene: {
     width:number; height:number; surface:number; origin:WorldPoint; cursor:WorldPoint|null;

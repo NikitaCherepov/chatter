@@ -13,6 +13,10 @@ export type Query = Pick<WorldAnchor, 'properties' | 'visible' | 'collidable'> &
 type WaitOptions = { kind?: string; active?: boolean; expanded?: boolean; timeout?: number; signal?: AbortSignal };
 type Place = EffectTarget & { visible: boolean; active: boolean; expanded?: boolean; anchors: WorldAnchor[] };
 type Branch = Place & { children: Branch[] };
+type SurfaceLife = {
+  reason?: 'chat-changed' | 'surface-closed' | 'surface-hidden';
+  rows: Map<number, { reason?: 'virtualized' | 'offscreen' | 'removed' }>;
+};
 
 // An object lives until its name changes or the owning component unmounts.
 // Ignore equivalent inline literals when useWorld causes the owner to render again.
@@ -79,16 +83,56 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     return [...anchors, ...windows().filter(matches).map(w => ({ ...w, kind: 'window', windowKind: w.kind,
       windowId: w.id, collidable: true }))];
   }
-  function attach({ id, kind, owner, objectId }: { id: number; kind: string; owner?: string; objectId?: string },
+  // Only live surfaces and observed rows are retained. A retired token stays
+  // readable by existing pins but cannot affect a new chat in the same pane.
+  const lifecycle = new Map<number, SurfaceLife>();
+  function surfaceState(surface: number, reason?: SurfaceLife['reason'], changes?: import('../renderer/lib/native-effect-scene').Scene['rowChanges']) {
+    const life: SurfaceLife = lifecycle.get(surface) ?? { rows: new Map() };
+    life.reason = reason;
+    if (reason && reason !== 'surface-hidden') {
+      life.rows.clear();
+      lifecycle.delete(surface);
+      return;
+    }
+    lifecycle.set(surface, life);
+    for (const { id, state } of changes ?? []) {
+      const row = life.rows.get(id);
+      if (row) row.reason = state;
+      if (state === 'removed') life.rows.delete(id);
+    }
+  }
+  function attach({ id, kind, owner, objectId, surface, windowId }: Pick<WorldAnchor, 'id' | 'kind'> & Partial<WorldAnchor>,
     { x = .5, y = .5 }: Partial<Point> = {}) {
+    const life = surface === undefined || kind === 'object' ? undefined : lifecycle.get(surface);
+    const row = life && (kind === 'message-user' || kind === 'message-assistant') ? life.rows.get(id) ?? {} : undefined;
+    if (row) life!.rows.set(id, row);
+    function resolve() {
+      if (life?.reason === 'chat-changed' || life?.reason === 'surface-closed') return life.reason;
+      const win = kind === 'window' || windowId != null ? windows().find(w => w.id === (windowId ?? id)) : undefined;
+      if (win?.minimized) return 'minimized';
+      if (win && !win.visible) return 'hidden';
+      if (kind === 'window') return win?.rect ?? 'window-missing';
+      if (kind === 'display') return displays().find(d => d.id === id)?.workArea ?? 'display-missing';
+      if (life?.reason) return life.reason;
+      const anchor = read().find(a => a.kind === kind && (kind === 'object'
+        ? a.owner === owner && a.objectId === objectId : a.id === id));
+      if (!anchor) return kind === 'object' ? 'object-removed' : row?.reason ?? 'offscreen';
+      return anchor.visible === false ? 'hidden' : anchor.rect;
+    }
     return {
+      get reason() {
+        const result = resolve();
+        return typeof result === 'string' ? result : null;
+      },
+      get status() {
+        const reason = this.reason;
+        if (!reason) return 'attached';
+        return reason === 'removed' || reason === 'surface-closed' || reason === 'object-removed'
+          || reason === 'chat-changed' ? 'removed' : 'unavailable';
+      },
       get current(): Point | null {
-        const anchor = kind === 'display' ? displays().find(d => d.id === id)?.workArea
-          : kind === 'window' ? windows().find(w => w.id === id)
-          : read().find(a => a.kind === kind && (kind === 'object'
-            ? a.owner === owner && a.objectId === objectId : a.id === id));
-        if (!anchor || ('visible' in anchor && anchor.visible === false)) return null;
-        const r = 'rect' in anchor ? anchor.rect : anchor;
+        const r = resolve();
+        if (typeof r === 'string') return null;
         return { x: r.x + r.width * x, y: r.y + r.height * y };
       },
     };
@@ -149,5 +193,5 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       return roots;
     },
   };
-  return { world, ui, contacts, updateTargets(next: EffectTarget[]) { catalog = next; } };
+  return { world, ui, contacts, surfaceState, updateTargets(next: EffectTarget[]) { catalog = next; } };
 }

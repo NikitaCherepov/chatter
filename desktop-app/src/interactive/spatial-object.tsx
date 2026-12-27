@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { Point, Scene } from '../renderer/lib/native-effect-scene';
-import type { Interaction } from '../renderer/lib/native-effect-interaction';
+import type { Interaction, Proximity } from '../renderer/lib/native-effect-interaction';
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window-attachment';
 import { surfaceSearch, type SurfaceHit } from './surface-search';
@@ -24,6 +24,8 @@ type Props = React.PropsWithChildren<{
   collisions?: Pick<Query, 'kind' | 'properties' | 'excludeSelf'>;
   elevation?: 'auto' | 'attached' | 'floating' | 'interactive';
   draggable?: boolean;
+  proximity?: number;
+  onProximity?: (event: Proximity) => void;
   onInteraction?: (event: Interaction & { position: Point }) => void;
 }>;
 type Placement = Point & { windowId?: number; raised: boolean; hidden: boolean };
@@ -41,7 +43,8 @@ export function spatialObject({
   events?: ReturnType<typeof layerEvents>; controller: boolean; desktop: boolean;
   useScene(): Scene;
   subscribe(fn: () => void): () => void;
-  useInteraction(target: React.RefObject<Element | null>, handler: (event: Interaction) => void): void;
+  useInteraction(target: React.RefObject<Element | null>, handler: (event: Interaction) => void,
+    proximity?: number, onProximity?: (event: Proximity) => void, passive?: boolean): void;
   toScreen(p: Point): Point; fromScreen(p: Point): Point;
   control?: {
     windows(): ScreenView[];
@@ -54,7 +57,7 @@ export function spatialObject({
   AttachedWindow: React.ComponentType<React.PropsWithChildren<{ windowId?: number; x: number; y: number; raised?: boolean }>>;
 }) {
   return function SpatialObject({ id = 'default', position = zero, anchor, ref, depth = 'auto', onCollision, collisions,
-    elevation = 'auto', draggable = false, onInteraction, children }: Props) {
+    elevation = 'auto', draggable = false, onInteraction, proximity, onProximity, children }: Props) {
     const scene = useScene();
     const owner = controller || !events;
     const channel = 'chatter:spatial:' + id;
@@ -163,9 +166,16 @@ export function spatialObject({
       redraw();
       onInteraction?.({ ...event, position: next });
     }
+    const nearSource = React.useRef<number | undefined>(undefined);
     events?.useEvent(channel, (value, source) => {
       if (owner) {
         if (value === null) void events.emit(channel, pose, source);
+        else if (value && typeof value === 'object' && 'proximity' in value) {
+          const event = value.proximity as Proximity;
+          if (event.type === 'leave' && nearSource.current !== source.surface) return;
+          nearSource.current = event.type === 'leave' ? undefined : source.surface;
+          onProximity?.(event);
+        }
         else if (value && typeof value === 'object' && 'size' in value) setSize(value.size as typeof size);
         else input(value as Interaction);
       } else if (source.layer === 'WindowOverlay') setRemote(value as Placement);
@@ -176,12 +186,17 @@ export function spatialObject({
     React.useLayoutEffect(() => {
       if (events && !owner) void events.emit(channel);
     }, [channel, owner]);
+    const radius = onProximity && proximity != null && Number.isFinite(proximity) && proximity > 0 ? proximity : undefined;
+    const interactive = !!(draggable || onInteraction || elevation === 'interactive' || (elevation === 'auto' && !onProximity));
     useInteraction(handle, event => {
       const scale = scene.view?.scale ?? 1;
       const data = { ...event, ...toScreen({ x: event.x, y: event.y }), dx: event.dx * scale, dy: event.dy * scale };
       if (owner) input(data);
       else void events?.emit(channel, data);
-    });
+    }, radius, event => {
+      if (owner) onProximity?.(event);
+      else void events?.emit(channel, { proximity: event });
+    }, !interactive);
     const view = owner ? pose : remote;
     const shown = view && !view.hidden && (desktop ? !!events : !scene.desktop);
     const element = React.useRef<HTMLDivElement>(null);
@@ -220,7 +235,7 @@ export function spatialObject({
     return <AttachedWindow windowId={view.windowId} x={pos.x} y={pos.y} raised={view.raised}>
       <div ref={node => {
         element.current = node;
-        handle.current = draggable || onInteraction || elevation === 'interactive' || elevation === 'auto' ? node : null;
+        handle.current = interactive || radius ? node : null;
       }}
         style={{ position: 'absolute', width: position.width ?? 'max-content', height: position.height,
           transformOrigin: '0 0', transform: bound ? undefined :

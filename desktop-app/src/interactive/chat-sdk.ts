@@ -310,6 +310,7 @@ export function useVoiceCall() {
 export function useActivity() {
   const activity = useChatterState({ select: s => ({
     generation: s.generation ?? (s.sending ? 'waiting' : 'idle'),
+    composerFocused: !!s.composerFocused, typing: !!s.typing, lastActivityAt: s.lastActivityAt ?? null,
     generating: s.generation ? s.generation !== 'idle' : !!s.sending, streaming: s.generation === 'content',
     speech: s.speech?.status ?? 'idle',
     voice: s.voice?.status ?? 'idle',
@@ -319,6 +320,7 @@ export function useActivity() {
   return activity ?? idleActivity;
 }
 const idleActivity = {
+  composerFocused: false, typing: false, lastActivityAt: null,
   generation: 'idle', generating: false, streaming: false, speech: 'idle', voice: 'idle', call: 'idle', muted: false,
 } as const;
 
