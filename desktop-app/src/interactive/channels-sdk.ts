@@ -60,9 +60,11 @@ function request<T>(message: object): Promise<T> {
 
 export const channels = {
   list: (channel?: string) => request<ChannelInfo[]>({ type: 'list', channel }),
-  emit: (channel: string, event: string, payload: unknown = null, target?: ChannelSource | { peer: string }) =>
-    target !== undefined && !target?.peer ? Promise.reject(Error('channel_invalid')) :
-      request<unknown>({ type: 'emit', channel, event, payload, peer: target?.peer }),
+  emit(channel: string, event: string, payload: unknown = null, target?: ChannelSource | { peer: string } | { kind: string; peer?: string }) {
+    // A failed lookup must not deliver the event to a different, sole remaining receiver.
+    if (arguments.length >= 4 && !target?.peer) return Promise.reject(Error('channel_invalid'));
+    return request<unknown>({ type: 'emit', channel, event, payload, peer: target?.peer });
+  },
 };
 
 /** One registration per channel in the root. Metadata describes payloads. Validate incoming data in the handler. */

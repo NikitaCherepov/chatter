@@ -155,7 +155,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
   function animate(step: (dt: number, reduced: boolean) => void) {
     return subscribeFrame((scene, dt) => step(dt, scene.reducedMotion));
   }
-  return { updateWorld, publish, windows, windowAt, useAnchor, contacts: map.contacts, getWorld, displays: map.world.displays,
+  return { updateWorld, publish, windows, windowAt, useAnchor, useWorldObject, contacts: map.contacts, getWorld, displays: map.world.displays,
     animate, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
 }
 function subscribeFrame(tick: (scene: Scene, dt: number) => void) {

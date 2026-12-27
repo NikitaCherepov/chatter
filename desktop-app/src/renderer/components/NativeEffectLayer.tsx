@@ -24,7 +24,7 @@ import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import s from './VideoWallpaper.module.scss';
 
 export type EffectWidget = {
-  scope: string; instanceId: string; preview?: boolean; actions?: React.ContextType<typeof NativeEffectActions>;
+  scope: string; instanceId: string; projectId?: string; preview?: boolean; actions?: React.ContextType<typeof NativeEffectActions>;
   previewSdk?: WidgetPreviewSdk;
   onReady?: (layer: string, layers: string[]) => void; onFailure?: (message: string) => void; request?: typeof localAppearance;
 };
@@ -226,7 +226,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     let targets;
     if (tools) {
       if (desktop && program.shared && !actions.inspection && (widget || !getAppearancePreview()))
-        channel.objects = desktop.objects.connect(port1, surface);
+        channel.objects = desktop.objects.connect(port1, surface, widget?.projectId
+          ? { projectId: widget.projectId, instanceId: widget.instanceId, name: profile.name } : undefined);
       let state = actions.current();
       targets = effectTargets(state);
       channel.stopTargets = actions.subscribe(() => {
@@ -271,11 +272,11 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
             value: { type: 'reply', id, result: [], error: type === 'emit' ? 'channel_unavailable' : undefined } });
           return;
         }
-        channel.tools ??= connectEffectTools(port1, actions.scope, runtime.controllerToken, widget?.instanceId);
+        channel.tools ??= connectEffectTools(port1, actions.scope, runtime.controllerToken, widget?.instanceId, channel.objects?.setPeer);
         channel.tools.channel(data.channelMessage);
       } else if (tools && data?.registration) {
         if (actions.inspection) return actions.inspection.register(data.registration);
-        channel.tools ??= connectEffectTools(port1, actions.scope, runtime.controllerToken, widget?.instanceId);
+        channel.tools ??= connectEffectTools(port1, actions.scope, runtime.controllerToken, widget?.instanceId, channel.objects?.setPeer);
         channel.tools.register(data.registration);
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
     };

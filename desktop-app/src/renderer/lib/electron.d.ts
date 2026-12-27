@@ -40,7 +40,7 @@ declare global {
       syncNativeWidgets: (scope: string | null) => Promise<void>;
       effectStorage: (scope: string, id: string, request: import('../../main/theme-storage-types').ThemeStorageRequest) =>
         Promise<import('../../main/theme-storage-types').ThemeStorageSnapshot>;
-      setEffectTools: (token: string, scope: string | null, instanceId?: string) => Promise<void>;
+      setEffectTools: (token: string, scope: string | null, instanceId?: string) => Promise<string | undefined>;
       publishNativeWidgetSpeech: (scope: string, value: import('../../main/native-widget-windows').NativeWidgetSpeechContext | null) => Promise<void>;
       onNativeWidgetSpeech: (callback: (event: import('../../main/native-widget-windows').NativeWidgetSpeechUpdate) => void) => () => void;
       publishNativeWidgetResource: (event: import('../../main/runtime-services-types').RuntimeResourceEvent) => Promise<void>;

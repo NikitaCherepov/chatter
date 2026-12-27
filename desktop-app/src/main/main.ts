@@ -915,11 +915,12 @@ ipcMain.handle('theme-tools:effect', (event, token: string, scope: string | null
   const instance = instanceId && widgetStore(event.sender).load(scope).instances.find(item => item.id === instanceId);
   if (instanceId && (!instance || instance.collapsed)) return;
   effectToolTokens.add(token);
-  widgetNativeTools.attach(event.sender, token, mainWindow.isVisible() && !mainWindow.isMinimized(),
+  const identity = widgetNativeTools.attach(event.sender, token, mainWindow.isVisible() && !mainWindow.isMinimized(),
     instance ? { scope, instanceId: instance.id, projectId: instance.projectId, name: instance.name } : { scope, instanceId: token });
   widgetNativeTools.message(event.sender, token, { channel: 'context', value: {
     scopeId: JSON.stringify([scope, instance ? instance.id : token]), viewId: 'main', chatId: null, visible: true,
   } });
+  return identity.channelPeer;
 });
 ipcMain.handle('widgets:native-command', (event, token: string, command: WidgetNativeCommand) => {
   if (nativeWidgets.owns(event.sender)) {

@@ -32,14 +32,17 @@ export function effectNavigation(raw: unknown) {
   return null;
 }
 
-export function connectEffectTools(port: MessagePort, scope: string, token: string, instanceId?: string) {
+export function connectEffectTools(port: MessagePort, scope: string, token: string, instanceId?: string,
+  setPeer?: (peer: string) => void) {
   const api = window.electronAPI;
   const bridge = createWidgetNativeTools(token, (channel, value) => {
     if (channel === 'appearance-shell:channel') port.postMessage({ sdk: 'channel', value });
     else if (channel === 'appearance-shell:custom-tool-call' || channel === 'appearance-shell:custom-tool-cancel')
       port.postMessage({ toolCall: value });
   });
-  void api.setEffectTools(token, scope, instanceId).catch(error => console.warn('Effect tools unavailable', error));
+  void api.setEffectTools(token, scope, instanceId).then(peer => {
+    if (peer) setPeer?.(peer);
+  }).catch(error => console.warn('Effect tools unavailable', error));
   return {
     channel: (value: unknown) => bridge.send('appearance-shell:channel', value),
     register: (value: unknown) => bridge.send('appearance-shell:custom-tools', value),

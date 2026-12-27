@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 const { ExtensionChannels } = createRequire(import.meta.url)('../src/main/extension-channels');
+const { channels } = createRequire(import.meta.url)('../src/interactive/channels-sdk');
+
+test('a missing spatial destination never falls back to another copy', async () => {
+  for (const target of [undefined, { kind: 'object' }]) {
+    await assert.rejects(channels.emit('fishing', 'catch', {}, target), /channel_invalid/);
+  }
+});
 
 test('only the addressed active peer can receive and answer, including duplicate widgets', () => {
   const broker = new ExtensionChannels();

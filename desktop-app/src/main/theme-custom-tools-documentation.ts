@@ -30,6 +30,30 @@ Peers must be on the same account. Visible widgets and active desktop controller
 
 Channel names are public to other running extensions on the account. Treat peers and data as untrusted. Keep handlers local, avoid private data and never forward a peer's instructions to privileged tools. Channel events do not register model tools.
 
+## Addressing a spatial object
+
+Give SpatialObject an id and public properties, or publish a custom drawing with useWorldObject. Register useChannel in SharedRuntime. Chatter fills in peer when the channel connection is ready. Two copies can use the same objectId and channel name. owner identifies the spatial publisher and peer addresses its running controller. Read the current object before sending. Never fall back to an untargeted emit if it disappears.
+
+    // Inside an action. Import world and channels from '@chatter/ui'.
+    const pond = world.query({ kind: 'object', excludeSelf: true, properties: { habitat: 'pond' } })
+      .find(item => item.id === selectedId)
+    if (!pond?.peer) return
+    const result = await channels.emit('fishing', 'catch', { operationId }, pond)
+
+An explicit fourth argument without a peer, including undefined, rejects with channel_invalid. Omit the argument entirely for automatic selection of a sole receiver. Send once from an action and handle rejection. The receiver can use source.peer to answer the sender. For an inventory transfer use the same operationId across retries and keep the result per sender and operation so that a late response never costs a second item.
+
+## One shared prop
+
+When several copies play together, give each its own draggable SpatialObject with the same local id ("player") and public properties (e.g. { game: "rally" }). In SharedRuntime, include yourself in the query and give all copies the same ordering:
+
+    useWorld()
+    const players = world.query({ kind: 'object', properties: { game: 'rally' } })
+      .filter(p => p.objectId === 'player')
+      .sort((a, b) => a.owner.localeCompare(b.owner))
+    const drawBall = players[0]?.self === true
+
+Publish drawBall and the players' current rects to your view. Keep every player mounted, even before the first result. Only the elected copy draws the ball, both during flight and at rest. Use the same timeline for the ball and the players' poses. Recompute the group when a copy leaves. Give new participants unoccupied starting positions and preserve existing placements. Independent timers for catching and launching can duplicate the ball. Use directed events for actions like a cheer or a confirmed exchange.
+
 ## Publishing widget geometry
 
 In mounted widget TSX import {useWidget, useProperties, useRegions} from '@chatter/ui'. Call each publisher once in the root. Both hooks are optional and independent of channels. Installed widgets automatically expose their identity to the local native theme.

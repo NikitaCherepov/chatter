@@ -255,7 +255,7 @@ try {
     });`);
   virtualFiles.set(path.join(virtualRoot, 'Spatial.tsx'), `
     import React from 'react';
-    import { SpatialObject, world, ui, useMessageEvents, useActivity, useBehavior, useFrame, useAnchors, useInteraction, type SpatialHandle } from '@chatter/ui';
+    import { SpatialObject, world, channels, ui, useMessageEvents, useActivity, useBehavior, useFrame, useAnchors, useInteraction, type SpatialHandle } from '@chatter/ui';
     export function Foreground() {
       useMessageEvents(e => { if (e.type === 'complete') console.log(e.anchor.id); });
       return null;
@@ -268,6 +268,8 @@ try {
       brain.react('visit', { expires:5, run: () => brain.remember('shelf') });
       useFrame((scene, dt) => console.log(dt), scene => scene.visible ? 0 : .2);
       const message = world.find('message-assistant');
+      const [friend] = world.query({ kind:'object', excludeSelf:true, properties:{ species:'cat' } });
+      if (friend?.peer) void channels.emit('play', 'pass', ref.current?.bounds(), friend);
       if (message) { ui.transform(message, { rotation: 2 }); ui.release(message); }
       const hit = world.nearestSurface({ x: 25, y: 80, direction: 'down', maxDistance: 500,
         excludeSelf: true, size: { width: 80, height: 100 }, searchRadius: 60, sameDisplay: true, avoid: [] });
@@ -298,6 +300,7 @@ try {
       // @ts-expect-error only cardinal directions are supported
       world.nearestSurface({ x: 0, y: 0, direction: 'diagonal' });
       return <SpatialObject ref={ref} width={80} height={100} draggable depth="auto" anchorLoss="hold" elevation="interactive"
+        id="cat" properties={{species:'cat'}} collidable={false}
         proximity={120} onProximity={e => { if (e.type !== 'leave') console.log(e.direction.x, e.distance); }}
         anchor={win?.anchor} position={{ x: 0, y: -100 }} collisions={{ kind: 'window' }}
         onCollision={e => { if (e.normal.y < 0 && win) ref.current?.attach(win.anchor.windowId); }}

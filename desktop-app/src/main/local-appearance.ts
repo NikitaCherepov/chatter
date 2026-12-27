@@ -1567,6 +1567,8 @@ declare module '@chatter/ui' {
     velocity:WorldPoint; gravity?:number; duration:number; bounce?:number; size?:Pick<WorldRect,'width'|'height'>;
   };
   export type SpatialHandle = {
+    /** Current world bounds, or null until placed. This does not publish the object. */
+    bounds(): WorldRect | null;
     travelTo(goal:TravelGoal, options?:TravelOptions):Promise<TravelResult>;
     stopTravel():void;
     attach(windowId:number):boolean;
@@ -1584,6 +1586,8 @@ declare module '@chatter/ui' {
       |'surface-hidden'|'surface-closed'|'chat-changed'|'object-removed'|'removed';
   };
   export type SpatialObjectProps = {
+    /** Opt in to publishing the object's current bounds and public JSON under its id. */
+    properties?: WorldObject['properties']; collidable?: boolean;
     width?:number; height?:number;
     proximity?:number;
     onProximity?:(event:ProximityEvent)=>void;

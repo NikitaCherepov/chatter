@@ -6,10 +6,10 @@ const { WorldObjects } = createRequire(import.meta.url)('../src/renderer/lib/wor
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const bounds = { x: -40, y: 0, width: 20, height: 10 };
 const spec = { id: 'buddy', bounds, properties: { species: 'cat' } };
-function controller(world: InstanceType<typeof WorldObjects>, surface: number) {
+function controller(world: InstanceType<typeof WorldObjects>, surface: number, widget?: import('../src/main/widget-native-tools-types').WidgetIdentity) {
   const messages: any[][] = [];
   const port = { postMessage: ({ worldObjects }: any) => messages.push(worldObjects) } as unknown as MessagePort;
-  return { ...world.connect(port, surface), messages, read: () => messages.at(-1)! };
+  return { ...world.connect(port, surface, widget), messages, read: () => messages.at(-1)! };
 }
 
 test('world objects batch movement, keep identity scoped to a controller and clear on disconnect', async () => {
@@ -47,6 +47,31 @@ test('world objects batch movement, keep identity scoped to a controller and cle
   a.update(spec);
   await tick();
   assert.deepEqual(b.read(), []);
+  b.dispose();
+});
+
+test('objects use the controller channel even when registration follows the first frame', async () => {
+  const world = new WorldObjects();
+  const widget = { name: 'Pond', projectId: 'pond', instanceId: 'east' };
+  const a = controller(world, 7, widget), b = controller(world, 7, { ...widget, instanceId: 'west' });
+  a.update({ ...spec, peer: 'wrong', instanceId: 'west' });
+  await tick();
+  const old = b.read()[0];
+  assert.equal(old.peer, undefined);
+  assert.equal(old.instanceId, 'east');
+  a.setPeer('one');
+  await tick();
+  assert.equal(b.read()[0].id, old.id);
+  assert.equal(b.read()[0].peer, 'one');
+  b.setPeer('two');
+  b.update(spec);
+  a.update({ ...spec, bounds: { ...bounds, x: 15 }, peer: 'two' });
+  await tick();
+  assert.deepEqual(b.read().map(x => [x.peer, x.instanceId]), [['one', 'east'], ['two', 'west']]);
+  a.dispose();
+  a.setPeer('late');
+  await tick();
+  assert.deepEqual(b.read().map(x => x.peer), ['two']);
   b.dispose();
 });
 

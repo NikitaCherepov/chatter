@@ -1,4 +1,5 @@
 import type { Anchor } from './native-effect-scene';
+import type { WidgetIdentity } from '../../main/widget-native-tools-types';
 
 type PublicObject = Anchor & {
   surface: number; owner: string; objectId: string; collidable: boolean;
@@ -32,12 +33,21 @@ export class WorldObjects {
   private sequence = -2_000_000_000;
   private pending = false;
 
-  connect(port: MessagePort, surface: number) {
+  connect(port: MessagePort, surface: number, widget?: WidgetIdentity) {
     const owner = crypto.randomUUID();
     const objects = new Map<string, Entry>();
+    let peer: string | undefined;
     this.owners.set(owner, { port, objects });
     if (!this.pending) this.send(port, owner, this.snapshot());
     return {
+      // The first object can arrive before lazy channel registration finishes.
+      // Only the host supplies identity, never the object's public payload.
+      setPeer: (value: string) => {
+        if (!this.owners.has(owner) || value === peer) return;
+        peer = value;
+        for (const entry of objects.values()) entry.anchor = { ...entry.anchor, peer };
+        if (objects.size) this.schedule();
+      },
       update: (raw: unknown) => {
         if (!this.owners.has(owner) || !record(raw)) return;
         const { id: objectId, bounds, properties, collidable = true } = raw;
@@ -58,7 +68,7 @@ export class WorldObjects {
         const rect = { x, y, width, height };
         const id = previous?.anchor.id ?? --this.sequence;
         objects.set(objectId, { json, anchor: {
-          kind: 'object', id, seed: id, owner, objectId, surface, rect, contentRect: rect, hasBackground: false,
+          ...widget, peer, kind: 'object', id, seed: id, owner, objectId, surface, rect, contentRect: rect, hasBackground: false,
           collidable, properties: json === undefined ? undefined : JSON.parse(json),
         } });
         this.schedule();

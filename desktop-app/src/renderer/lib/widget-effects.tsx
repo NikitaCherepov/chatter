@@ -22,7 +22,7 @@ export function WidgetEffectsProvider({ snapshot, scope, actions, children }: {
       const profile = profiles.get(projectId);
       if (collapsed || !profile) continue;
       const old = previous.current.get(id);
-      next.push(old?.profile === profile && old.actions === actions ? old : { profile, scope, instanceId: id, actions });
+      next.push(old?.profile === profile && old.actions === actions ? old : { profile, scope, instanceId: id, projectId, actions });
     }
     return next;
   }, [scope, actions, snapshot?.profiles, snapshot?.instances]);

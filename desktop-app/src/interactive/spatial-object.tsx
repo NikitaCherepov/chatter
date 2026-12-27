@@ -5,7 +5,7 @@ import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { DESKTOP_PLANE, visibleParts, windowPlane, type WindowPlane } from '../renderer/lib/window-attachment';
 import { autoWindow, type Pose } from './spatial-plane';
 import { surfaceSearch, type SurfaceHit } from './surface-search';
-import type { Query, WorldAnchor } from './effect-world';
+import type { Query, WorldAnchor, WorldObject } from './effect-world';
 import type { layerEvents } from './layer-events';
 import type { Goal } from './route-planner';
 import { travel, type MotionControl, type Travel, type TravelResult } from './spatial-travel';
@@ -17,11 +17,14 @@ type SpatialHandle = {
   detach(): void;
   bringToFront(): void;
   resetPosition(): void;
+  bounds(): WorldObject['bounds'] | null;
   visibility(): 'visible' | 'partial' | 'hidden';
 };
 type Props = React.PropsWithChildren<{
   ref?: React.Ref<SpatialHandle>;
   id?: string;
+  properties?: WorldObject['properties'];
+  collidable?: boolean;
   position?: Point & { width?: number; height?: number };
   width?: number;
   height?: number;
@@ -63,12 +66,13 @@ export function spatialObject({
     liveAnchor(goal: Exclude<Goal, Point>): WorldAnchor | undefined;
     windowAt(x: number, y: number): ScreenView | undefined;
     useAnchor(id?: number): WorldAnchor | undefined;
+    useWorldObject(spec: WorldObject | null): void;
   };
   AttachedWindow: React.ComponentType<React.PropsWithChildren<{ windowId?: number; x: number; y: number; raised?: boolean;
     initialPlane?: WindowPlane; absolute?: boolean }>>;
 }) {
   return function SpatialObject({ id = 'default', position = zero, anchor, anchorLoss = 'hide', ref, depth = 'auto', onCollision, collisions,
-    width = position.width, height = position.height, elevation = 'auto', draggable = false, onInteraction, proximity, onProximity, children }: Props) {
+    width = position.width, height = position.height, elevation = 'auto', draggable = false, properties, collidable, onInteraction, proximity, onProximity, children }: Props) {
     const scene = useScene();
     const owner = controller || !events;
     const channel = 'chatter:spatial:' + id;
@@ -112,6 +116,9 @@ export function spatialObject({
       (elevation !== 'attached' && (gesture.held || gesture.hover));
     const lifting = gesture.held && elevation !== 'attached';
     const hidden = !moving && !gesture.held && ((unavailable && !hold) || (depth === 'window' && !win && !!control));
+    const located = !hidden && bounds.width > 0 && bounds.height > 0;
+    // Only the owning controller publishes. Desktop views project the same placement.
+    control?.useWorldObject(properties && located ? { id, bounds, properties, collidable } : null);
     const relative = depth !== 'desktop' && !lost && !hold ? win : undefined;
     const home = !relative && (depth === 'auto' || moving && depth === 'window') && scene.desktop && !lifting
       ? autoWindow(windows, bounds, last.current, destination.current) : undefined;
@@ -203,6 +210,7 @@ export function spatialObject({
         last.current = undefined;
         redraw();
       },
+      bounds: () => located ? { ...bounds } : null,
       visibility() {
         if (hidden) return 'hidden';
         const covers = raised || plane == null ? [] : windowPlane(control?.windows() ?? [], plane)?.covers ?? [];
@@ -296,12 +304,11 @@ export function spatialObject({
       scene.anchors.some(a => a.kind === 'settings');
     React.useLayoutEffect(() => visiting ? visitSettings() : undefined, [visiting]);
     const element = React.useRef<HTMLDivElement>(null);
-    const measure = !!(ref || onCollision) && (width == null || height == null);
+    const measure = !!(ref || onCollision || properties) && (width == null || height == null);
     React.useLayoutEffect(() => {
       if (!measure || !shown || !element.current) return;
       const observer = new ResizeObserver(([entry]) => {
         const { width, height } = entry.contentRect;
-        if (!width || !height) return;
         if (owner) setSize({ width, height });
         else void events?.emit(channel, { size: { width, height } });
       });
