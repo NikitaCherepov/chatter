@@ -1588,6 +1588,10 @@ declare module '@chatter/ui' {
   };
   /** WindowOverlay, DesktopOverlay and SettingsOverlay. Position is an offset when anchored. */
   export function SpatialObject(props:SpatialObjectProps): import('react').ReactElement | null;
+  /** Optional width and height bound all painted content from x,y in screen units. */
+  export function AttachedWindow(props:import('react').PropsWithChildren<{
+    windowId?:number; x?:number; y?:number; width?:number; height?:number; raised?:boolean;
+  }>): import('react').ReactElement;
   /** Effect controller only. Pass null to withdraw a previously published object. */
   export function useWorldObject(spec: WorldObject | null): void;
   export function getWorld(): WorldAnchor[];

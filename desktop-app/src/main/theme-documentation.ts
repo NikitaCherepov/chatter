@@ -481,6 +481,8 @@ For a drag handle inside AttachedWindow in DesktopOverlay, keep the same windowI
 
 AttachedWindow takes a temporary windowId from world.windows() and x,y in screen DIPs relative to that window's top left. Child units are DIPs. Keep the offsets local while the window moves. A missing windowId passes children through in layer coordinates.
 
+For animated decorations in DesktopOverlay, supply width and height covering the entire drawing from x,y, including overflow and motion. The host can skip painting it on other displays while keeping it mounted. These dimensions do not resize the children. For example, a border extending 40 DIPs on every side of a w by h window uses <AttachedWindow windowId={id} x={-40} y={-40} width={w+80} height={h+80}>. Omit the dimensions if the extent is unknown.
+
 - For items on a message or composer, use WindowOverlay and the owning windowId. Only the matching window draws the attachment. Windows handles clipping and movement. For scrolling content prefer Attached in ContentOverlay.
 - For items extending outside a window, render AttachedWindow in DesktopOverlay. Negative offsets are fine. The host tracks motion separately from publish(), hides missing or minimized owners and masks higher window rectangles, including partial overlap. Nonrectangular and transparent windows are approximate. A drag or free flight can use an unbound layer.
 - Pass a descendant ref to useInteraction for automatic hit testing. For manual rectangles return windowId alongside the viewport coordinates. Keep the hook mounted through a gesture. Draw in one layer at a time.

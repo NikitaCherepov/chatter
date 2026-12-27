@@ -86,7 +86,7 @@ export class EffectDesktop {
   track(win: BrowserWindow, slot: string, kind: Tracked['kind'], widget?: Tracked['widget']) {
     this.tracked.set(win, { slot, kind, widget, id: ++this.nextId });
     if (kind !== 'widget') win.on('focus', () => this.restoreEffectLayers());
-    win.on('move', this.change).on('resize', this.change).on('show', this.change).on('hide', this.change)
+    win.on('move', this.moved).on('resize', this.change).on('show', this.change).on('hide', this.change)
       .on('minimize', this.change).on('restore', this.change).on('maximize', this.change).on('unmaximize', this.change);
     win.once('closed', () => { this.tracked.delete(win); this.change(); });
     this.change();
@@ -412,8 +412,6 @@ export class EffectDesktop {
       }
       // The Win32 helper already batches geometry events. A second debounce
       // makes attached visuals trail the window by another frame.
-      clearTimeout(this.scheduled);
-      this.scheduled = undefined;
       this.flush();
     });
     const stopped = () => {
@@ -429,15 +427,18 @@ export class EffectDesktop {
     worker.on('error', stopped).on('exit', stopped);
   }
 
+  // A desktop attachment lives in another window. Send the owner's native
+  // move immediately, before the next compositor frame, just like helper moves.
+  private moved = () => this.enabled ? this.flush() : this.change();
+
   change = () => {
     if (!this.token || this.scheduled) return;
-    this.scheduled = setTimeout(() => {
-      this.scheduled = undefined;
-      this.flush();
-    }, 8);
+    this.scheduled = setTimeout(() => this.flush(), 8);
   };
 
   private flush() {
+    clearTimeout(this.scheduled);
+    this.scheduled = undefined;
     if (!this.owner || this.owner.isDestroyed() || !this.token) return;
     const widgets: ScreenState['widgets'] = {};
     const windows: ScreenView[] = [], slots: ScreenState['slots'] = {};
