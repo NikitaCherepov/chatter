@@ -156,7 +156,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     return subscribeFrame((scene, dt) => step(dt, scene.reducedMotion));
   }
   return { updateWorld, publish, windows, windowAt, useAnchor, contacts: map.contacts, getWorld, displays: map.world.displays,
-    animate, planRoute: map.world.planRoute };
+    animate, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
 }
 function subscribeFrame(tick: (scene: Scene, dt: number) => void) {
   frames.add(tick);
@@ -357,11 +357,16 @@ window.addEventListener('message', async event => {
   const toolCall = control ? effectTools(port, tools && !event.data.preview) : undefined;
   const interact = interactions(port, layer === 'ContentOverlay', layer, events, controlsWorld);
   const settings = layer === 'SettingsOverlay';
+  let visitors = 0;
+  function visitSettings() {
+    if (++visitors === 1) port.postMessage({ visitingSettings: true });
+    return () => { if (--visitors === 0) port.postMessage({ visitingSettings: false }); };
+  }
   const attach = layer === 'DesktopOverlay' || layer === 'WindowOverlay' || settings
     ? windowAttachments(port, layer === 'DesktopOverlay', useScene, fromScreen) : undefined;
   if (attach) expose({ AttachedWindow: attach.AttachedWindow, SpatialObject: spatialObject({
     events: settings ? undefined : events, controller: controlsWorld, desktop: layer === 'DesktopOverlay', useScene, subscribe, useInteraction: interact.useInteraction,
-    toScreen, fromScreen, control, AttachedWindow: attach.AttachedWindow,
+    toScreen, fromScreen, control, AttachedWindow: attach.AttachedWindow, visitSettings,
   }) });
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
   Object.assign(window, { React });

@@ -2,7 +2,8 @@ import * as React from 'react';
 import type { Point, Scene } from '../renderer/lib/native-effect-scene';
 import type { Interaction, Proximity } from '../renderer/lib/native-effect-interaction';
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
-import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window-attachment';
+import { DESKTOP_PLANE, visibleParts, windowPlane, type WindowPlane } from '../renderer/lib/window-attachment';
+import { autoWindow, type Pose } from './spatial-plane';
 import { surfaceSearch, type SurfaceHit } from './surface-search';
 import type { Query, WorldAnchor } from './effect-world';
 import type { layerEvents } from './layer-events';
@@ -23,6 +24,7 @@ type Props = React.PropsWithChildren<{
   id?: string;
   position?: Point & { width?: number; height?: number };
   anchor?: number | { id?: number; kind?: string; windowId?: number; rect: Point } | null;
+  anchorLoss?: 'hide' | 'hold';
   depth?: 'auto' | 'desktop' | 'window' | 'topmost';
   onCollision?: (hit: SurfaceHit) => void;
   collisions?: Pick<Query, 'kind' | 'properties' | 'excludeSelf'>;
@@ -32,7 +34,7 @@ type Props = React.PropsWithChildren<{
   onProximity?: (event: Proximity) => void;
   onInteraction?: (event: Interaction & { position: Point }) => void;
 }>;
-type Placement = Point & { windowId?: number; raised: boolean; hidden: boolean };
+type Placement = Point & { windowId?: number; raised: boolean; hidden: boolean; absolute: boolean; initialPlane?: WindowPlane };
 type Gesture = { origin: Point; delta: Point; held: boolean; hover: boolean; moved: boolean };
 type Binding = { id?: number; support?: number; offset: Point };
 const add = (a: Point, b: Point) => ({ x: a.x + b.x, y: a.y + b.y });
@@ -42,7 +44,7 @@ const zero: NonNullable<Props['position']> = { x: 0, y: 0 };
 // The WindowOverlay controller owns placement. Other windows only project its
 // last pose and forward input through the extension's existing event queue.
 export function spatialObject({
-  events, controller, desktop, useScene, subscribe, useInteraction, toScreen, fromScreen, control, AttachedWindow,
+  events, controller, desktop, useScene, subscribe, useInteraction, toScreen, fromScreen, control, AttachedWindow, visitSettings,
 }: {
   events?: ReturnType<typeof layerEvents>; controller: boolean; desktop: boolean;
   useScene(): Scene;
@@ -50,17 +52,20 @@ export function spatialObject({
   useInteraction(target: React.RefObject<Element | null>, handler: (event: Interaction) => void,
     proximity?: number, onProximity?: (event: Proximity) => void, passive?: boolean): void;
   toScreen(p: Point): Point; fromScreen(p: Point): Point;
+  visitSettings(): () => void;
   control?: MotionControl & {
     windows(): ScreenView[];
     displays(): ScreenDisplay[];
     contacts: ReturnType<typeof surfaceSearch>['contacts'];
     getWorld(): WorldAnchor[];
+    liveAnchor(goal: Exclude<Goal, Point>): WorldAnchor | undefined;
     windowAt(x: number, y: number): ScreenView | undefined;
-    useAnchor(id?: number): { windowId?: number; rect: Point } | undefined;
+    useAnchor(id?: number): WorldAnchor | undefined;
   };
-  AttachedWindow: React.ComponentType<React.PropsWithChildren<{ windowId?: number; x: number; y: number; raised?: boolean }>>;
+  AttachedWindow: React.ComponentType<React.PropsWithChildren<{ windowId?: number; x: number; y: number; raised?: boolean;
+    initialPlane?: WindowPlane; absolute?: boolean }>>;
 }) {
-  return function SpatialObject({ id = 'default', position = zero, anchor, ref, depth = 'auto', onCollision, collisions,
+  return function SpatialObject({ id = 'default', position = zero, anchor, anchorLoss = 'hide', ref, depth = 'auto', onCollision, collisions,
     elevation = 'auto', draggable = false, onInteraction, proximity, onProximity, children }: Props) {
     const scene = useScene();
     const owner = controller || !events;
@@ -73,7 +78,8 @@ export function spatialObject({
     const journey = React.useRef<(() => void) | undefined>(undefined);
     React.useLayoutEffect(() => () => journey.current?.(), [channel]);
     const front = React.useRef(false);
-    const lastPosition = React.useRef(zero);
+    const last = React.useRef<Pose | undefined>(undefined);
+    const destination = React.useRef<number | undefined>(undefined);
     const [size, setSize] = React.useState({ width: 0, height: 0 });
     // undefined follows the initial anchor, null is a free drop, a binding
     // follows the recipient window independently of its position on screen.
@@ -84,36 +90,39 @@ export function spatialObject({
     const localAnchor = !control && anchorId != null ? scene.anchors.find(a => a.id === anchorId) : undefined;
     const target = localAnchor ? { rect: toScreen(localAnchor.rect), windowId: undefined }
       : anchorId != null && control ? current : typeof anchor === 'object' ? anchor : null;
-    const windowId = binding === undefined ? explicit?.windowId ?? target?.windowId : current?.windowId ?? binding?.id;
-    const win = windowId == null ? undefined : control?.windows().find(w => w.id === windowId);
+    const windowId = binding === undefined ? explicit?.windowId ?? explicit?.id ?? target?.windowId : current?.windowId ?? binding?.id;
+    const windows = control?.windows() ?? [];
+    const win = windowId == null ? undefined : windows.find(w => w.id === windowId);
     const support = binding?.support != null ? current : win;
     const base = binding && support ? add(support.rect, binding.offset) : binding === undefined && target ? (explicit && win ? win.rect : target.rect) : zero;
     const origin = add(base, position);
     const lost = !!binding && !support;
-    const point = gesture.held ? add(gesture.origin, gesture.delta) : lost ? lastPosition.current : add(origin, gesture.delta);
+    const unavailable = (binding === undefined && anchorId != null && !target) ||
+      (windowId != null && !lost && !win) || !!win && (!win.visible || win.minimized);
+    const hold = unavailable && anchorLoss === 'hold' && !!last.current && depth !== 'window';
+    const point = gesture.held ? add(gesture.origin, gesture.delta)
+      : lost || hold ? last.current?.bounds ?? origin : add(origin, gesture.delta);
+    const bounds = { x: point.x, y: point.y, width: position.width ?? size.width, height: position.height ?? size.height };
     const moving = !!journey.current;
-    const raised = moving || front.current || depth === 'topmost' || elevation === 'floating' ||
+    const raised = front.current || depth === 'topmost' || elevation === 'floating' ||
       (elevation !== 'attached' && (gesture.held || gesture.hover));
-    const lifting = moving || (gesture.held && elevation !== 'attached');
-    const local = !!win && depth !== 'desktop' && !lifting;
-    const hidden = !moving && !gesture.held && ((binding === undefined && anchorId != null && !target)
-      || (windowId != null && !lost && (!win || !win.visible)) || (depth === 'window' && !win && !!control));
-    // A free object starts on its Chatter surface if inside it. Once dropped
-    // on bare desktop it stays behind windows, even as they move across it.
-    const home = !win && binding === undefined && depth === 'auto' && scene.desktop
-      ? control?.windows().find(w => w.id === scene.view?.id && w.visible && point.x >= w.rect.x &&
-        point.y >= w.rect.y && point.x < w.rect.x + w.rect.width && point.y < w.rect.y + w.rect.height) : undefined;
+    const lifting = gesture.held && elevation !== 'attached';
+    const hidden = !moving && !gesture.held && ((unavailable && !hold) || (depth === 'window' && !win && !!control));
+    const relative = depth !== 'desktop' && !lost && !hold ? win : undefined;
+    const home = !relative && (depth === 'auto' || moving && depth === 'window') && scene.desktop && !lifting
+      ? autoWindow(windows, bounds, last.current, destination.current) : undefined;
     const plane = lifting || depth === 'topmost' || front.current || elevation === 'floating' ? undefined
-      : local ? win.id : scene.desktop ? home?.id ?? DESKTOP_PLANE : undefined;
-    const relative = local ? win : home;
+      : relative?.id ?? (scene.desktop ? home?.id ?? DESKTOP_PLANE : undefined);
+    // A free trajectory uses world coordinates even if the masking window moves.
+    const absolute = !relative;
     const offset = plane != null && relative ? sub(point, relative.rect) : point;
     const pose = React.useMemo<Placement>(() => ({
-      x: offset.x, y: offset.y, windowId: plane, raised, hidden,
-    }), [offset.x, offset.y, plane, raised, hidden]);
+      x: offset.x, y: offset.y, windowId: plane, raised, hidden, absolute,
+    }), [offset.x, offset.y, plane, raised, hidden, absolute]);
     React.useLayoutEffect(() => {
-      if (!hidden && !gesture.held) lastPosition.current = point;
-      if (lost && !gesture.held) place(point);
-    }, [point.x, point.y, hidden, lost, gesture.held]);
+      if (!hidden && !gesture.held) last.current = { bounds, windowId: scene.desktop && windows.length ? plane : undefined };
+      if (lost && !unavailable && !gesture.held) place(point);
+    });
 
     function place(next: Point, recipient?: ScreenView) {
       gesture.held = false;
@@ -122,7 +131,6 @@ export function spatialObject({
       gesture.delta = recipient ? zero : sub(next, position);
       redraw();
     }
-    const bounds = { x: point.x, y: point.y, width: position.width ?? size.width, height: position.height ?? size.height };
     React.useImperativeHandle(owner ? ref : null, () => ({
       travelTo(goal, options = {}) {
         journey.current?.();
@@ -131,14 +139,14 @@ export function spatialObject({
         const feet = { x: point.x + footprint.width / 2, y: point.y + footprint.height };
         return new Promise<TravelResult>((resolve, reject) => {
           if (options.signal?.aborted) return resolve('cancelled');
+          destination.current = 'rect' in goal ? (goal.kind === 'window' ? goal.id : goal.windowId) : undefined;
           journey.current = travel(control, feet, goal, { ...options, size: footprint }, (p, arrived) => {
             const next = { x: p.x - footprint.width / 2, y: p.y - footprint.height };
             const anchor = arrived && 'rect' in goal ? goal : undefined;
             if (anchor && anchor.kind !== 'display' && anchor.kind !== 'window') {
-              const at = control.getWorld().find(a => a.kind === anchor.kind && (anchor.kind === 'object'
-                ? a.owner === anchor.owner && a.objectId === anchor.objectId : a.id === anchor.id));
+              const at = control.liveAnchor(anchor);
               if (at) {
-                placed.current = { support: at.id, offset: sub(sub(next, position), at.rect) };
+                placed.current = { id: at.windowId, support: at.id, offset: sub(sub(next, position), at.rect) };
                 gesture.delta = zero;
                 front.current = false;
                 redraw();
@@ -150,6 +158,7 @@ export function spatialObject({
             place(next, win);
           }, (result, error) => {
             journey.current = undefined;
+            destination.current = undefined;
             redraw();
             if (error !== undefined) reject(error);
             else resolve(result);
@@ -164,13 +173,18 @@ export function spatialObject({
         place(point, recipient);
         return true;
       },
-      detach() { journey.current?.(); place(point); },
+      detach() {
+        journey.current?.();
+        last.current = { bounds, windowId: DESKTOP_PLANE };
+        place(point);
+      },
       bringToFront() { front.current = true; redraw(); },
       resetPosition() {
         journey.current?.();
         gesture.held = front.current = false;
         gesture.delta = zero;
         placed.current = undefined;
+        last.current = undefined;
         redraw();
       },
       visibility() {
@@ -190,7 +204,7 @@ export function spatialObject({
       if (event.type === 'enter' || event.type === 'leave') g.hover = event.type === 'enter';
       if (draggable && event.type === 'down') {
         journey.current?.();
-        g.origin = add(origin, g.delta);
+        g.origin = point;
         g.held = true;
         g.moved = false;
         g.delta = zero;
@@ -204,16 +218,24 @@ export function spatialObject({
         if (event.type === 'up' && g.moved && elevation === 'auto' && scene.desktop) {
           const hit = control?.windowAt(event.x, event.y);
           if (depth === 'window' && !hit) g.delta = sub(next, origin);
-          else place(next, depth === 'desktop' || depth === 'topmost' ? undefined : hit);
+          else {
+            if (!hit) last.current = { bounds: { ...bounds, ...next }, windowId: DESKTOP_PLANE };
+            place(next, depth === 'desktop' || depth === 'topmost' ? undefined : hit);
+          }
         } else g.delta = sub(next, origin);
       }
       redraw();
       onInteraction?.({ ...event, position: next });
     }
     const nearSource = React.useRef<number | undefined>(undefined);
+    const sent = React.useRef<number | undefined>(undefined);
+    function firstPose() {
+      if (plane == null || !scene.desktop || hidden) return pose;
+      return { ...pose, initialPlane: windowPlane(windows, plane) ?? undefined };
+    }
     events?.useEvent(channel, (value, source) => {
       if (owner) {
-        if (value === null) void events.emit(channel, pose, source);
+        if (value === null) void events.emit(channel, firstPose(), source);
         else if (value && typeof value === 'object' && 'proximity' in value) {
           const event = value.proximity as Proximity;
           if (event.type === 'leave' && nearSource.current !== source.surface) return;
@@ -222,11 +244,18 @@ export function spatialObject({
         }
         else if (value && typeof value === 'object' && 'size' in value) setSize(value.size as typeof size);
         else input(value as Interaction);
-      } else if (source.layer === 'WindowOverlay') setRemote(value as Placement);
+      } else if (source.layer === 'WindowOverlay') {
+        const next = value as Placement;
+        setRemote(prev => prev?.initialPlane && prev.windowId === next.windowId && !next.initialPlane
+          ? { ...next, initialPlane: prev.initialPlane } : next);
+      }
     });
     React.useLayoutEffect(() => {
-      if (events && owner) void events.emit(channel, pose);
-    }, [channel, pose, owner]);
+      if (!events || !owner) return;
+      const active = scene.desktop && !hidden ? plane : undefined;
+      void events.emit(channel, active === sent.current ? pose : firstPose());
+      sent.current = active;
+    }, [channel, pose, owner, scene.desktop]);
     React.useLayoutEffect(() => {
       if (events && !owner) void events.emit(channel);
     }, [channel, owner]);
@@ -243,6 +272,13 @@ export function spatialObject({
     }, !interactive);
     const view = owner ? pose : remote;
     const shown = view && !view.hidden && (desktop ? !!events : !scene.desktop);
+    // Local-only projections stay mounted (including their pointer capture)
+    // while visiting the dialog. Ordinary anchored decorations stay below it.
+    const visiting = controller && shown && depth !== 'desktop' &&
+      (moving || raised || hold || (!current && !win) ||
+        (current?.kind.startsWith('settings') && current.kind !== 'settings-button')) &&
+      scene.anchors.some(a => a.kind === 'settings');
+    React.useLayoutEffect(() => visiting ? visitSettings() : undefined, [visiting]);
     const element = React.useRef<HTMLDivElement>(null);
     const measure = !!(ref || onCollision) && (position.width == null || position.height == null);
     React.useLayoutEffect(() => {
@@ -276,7 +312,8 @@ export function spatialObject({
     if (!shown) return null;
     const bound = view.windowId != null;
     const pos = bound ? view : fromScreen(view);
-    return <AttachedWindow windowId={view.windowId} x={pos.x} y={pos.y} raised={view.raised}>
+    return <AttachedWindow windowId={view.windowId} x={pos.x} y={pos.y} raised={view.raised}
+      initialPlane={view.initialPlane} absolute={view.absolute}>
       <div ref={node => {
         element.current = node;
         handle.current = interactive || radius ? node : null;

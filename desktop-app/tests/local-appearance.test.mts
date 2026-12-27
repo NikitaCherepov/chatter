@@ -292,7 +292,7 @@ try {
       const win = world.nearestSurface({ x: 25, y: 80, kind: 'window' });
       // @ts-expect-error only cardinal directions are supported
       world.nearestSurface({ x: 0, y: 0, direction: 'diagonal' });
-      return <SpatialObject ref={ref} draggable depth="auto" elevation="interactive"
+      return <SpatialObject ref={ref} draggable depth="auto" anchorLoss="hold" elevation="interactive"
         proximity={120} onProximity={e => { if (e.type !== 'leave') console.log(e.direction.x, e.distance); }}
         anchor={win?.anchor} position={{ x: 0, y: -100 }} collisions={{ kind: 'window' }}
         onCollision={e => { if (e.normal.y < 0 && win) ref.current?.attach(win.anchor.windowId); }}

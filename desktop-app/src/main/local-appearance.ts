@@ -1580,6 +1580,7 @@ declare module '@chatter/ui' {
     id?:string; ref?:import('react').Ref<SpatialHandle>; children?:import('react').ReactNode;
     position?:WorldPoint & Partial<Pick<WorldRect,'width'|'height'>>;
     anchor?:number | {id?:number; kind?:string; windowId?:number; rect:WorldPoint} | null;
+    anchorLoss?:'hide'|'hold';
     depth?:'auto'|'desktop'|'window'|'topmost';
     elevation?:'auto'|'attached'|'floating'|'interactive';
     draggable?:boolean; collisions?:SurfaceFilter;

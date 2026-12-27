@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { effectWorld } = require('../src/interactive/effect-world');
 const { travel } = require('../src/interactive/spatial-travel');
+const { autoWindow } = require('../src/interactive/spatial-plane');
 const platform = (id: number, x: number, y: number, width = 60, height = 1) =>
   ({ id, kind: 'ledge', rect: { x, y, width, height } });
 function scene(anchors: any[], displays: any[] = [], windows: any[] = []) {
@@ -11,6 +12,22 @@ function scene(anchors: any[], displays: any[] = [], windows: any[] = []) {
 }
 const from = { x: 0, y: 400 };
 const opts = { maxJumpDistance: 200, maxJumpHeight: 100, size: { width: 20, height: 24 } };
+
+test('auto preserves the source plane until the body leaves, and only enters an app by moving', () => {
+  const win = { id: 1, visible: true, kind: 'main', rect: { x: -300, y: 0, width: 300, height: 400 } };
+  const cover = { ...win, id: 2, kind: 'external' };
+  const windows = [cover, win];
+  const bounds = { x: -10, y: 50, width: 40, height: 40 };
+  const resting = { bounds, windowId: -1 };
+  assert.equal(autoWindow(windows, bounds, { bounds }), win); // granted after initial local paint
+  assert.equal(autoWindow(windows, bounds, resting), undefined);
+  assert.equal(autoWindow(windows, { ...bounds, x: -3 }, { bounds, windowId: 1 }), win);
+  assert.equal(autoWindow(windows, { ...bounds, x: -3 }, { bounds, windowId: 1 }, 2), cover);
+  const outside = { ...bounds, x: 1 };
+  assert.equal(autoWindow(windows, outside, { bounds, windowId: 1 }), undefined);
+  assert.equal(autoWindow(windows, bounds, { bounds: outside, windowId: -1 }), win);
+  assert.equal(autoWindow([{ ...win, minimized: true }], bounds, { bounds, windowId: 1 }), undefined);
+});
 
 test('crawl follows the perimeter and reports each contact normal, never cuts through a wall', () => {
   const support = platform(1, 0, 200, 200, 120);
@@ -36,6 +53,18 @@ test('fly detours around an obstacle with room for its body and respects gaps be
   assert.deepEqual(legs.map((l:any)=>l.to), [{x:90,y:100},{x:210,y:100},b]);
   const monitors = [0, 200].map((x, id) => ({id,workArea:{x,y:0,width:150,height:400}}));
   assert(!scene([],monitors).planRoute({x:40,y:100},b,options));
+});
+
+test('a flight can leave an enclosing window and land on a dialog over a message', () => {
+  const main = { ...platform(1, 50, 50, 900, 600), kind: 'main', visible: true };
+  const dialog = { ...platform(2, 150, 150, 700, 400), kind: 'settings' };
+  const message = { ...platform(3, 380, 120, 200, 80), kind: 'message-user' };
+  const world = scene([dialog, message], [], [main]);
+  const fly = { ...opts, movement: 'fly' };
+  const start = { x: 510, y: 460 };
+  assert.ok(world.planRoute(start, world.query({ kind: 'window' })[0], fly));
+  assert.ok(world.planRoute(start, dialog, fly));
+  assert.equal(world.planRoute(start, dialog, { ...fly, kind: 'message-user' }), undefined);
 });
 
 test('crawl works for a point, respects coincident corners and avoids shared display seams', () => {
@@ -132,4 +161,35 @@ test('the owning clock reacquires goals, cancels cleanly and stops at unavailabl
     assert.deepEqual(run(fps, () => { goal.rect.x += 12; }), { result: 'arrived', last: { x: 442, y: 250 } });
   }
   assert.equal(run(60, () => anchors.splice(1, 1)).result, 'unreachable');
+});
+
+test('flight turns from its current position and stops immediately if the destination disappears', () => {
+  const goal = platform(1, 300, 400);
+  const anchors = [goal];
+  const world = scene(anchors);
+  let tick: Function | undefined, result: string | undefined, last = from;
+  let plans = 0, steps = 0;
+  const owner = {
+    resolveGoal: () => anchors[0]?.rect,
+    planRoute(...args: any[]) { plans++; return world.planRoute(...args); },
+    animate(step: Function) { tick = step; return () => { tick = undefined; }; },
+  };
+  travel(owner, from, goal, { movement: 'fly', speed: 100, onStep: () => steps++ },
+    (p: typeof from) => { last = p; }, (value: string) => { result = value; });
+  tick!(.05, false);
+  tick!(.05, false);
+  assert.equal(plans, 1);
+  assert.equal(last.x, 10);
+  // Drag the target across the actor, then keep moving it for more than 64 frames.
+  for (let i = 0; i < 80; i++) {
+    goal.rect.x = -500 - i;
+    tick!(.05, false);
+    assert.equal(last.x, 5 - i * 5);
+  }
+  assert.equal(steps, 1);
+  anchors.pop();
+  tick!(.05, false);
+  assert.equal(result, 'unreachable');
+  assert.equal(last.x, -390);
+  assert(!tick);
 });

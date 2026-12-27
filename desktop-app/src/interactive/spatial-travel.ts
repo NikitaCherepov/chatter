@@ -1,5 +1,6 @@
 import type { Point } from '../renderer/lib/native-effect-scene';
 import type { Goal, Leg, TravelOptions } from './route-planner';
+import type { Surface } from './surface-search';
 import { positionAt } from './trajectory';
 
 export type Travel = TravelOptions & {
@@ -9,6 +10,7 @@ export type Travel = TravelOptions & {
 export type TravelResult = 'arrived' | 'unreachable' | 'cancelled' | 'unavailable';
 export type MotionControl = {
   planRoute(from: Point, to: Goal, options: TravelOptions): Leg[] | undefined;
+  resolveGoal?(goal: Surface): Surface['rect'] | undefined;
   animate(step: (dt: number, reduced: boolean) => void): () => void;
 };
 
@@ -18,6 +20,7 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
   move: (feet: Point, arrived: boolean) => void, finish: (result: TravelResult, error?: unknown) => void) {
   let here = start, elapsed = 0, count = 0, done = false;
   let route: Leg[] = [];
+  let destination: Surface['rect'] | undefined;
   let stop: (() => void) | undefined;
   function end(result: TravelResult, error?: unknown) {
     if (done) return;
@@ -29,23 +32,38 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
   }
   function cancel() { end('cancelled'); }
   function tick(dt: number, reduced: boolean) {
+    // A moving target can steer a flight many times within a single leg.
+    let steering = false;
+    if (options.movement === 'fly' && 'rect' in goal && control.resolveGoal) {
+      const rect = control.resolveGoal(goal);
+      if (!rect) return end('unreachable');
+      if (!destination || destination.x !== rect.x || destination.y !== rect.y ||
+          destination.width !== rect.width || destination.height !== rect.height) {
+        destination = { ...rect };
+        steering = !!route.length;
+        route = [];
+        elapsed = 0;
+      }
+    }
     while (!done) {
       if (!route.length) {
         const plan = control.planRoute(here, goal, options);
-        if (!plan || ++count > 64) return end('unreachable');
+        if (!plan || (!steering && ++count > 64)) return end('unreachable');
         if (!plan.length) return end('arrived');
         route = plan;
         if (reduced) {
           here = plan.at(-1)!.to;
           return end('arrived');
         }
-        options.onStep?.(route[0]);
+        if (!steering) options.onStep?.(route[0]);
+        steering = false;
         if (done) return;
       }
       const leg = route[0];
       elapsed += dt;
       if (!reduced && elapsed < leg.duration) {
-        move(positionAt(leg.from, leg, elapsed), false);
+        here = positionAt(leg.from, leg, elapsed);
+        move(here, false);
         return;
       }
       here = leg.to;

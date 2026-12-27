@@ -68,7 +68,11 @@ export function linearRoute(space: SurfaceSearch, start: Point, goal: Goal, anch
       && !(crawl && sides.some(side => onEdge(b, side, start) || onEdge(b, side, end)))) continue;
     if (b.left > b.right || b.top > b.bottom) continue;
     if (!crawl && b.inside) continue;
-    if (!b.inside && anchor.kind === 'window' && anchor !== target &&
+    // A flight can leave its enclosing target. Underlying UI must not seal
+    // a dialog's landing spot. Keep explicitly requested obstacles solid.
+    const enclosing = anchor === target || (!options.kind && !options.properties &&
+      (anchor.kind.startsWith('message-') || anchor.kind === 'composer'));
+    if ((anchor.kind === 'window' && anchor !== target || !crawl && enclosing) &&
       (crosses(b, start, start) || crosses(b, end, end))) continue;
     if (options.allowIntermediateSurfaces !== false) {
       for (const x of [b.left, b.right]) for (const y of [b.top, b.bottom]) corner(x, y);

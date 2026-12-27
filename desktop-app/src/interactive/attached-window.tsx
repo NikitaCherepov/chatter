@@ -4,6 +4,7 @@ import type { Point, Scene } from '../renderer/lib/native-effect-scene';
 
 type Props = React.PropsWithChildren<{
   windowId?: number; x?: number; y?: number; raised?: boolean;
+  initialPlane?: WindowPlane; absolute?: boolean;
   width?: number; height?: number;
 }>;
 
@@ -11,14 +12,14 @@ type Props = React.PropsWithChildren<{
 // just geometry, never window handles, names, chat IDs or controller state.
 export function windowAttachments(port: MessagePort, desktop: boolean, useScene: () => Scene,
   fromScreen: (point: Point) => Point) {
-  const watches = new Map<number, { plane: WindowPlane | null; listeners: Set<() => void> }>();
-  function AttachedWindow({ windowId, x = 0, y = 0, width: w, height: h, raised = false, children }: Props) {
+  const watches = new Map<number, { plane?: WindowPlane | null; listeners: Set<() => void> }>();
+  function AttachedWindow({ windowId, x = 0, y = 0, width: w, height: h, raised = false, initialPlane, absolute, children }: Props) {
     const { view, width, height } = useScene();
     const subscribe = React.useCallback((fn: () => void) => {
       if (!desktop || windowId == null) return () => {};
       let watch = watches.get(windowId);
       if (!watch) {
-        watches.set(windowId, watch = { plane: null, listeners: new Set() });
+        watches.set(windowId, watch = { listeners: new Set() });
         port.postMessage({ attachWindow: windowId, enabled: true });
       }
       watch.listeners.add(fn);
@@ -30,8 +31,11 @@ export function windowAttachments(port: MessagePort, desktop: boolean, useScene:
         }
       };
     }, [windowId]);
-    const plane = React.useSyncExternalStore(subscribe, () =>
-      windowId == null ? null : watches.get(windowId)?.plane ?? null);
+    // A snapshot accompanies a change of plane. Paint it while subscribing,
+    // but never resurrect a window after an explicit null from the host.
+    const live = React.useSyncExternalStore(subscribe, () =>
+      windowId == null ? null : watches.get(windowId)?.plane);
+    const plane = live === undefined ? initialPlane : live;
     const scale = view?.scale ?? 1;
     const visible = windowId == null || (desktop ? !!plane : view?.id === windowId);
     const clipPath = React.useMemo(() => {
@@ -46,7 +50,7 @@ export function windowAttachments(port: MessagePort, desktop: boolean, useScene:
     }, [plane, view, width, height, scale]);
     // The overlay can start below the window title bar. Use the same origin
     // and zoom as the rest of the SDK, including when projecting into the owner.
-    const owner = plane?.rect ?? view;
+    const owner = absolute ? undefined : plane?.rect ?? view;
     const local = fromScreen({ x: (owner?.x ?? 0) + x, y: (owner?.y ?? 0) + y });
     // The decoration can overflow its owner in any direction. Only cull a
     // projection with declared paint bounds. Keep its CSS timeline alive.

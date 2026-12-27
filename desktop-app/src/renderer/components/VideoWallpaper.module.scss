@@ -28,4 +28,8 @@
   &[data-effect-layer='SettingsOverlay'] { z-index: 2; }
   // Above the sidebar and workspace, below dialogs and confirmations.
   &[data-effect-layer='WindowOverlay'] { z-index: 70; }
+  // Only an active visit to settings can raise the local projection.
+  :global(body:has([data-appearance-part='settings'])) &[data-effect-layer='WindowOverlay'][data-visiting-settings] {
+    z-index: 101;
+  }
 }

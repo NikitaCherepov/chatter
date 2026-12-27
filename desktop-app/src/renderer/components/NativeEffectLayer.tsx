@@ -216,6 +216,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   }, [program, overlay]);
   function connect(frame: HTMLIFrameElement, layer: string) {
     if (!program) return;
+    frame.removeAttribute('data-visiting-settings');
     const previous = channels.current.get(frame);
     if (previous) disconnect(previous);
     const { port1, port2 } = new MessageChannel();
@@ -252,6 +253,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
           previewReady.current.add(layer);
           if (previewReady.current.size === layers.length) widget.onReady?.();
         }
+      } else if (isController && typeof data?.visitingSettings === 'boolean') {
+        frame.toggleAttribute('data-visiting-settings', data.visitingSettings);
       } else if (data?.worldObject) channel.objects?.update(data.worldObject);
       else if (data?.attachWindow) runtime?.attachWindow(port1, data.attachWindow, data.enabled === true);
       else if (data?.listen) runtime?.listen(port1, data.listen, data.enabled);

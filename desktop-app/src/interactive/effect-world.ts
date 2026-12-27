@@ -1,7 +1,7 @@
 import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
 import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
-import { surfaceSearch } from './surface-search';
+import { surfaceSearch, type Surface } from './surface-search';
 import { planRoute, type Goal, type TravelOptions } from './route-planner';
 import { trajectories } from './trajectory';
 import { createNetwork } from './link-network';
@@ -104,6 +104,16 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       if (state === 'removed') life.rows.delete(id);
     }
   }
+  function liveAnchor({ id, kind, owner, objectId }: Pick<Surface, 'id' | 'kind' | 'owner' | 'objectId'>) {
+    return read().find(a => a.kind === kind && (kind === 'object'
+      ? a.owner === owner && a.objectId === objectId : a.id === id));
+  }
+  function resolveGoal(goal: Surface) {
+    if (goal.kind === 'display') return displays().find(d => d.id === goal.id)?.workArea;
+    if (goal.kind === 'window') return windows().find(w => w.id === goal.id && w.visible && !w.minimized)?.rect;
+    const anchor = liveAnchor(goal);
+    if (anchor && anchor.visible !== false && anchor.collidable !== false) return anchor.rect;
+  }
   function attach({ id, kind, owner, objectId, surface, windowId }: Pick<WorldAnchor, 'id' | 'kind'> & Partial<WorldAnchor>,
     { x = .5, y = .5 }: Partial<Point> = {}) {
     const life = surface === undefined || kind === 'object' ? undefined : lifecycle.get(surface);
@@ -117,8 +127,7 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       if (kind === 'window') return win?.rect ?? 'window-missing';
       if (kind === 'display') return displays().find(d => d.id === id)?.workArea ?? 'display-missing';
       if (life?.reason) return life.reason;
-      const anchor = read().find(a => a.kind === kind && (kind === 'object'
-        ? a.owner === owner && a.objectId === objectId : a.id === id));
+      const anchor = liveAnchor({ id, kind, owner, objectId });
       if (!anchor) return kind === 'object' ? 'object-removed' : row?.reason ?? 'offscreen';
       return anchor.visible === false ? 'hidden' : anchor.rect;
     }
@@ -202,5 +211,5 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       return roots;
     },
   };
-  return { world, ui, contacts, surfaceState, invalidate, updateTargets(next: EffectTarget[]) { catalog = next; } };
+  return { world, ui, contacts, surfaceState, invalidate, liveAnchor, resolveGoal, updateTargets(next: EffectTarget[]) { catalog = next; } };
 }
