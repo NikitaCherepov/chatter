@@ -8,7 +8,7 @@ type Task = {
 };
 type Action = Task & { weight?: number | (() => number); resume?: boolean };
 type Reaction = Task & { delay?: number; expires?: number; interrupt?: boolean };
-type Offer = (name: string, weight: number, run: Task['run']) => void;
+type Offer = (name: string, weight: number, action: Task['run'] | Omit<Action, 'weight'>) => void;
 export type BehaviorOptions = {
   actions?: Record<string, Action>;
   interval?: Duration;
@@ -25,14 +25,14 @@ function seconds(value: Duration) {
 }
 
 export function createBehavior(options: () => BehaviorOptions, clock: () => number) {
-  type Job = { name: string; task: Action; priority: number };
+  type Job = { name: string; task: Action; priority: number; dynamic?: boolean };
   type Waiting = Job & { task: Reaction; due: number; until: number };
   const pending = new Map<string, Waiting>();
   const cooldowns = new Map<string, number>();
   const recent: string[] = [];
   let active: (Job & { controller: AbortController }) | undefined;
   let previous: string | undefined;
-  let interrupted: string | undefined;
+  let interrupted: { name: string; offered?: Action } | undefined;
   let nextAt = 0;
   let stopped = false;
 
@@ -42,7 +42,7 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
     else console.error('useBehavior', name, error);
   }
   function cancel(name?: string) {
-    if (name === undefined || name === interrupted) interrupted = undefined;
+    if (name === undefined || name === interrupted?.name) interrupted = undefined;
     if (name === undefined) pending.clear();
     else pending.delete(name);
     if (active && (name === undefined || name === active.name)) {
@@ -68,7 +68,7 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
     const { task, name } = job;
     const current = { ...job, controller: new AbortController() };
     const prior = active;
-    if (prior?.task.resume) interrupted = prior.name;
+    if (prior?.task.resume) interrupted = { name: prior.name, offered: prior.dynamic ? prior.task : undefined };
     active = current;
     prior?.controller.abort();
     if (active !== current) return;
@@ -94,7 +94,9 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
     function add(name: string, task: Action) {
       const job = { name, task, priority: task.priority ?? 0 };
       if (job.priority < highest || !eligible(job)) return;
-      let weight = typeof task.weight === 'function' ? task.weight() : task.weight ?? 1;
+      let weight: number;
+      try { weight = typeof task.weight === 'function' ? task.weight() : task.weight ?? 1; }
+      catch (error) { report(error, name); return; }
       if (name === previous) weight *= repeatPenalty;
       if (!(weight > 0) || !Number.isFinite(weight)) return;
       if (job.priority > highest) {
@@ -105,7 +107,8 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
       pool.push({ ...job, weight });
     }
     try {
-      if (build) build((name, weight, run) => add(name, { weight, run }));
+      if (build) build((name, weight, action) =>
+        add(name, typeof action === 'function' ? { weight, run: action } : { ...action, weight }));
       else for (const [name, task] of Object.entries(actions ?? {})) add(name, task);
     } catch (error) { report(error, 'choose'); }
     const draw = total && Math.random() * total;
@@ -114,7 +117,7 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
     let remaining = draw;
     const selected = pool.find(item => (remaining -= item.weight) <= 0) ?? pool[0];
     previous = selected.name;
-    start(selected);
+    start({ ...selected, dynamic: !!build });
   }
   function step(ready = true) {
     if (stopped) return;
@@ -133,20 +136,21 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
       start(next);
       return;
     }
-    if (active || !options().actions || (now < nextAt && interrupted === undefined)) return;
+    if (active || (!interrupted && (!options().actions || now < nextAt))) return;
     try { if (options().ready?.() === false) return; }
     catch (error) { report(error, 'ready'); return; }
     if (interrupted !== undefined) {
-      // Reacquire the current callback and goal. Never replay a stale promise.
-      const name = interrupted;
+      // Named actions use their latest definition. A dynamic offer owns its
+      // target ID and rechecks it in when/run without rerolling the whole pool.
+      const { name, offered } = interrupted;
       interrupted = undefined;
-      const task = options().actions?.[name];
+      const task = offered ?? options().actions?.[name];
       if (task?.resume) {
-        const job = { name, task, priority: task.priority ?? 0 };
+        const job = { name, task, dynamic: !!offered, priority: task.priority ?? 0 };
         if (eligible(job, true)) { start(job); return; }
       }
     }
-    choose();
+    if (options().actions) choose();
   }
   function react(name: string, task: Reaction) {
     if (stopped) return;

@@ -71,6 +71,43 @@ test('interrupt an async move and reacquire a live target without stale completi
   assert.equal(api.active, undefined);
 });
 
+test('a broken weight only disqualifies its own candidate', () => {
+  const calls: string[] = [];
+  const { at } = fixture({ onError: (_, name) => calls.push(name), actions: {
+    rest: { run: () => calls.push('rest') },
+    broken: { priority: 10, weight() { throw Error('weight'); }, run: () => assert.fail() },
+    travel: { priority: 2, run: () => calls.push('travel') },
+  } });
+  at(0);
+  assert.deepEqual(calls, ['broken', 'travel']);
+});
+
+test('dynamic trip waits for an available interruption, then resumes at the live destination', async () => {
+  const { api, at } = fixture({ interval: 100 });
+  const positions: number[] = [];
+  let x = 1, visible = false;
+  const trip = Promise.withResolvers<void>();
+  const visit = Promise.withResolvers<void>();
+  api.choose(add => add('trip', 1, { resume: true, when: () => x > 0, run(signal) {
+    positions.push(x);
+    signal.addEventListener('abort', () => trip.resolve());
+    return trip.promise;
+  } }));
+  api.react('invite', { delay: .3, expires: 70, interrupt: true, when: () => visible, run: () => visit.promise });
+  at(.4);
+  assert.equal(api.pending('invite'), true);
+  assert.equal(api.active, 'trip');
+  visible = true;
+  at(1);
+  await Promise.resolve();
+  assert.equal(api.active, 'invite');
+  x = 2;
+  visit.resolve();
+  await Promise.resolve();
+  at(2);
+  assert.deepEqual(positions, [1, 2]);
+});
+
 test('recovery after failure, cancellation and isolated bounded memory', async () => {
   const errors: string[] = [];
   const { api, at } = fixture({ memory: 2, onError: (_, name) => errors.push(name) });
