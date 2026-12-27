@@ -328,7 +328,90 @@
   white-space: nowrap;
 }
 
+.usagePeriod,
+.usagePeriod__dates,
+.usagePeriod__dates label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.usagePeriod__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+}
+.usagePeriod__choices button {
+  flex: 1 0 auto;
+  min-height: var(--ctrl-h-sm);
+  transition: opacity 0.15s;
+  padding: var(--sp-1) var(--sp-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}
+.usagePeriod__choices button:hover {
+  background: var(--bg-primary);
+}
+.usagePeriod__choices button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.usagePeriod__dates label {
+  gap: var(--sp-2);
+  flex-wrap: nowrap;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+.usagePeriod__dates input {
+  width: auto;
+  min-width: 0;
+}
+.usageTotals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: var(--sp-3);
+}
+.usageTotals > div {
+  padding: var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+  min-width: 0;
+}
+.usageTotals span, .usageHint {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.usageTotals strong {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 540px) {
+  .usagePeriod__choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .usagePeriod__dates, .usagePeriod__dates label { width: 100%; }
+  .usagePeriod__dates label { justify-content: space-between; }
+  .usagePeriod__dates input { width: 78%; }
+  .usageTotals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 260px) {
+  .usagePeriod__choices, .usageTotals { grid-template-columns: minmax(0, 1fr); }
+  .usagePeriod__dates label { flex-wrap: wrap; }
+  .usagePeriod__dates input { width: 100%; }
+}
+
 .usageRow {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--sp-6);

@@ -795,6 +795,16 @@
         "cannotDeleteAdmin": "Não é possível excluir um administrador"
       },
       "modelUsage": {
+        "week": "Semana da cota",
+        "today": "Hoje",
+        "yesterday": "Ontem",
+        "dates": "Período",
+        "from": "De",
+        "to": "Até",
+        "emptyDates": "Nenhuma solicitação neste período.",
+        "periodUnavailable": "Atualize o servidor para ver o uso por data.",
+        "unpriced": "Solicitações sem preço — {{amount}}. O total inclui apenas preços conhecidos.",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "Uso por modelo",
         "description": "Para a janela semanal atual. Não afetado pela exclusão de chat.",
         "loading": "Carregando…",

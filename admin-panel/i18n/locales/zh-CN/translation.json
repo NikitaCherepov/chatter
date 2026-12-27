@@ -795,6 +795,16 @@
         "cannotDeleteAdmin": "无法删除管理员"
       },
       "modelUsage": {
+        "week": "本周配额周期",
+        "today": "今天",
+        "yesterday": "昨天",
+        "dates": "日期范围",
+        "from": "从",
+        "to": "至",
+        "emptyDates": "所选期间内没有请求。",
+        "periodUnavailable": "请更新服务器以按日期查看用量。",
+        "unpriced": "有 {{amount}} 个请求的价格未知。总计仅包含已知价格。",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "按模型使用情况",
         "description": "针对当前每周窗口。不受聊天删除影响。",
         "loading": "加载中…",

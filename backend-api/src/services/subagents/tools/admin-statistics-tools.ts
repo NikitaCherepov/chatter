@@ -18,7 +18,8 @@ function account(id: number) {
   return Number.isSafeInteger(id) && id > 0 ? resolveAccountId(id) : null;
 }
 
-export function adminStatisticsTools() {
+export function adminStatisticsTools(timeZone = 'UTC', selected?: { userId: number; from: string; to: string }) {
+  const date = { type: 'string', description: 'Inclusive local calendar date YYYY-MM-DD.' };
   return [
     tool('list_users', 'Users page, including accounts with no usage. Search by name, username or account ID. total is server-wide, limited means the UI list is incomplete. total_cost_usd is lifetime cost.',
       { query: { type: 'string' }, offset }, [], args => {
@@ -42,13 +43,19 @@ export function adminStatisticsTools() {
         const { identities, last_server_access_key, ban, ...user } = result.user;
         return user;
       }),
-    tool('get_user_usage', 'Model and route table from a user card, for its current quota window. Timestamps are Unix seconds. Use actual_cost_usd when positive, else positive estimated_cost_usd, else price unavailable.',
-      { userId, offset }, ['userId'], args => {
+    tool('get_user_usage', 'Model and route table. Pass from for one day or from and to for a range. Defaults to the dates on this user card or the current quota week. Totals cover all pages.',
+      { userId, offset, from: date, to: date, weekly: { type: 'boolean', description: 'Use the current quota week instead of the selected dates.' } },
+      ['userId'], args => {
         const id = account(args.userId);
         if (!id) return { error: 'bad_user_id' };
-        const result = adminUserUsage(id);
+        const explicit = args.from !== undefined || args.to !== undefined;
+        if ((explicit && args.weekly) || (args.weekly !== undefined && typeof args.weekly !== 'boolean'))
+          return { error: 'invalid_usage_period' };
+        const dates = explicit ? args : !args.weekly && selected?.userId === id ? selected : undefined;
+        const result = adminUserUsage(id, { from: dates?.from, to: dates?.to, timeZone });
         if (!result) return { error: 'user_not_found' };
-        return { user: result.user, ...page(result.by_model, args.offset) };
+        if ('error' in result) return result;
+        return { user: result.user, period: result.period, totals: result.totals, ...page(result.by_model, args.offset) };
       }),
     tool('get_storage', 'Storage page: shared attachment usage, limits and users by space used. Filter by userId. Host disk categories are only available in the panel.',
       { userId, offset }, [], args => {

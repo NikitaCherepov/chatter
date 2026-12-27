@@ -963,6 +963,16 @@
         "cannotDeleteAdmin": "Cannot delete an administrator"
       },
       "modelUsage": {
+        "week": "Quota week",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "dates": "Date range",
+        "from": "From",
+        "to": "To",
+        "emptyDates": "No requests in this period.",
+        "periodUnavailable": "Update the server to view usage by date.",
+        "unpriced": "Requests without a price — {{amount}}. Only known prices are included.",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "Usage by model",
         "description": "For the current weekly window. Not affected by chat deletion.",
         "loading": "Loading…",

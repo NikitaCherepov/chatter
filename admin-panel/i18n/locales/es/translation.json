@@ -795,6 +795,16 @@
         "cannotDeleteAdmin": "No se puede eliminar un administrador"
       },
       "modelUsage": {
+        "week": "Semana de cuota",
+        "today": "Hoy",
+        "yesterday": "Ayer",
+        "dates": "Fechas",
+        "from": "Desde",
+        "to": "Hasta",
+        "emptyDates": "No hay solicitudes en este período.",
+        "periodUnavailable": "Actualiza el servidor para ver el uso por fecha.",
+        "unpriced": "Solicitudes sin precio — {{amount}}. Solo se suman los precios conocidos.",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "Uso por modelo",
         "description": "Para la ventana semanal actual. No afectado por la eliminación de chats.",
         "loading": "Cargando…",

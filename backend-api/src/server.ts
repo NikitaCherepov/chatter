@@ -6457,7 +6457,8 @@ app.get('/internal/admin/users/:id/usage', internalAuth, (req, res) => {
   const userId = resolveAccountId(Number(req.params.id));
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
 
-  const result = adminUserUsage(userId);
+  const result = adminUserUsage(userId, { from: req.query.from, to: req.query.to, timeZone: req.query.time_zone });
+  if (result && 'error' in result) return res.status(400).json(result);
   if (!result) return res.status(404).json({ error: 'user_not_found' });
   return res.json(result);
 });

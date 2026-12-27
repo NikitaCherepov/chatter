@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import { calendarDayFormatter } from './chat-activity-counts.js';
 import { isDesktopOnline, wsClients } from '../ws-clients.js';
 import { getBanRecord } from './bans.js';
 import { allModels, getModelSettings } from './model-settings.js';
@@ -197,7 +198,39 @@ export function adminUser(userId: number) {
   };
 }
 
-export function adminUserUsage(userId: number) {
+export type UsageDates = { from?: unknown; to?: unknown; timeZone?: unknown };
+
+function usagePeriod({ from, to = from, timeZone = 'UTC' }: UsageDates):
+  { period: { from: string; to: string; timeZone: string; start: number; end: number } | null } | { error: string } {
+  if (from === undefined && to === undefined) return { period: null };
+  const valid = (date: unknown): date is string => typeof date === 'string' &&
+    /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) &&
+    new Date(date).toISOString().slice(0, 10) === date;
+  if (!valid(from) || !valid(to) || from > to || typeof timeZone !== 'string') return { error: 'invalid_usage_period' };
+
+  let localDay: ReturnType<typeof calendarDayFormatter>;
+  try { localDay = calendarDayFormatter(timeZone); }
+  catch { return { error: 'invalid_time_zone' }; }
+
+  // Find the first second of the day (or the next day). Local days aren't always 24 hours.
+  function boundary(date: string, after: boolean) {
+    const midnight = Date.parse(date) / 1000;
+    let low = midnight - 86400, high = midnight + 2 * 86400;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const day = localDay(mid);
+      if (day < date || (after && day === date)) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+  return { period: { from, to, timeZone, start: boundary(from, false), end: boundary(to, true) } };
+}
+
+export function adminUserUsage(userId: number, dates: UsageDates = {}) {
+  const range = usagePeriod(dates);
+  if ('error' in range) return range;
+  const { period } = range;
   const user = db.prepare(`
     SELECT id, plan, weekly_tokens_used, weekly_tokens_quota, weekly_window_started_at
     FROM users WHERE id = ?
@@ -208,7 +241,8 @@ export function adminUserUsage(userId: number) {
   const windowStart = user.weekly_window_started_at || now;
   const windowEnd = windowStart + 7 * 24 * 60 * 60;
 
-  // Same quota window and model/route breakdown as the user's usage table.
+  // Keep the existing quota query when no calendar dates were requested.
+  const bounds = period ? [period.start, period.end] : [windowStart];
   const byModel = db.prepare(`
     SELECT
       model_id,
@@ -226,12 +260,14 @@ export function adminUserUsage(userId: number) {
       SUM(CASE WHEN aborted = 1 THEN 1 ELSE 0 END) AS aborted_requests,
       SUM(estimated_cost_usd) AS estimated_cost_usd,
       SUM(actual_cost_usd) AS actual_cost_usd,
+      SUM(COALESCE(actual_cost_usd, estimated_cost_usd)) AS cost_usd,
+      COUNT(*) - COUNT(COALESCE(actual_cost_usd, estimated_cost_usd)) AS unpriced,
       COUNT(*) AS request_count
     FROM user_token_usage
-    WHERE user_id = ? AND created_at >= ?
+    WHERE user_id = ? AND created_at >= ? ${period ? 'AND created_at < ?' : ''}
     GROUP BY model_id, route
     ORDER BY SUM(COALESCE(actual_cost_usd, estimated_cost_usd, 0)) DESC
-  `).all(userId, windowStart) as Array<{
+  `).all(userId, ...bounds) as Array<{
     model_id: string | null;
     model_name: string | null;
     route: string | null;
@@ -247,13 +283,26 @@ export function adminUserUsage(userId: number) {
     aborted_requests: number;
     estimated_cost_usd: number | null;
     actual_cost_usd: number | null;
+    cost_usd: number | null;
+    unpriced: number;
     request_count: number;
   }>;
 
   // Different cards can share a provider model, including across PRO, LITE and manual routes.
   const modelNames = new Map(allModels(getModelSettings()).filter(m => m.model).map(m => [m.uniqueId, m.name?.trim()]));
 
+  const totals = byModel.reduce((sum, row) => {
+    sum.request_count += row.request_count;
+    sum.total_tokens += row.total_tokens;
+    sum.cache_hit_tokens += row.cache_hit_tokens;
+    sum.charged_tokens += row.charged_tokens;
+    sum.unpriced += row.unpriced;
+    if (row.cost_usd !== null) sum.cost_usd = (sum.cost_usd ?? 0) + row.cost_usd;
+    return sum;
+  }, { request_count: 0, total_tokens: 0, cache_hit_tokens: 0, charged_tokens: 0, unpriced: 0, cost_usd: null as number | null });
+
   return {
+    period, totals,
     user: {
       id: user.id,
       plan: user.plan,

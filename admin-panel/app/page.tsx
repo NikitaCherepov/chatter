@@ -14,6 +14,7 @@ import { ServicesPage } from '../components/pages/ServicesPage/ServicesPage';
 import { SystemPage } from '../components/pages/SystemPage/SystemPage';
 import { StoragePage } from '../components/pages/StoragePage/StoragePage';
 import { BackupsPage } from '../components/pages/BackupsPage/BackupsPage';
+import type { UsageSelection } from '../components/pages/UserDetailPage/UsagePeriod';
 import { UserDetailPage } from '../components/pages/UserDetailPage/UserDetailPage';
 import { UsersPage } from '../components/pages/UsersPage/UsersPage';
 import { AccessKeysPage } from '../components/pages/AccessKeysPage/AccessKeysPage';
@@ -72,6 +73,7 @@ export default function Home() {
   const [newPassword, setNewPassword] = useState('');
   const [accountState, setAccountState] = useState('');
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [usageSelection, setUsageSelection] = useState<UsageSelection>();
   const pendingSettingsRef = useRef<Record<string, unknown> | null>(null);
   const { t } = useTranslation();
 
@@ -79,6 +81,7 @@ export default function Home() {
     const syncUserRoute = () => {
       const match = window.location.pathname.match(/^\/users\/(\d+)\/?$/);
       const userId = match ? Number.parseInt(match[1], 10) : null;
+      setUsageSelection(undefined);
       setSelectedUserId(userId && userId > 0 ? userId : null);
       setSection(userId ? 'users' : sectionFromUrl());
     };
@@ -266,6 +269,7 @@ export default function Home() {
 
   function openUser(userId: number) {
     window.history.pushState({}, '', `/users/${userId}`);
+    setUsageSelection(undefined);
     setSelectedUserId(userId);
     setSection('users');
   }
@@ -281,6 +285,7 @@ export default function Home() {
     <AdminShell
       section={section}
       selectedUserId={selectedUserId}
+      selectedUsage={selectedUserId ? usageSelection : undefined}
       username={username}
       services={services}
       settings={settings}
@@ -317,7 +322,7 @@ export default function Home() {
           onVoiceTokenChange={setVoiceToken}
         />
       )}
-      {section === 'users' && selectedUserId && <UserDetailPage userId={selectedUserId} onBack={closeUser} />}
+      {section === 'users' && selectedUserId && <UserDetailPage key={selectedUserId} userId={selectedUserId} onBack={closeUser} selection={usageSelection} onSelect={setUsageSelection} />}
       {section === 'users' && !selectedUserId && <UsersPage onSelectUser={openUser} />}
       {section === 'accessKeys' && <AccessKeysPage />}
       {section === 'mcp' && <McpPage />}

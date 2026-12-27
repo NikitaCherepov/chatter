@@ -795,6 +795,16 @@
         "cannotDeleteAdmin": "Nie można usunąć administratora"
       },
       "modelUsage": {
+        "week": "Tydzień limitu",
+        "today": "Dzisiaj",
+        "yesterday": "Wczoraj",
+        "dates": "Zakres dat",
+        "from": "Od",
+        "to": "Do",
+        "emptyDates": "Brak zapytań w tym okresie.",
+        "periodUnavailable": "Zaktualizuj serwer, aby wyświetlić użycie według dat.",
+        "unpriced": "Zapytania bez ceny — {{amount}}. Suma obejmuje tylko znane ceny.",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "Użycie według modelu",
         "description": "Dla bieżącego okna tygodniowego. Nie dotyczy usuwania czatów.",
         "loading": "Ładowanie…",

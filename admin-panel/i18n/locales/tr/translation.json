@@ -780,6 +780,16 @@
         "cannotDeleteAdmin": "Bir yönetici silinemez"
       },
       "modelUsage": {
+        "week": "Kota haftası",
+        "today": "Bugün",
+        "yesterday": "Dün",
+        "dates": "Tarih aralığı",
+        "from": "Başlangıç",
+        "to": "Bitiş",
+        "emptyDates": "Bu dönemde istek yok.",
+        "periodUnavailable": "Tarihe göre kullanım için sunucuyu güncelleyin.",
+        "unpriced": "Fiyatı bilinmeyen {{amount}} istek toplamın dışında tutuldu.",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "Modele göre kullanım",
         "description": "Geçerli haftalık pencere için. Sohbet silme işleminden etkilenmez.",
         "loading": "Yükleniyor…",

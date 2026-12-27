@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/formatDate';
+import { UsagePeriod, type UsagePeriodProps } from './UsagePeriod';
 import { McpUserCard } from '../McpPage/McpUserCard';
 import { Card } from '../../ui/Card/Card';
 import { Select } from '../../ui/Select/Select';
@@ -73,7 +74,7 @@ function identityValue(identity: Identity) {
   return [username, identity.provider_subject].filter(Boolean).join(' · ');
 }
 
-export function UserDetailPage({ userId, onBack }: { userId: number; onBack: () => void }) {
+export function UserDetailPage({ userId, onBack, ...period }: UsagePeriodProps & { userId: number; onBack: () => void }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const [user, setUser] = useState<UserDetail | null>(null);
@@ -438,6 +439,7 @@ export function UserDetailPage({ userId, onBack }: { userId: number; onBack: () 
 
       <McpUserCard userId={user.id} />
       <UsageByModelCard
+        {...period}
         userId={user.id}
         quotaUsed={user.weekly_tokens_used}
         quotaTotal={user.weekly_tokens_quota}
@@ -482,6 +484,8 @@ type UsageByModelRow = {
   aborted_requests: number;
   estimated_cost_usd: number | null;
   actual_cost_usd: number | null;
+  cost_usd: number | null;
+  unpriced: number;
   request_count: number;
 };
 
@@ -533,7 +537,13 @@ function UsageDonut({ percent }: { percent: number }) {
   );
 }
 
-function UsageByModelCard({ userId, quotaUsed, quotaTotal, costUsed, costQuota }: {
+type UsageResponse = {
+  by_model: UsageByModelRow[];
+  totals: Pick<UsageByModelRow, 'request_count' | 'total_tokens' | 'cache_hit_tokens' | 'charged_tokens' | 'cost_usd' | 'unpriced'>;
+  period: { from: string; to: string; timeZone: string } | null;
+};
+
+function UsageByModelCard({ userId, quotaUsed, quotaTotal, costUsed, costQuota, selection, onSelect }: UsagePeriodProps & {
   userId: number;
   quotaUsed: number;
   quotaTotal: number;
@@ -549,26 +559,32 @@ function UsageByModelCard({ userId, quotaUsed, quotaTotal, costUsed, costQuota }
     'memory-merge': t('users.detail.contextBreakdown.memoryMerge'),
     'scheduler-condition': t('users.detail.contextBreakdown.schedulerCondition'),
   };
-  const [rows, setRows] = useState<UsageByModelRow[] | null>(null);
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const query = selection ? '?' + new URLSearchParams({ from: selection.from, to: selection.to, time_zone: timeZone }) : '';
+  const [revision, refresh] = useState(0);
+  const [data, setData] = useState<UsageResponse>();
   const [error, setError] = useState('');
   const [resetting, setResetting] = useState(false);
   const [resetState, setResetState] = useState('');
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const response = await api<{ by_model: UsageByModelRow[] }>(`/api/users/${userId}/usage`);
-        if (!cancelled) {
-          setRows(response.by_model || []);
-          setError('');
-        }
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [userId]);
+    const controller = new AbortController();
+    setData(undefined);
+    setError('');
+    api<UsageResponse>(`/api/users/${userId}/usage${query}`, { signal: controller.signal })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        if (query && !result.period) throw new Error(t('users.detail.modelUsage.periodUnavailable'));
+        setData(result);
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => controller.abort();
+  }, [userId, query, revision, t]);
+
+  const rows = data?.by_model;
+  const totals = data?.totals;
 
   const percent = quotaTotal > 0 ? Math.min(100, Math.round((quotaUsed || 0) / quotaTotal * 100)) : 0;
 
@@ -579,6 +595,7 @@ function UsageByModelCard({ userId, quotaUsed, quotaTotal, costUsed, costQuota }
     try {
       await api(`/api/users/${userId}/reset-weekly-usage`, { method: 'POST', body: '{}' });
       setResetState(t('users.detail.modelUsage.resetDone'));
+      refresh(n => n + 1);
       // Reload user data to reflect zeroed counters
       window.dispatchEvent(new CustomEvent('user-detail-reload'));
     } catch (err) {
@@ -601,9 +618,29 @@ function UsageByModelCard({ userId, quotaUsed, quotaTotal, costUsed, costQuota }
   );
 
   return (
-    <Card title={t('users.detail.modelUsage.title')} description={t('users.detail.modelUsage.description')} aside={resetAside}>
+    <Card title={t('users.detail.modelUsage.title')} description={selection
+      ? t('users.detail.modelUsage.dateDescription', {
+          period: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeZone: 'UTC' })
+            .formatRange(new Date(selection.from), new Date(selection.to)),
+          timeZone,
+        })
+      : t('users.detail.modelUsage.description')} aside={!selection && resetAside}>
       <div className={styles.usageRow}>
-        <div className={styles.usageDonuts}>
+        <UsagePeriod selection={selection} onSelect={onSelect} disabled={resetting} />
+        {selection && totals && (
+          <div className={styles.usageTotals}>
+            {[
+              ['requests', totals.request_count.toLocaleString(i18n.language)],
+              ['tokens', totals.total_tokens.toLocaleString(i18n.language)],
+              ['cacheHit', totals.cache_hit_tokens.toLocaleString(i18n.language)],
+              ['charged', totals.charged_tokens.toLocaleString(i18n.language)],
+              ['cost', formatCostUsd(totals.cost_usd)],
+            ].map(([label, value]) => (
+              <div key={label}><span>{t('users.detail.modelUsage.tableHeaders.' + label)}</span><strong>{value}</strong></div>
+            ))}
+          </div>
+        )}
+        {!selection && <div className={styles.usageDonuts}>
           <div className={styles.usageDonut}>
             <UsageDonut percent={percent} />
             <div className={styles.usageDonutCaption}>
@@ -620,11 +657,12 @@ function UsageByModelCard({ userId, quotaUsed, quotaTotal, costUsed, costQuota }
               </div>
             </div>
           )}
-        </div>
-        <div className={styles.usageTableWrap}>
+        </div>}
+        <div className={styles.usageTableWrap} aria-live="polite">
+          {!!totals?.unpriced && <p className={styles.usageHint}>{t('users.detail.modelUsage.unpriced', { amount: totals.unpriced })}</p>}
           {error && <div className={styles.error}>{t('users.detail.modelUsage.loadError', { error })}</div>}
           {!rows && !error && <div className={styles.loading}>{t('users.detail.modelUsage.loading')}</div>}
-          {rows && rows.length === 0 && <div className={styles.loading}>{t('users.detail.modelUsage.empty')}</div>}
+          {rows && rows.length === 0 && <div className={styles.loading}>{t(selection ? 'users.detail.modelUsage.emptyDates' : 'users.detail.modelUsage.empty')}</div>}
           {rows && rows.length > 0 && (
             <table className={styles.usageTable}>
               <thead><tr>
@@ -641,7 +679,7 @@ function UsageByModelCard({ userId, quotaUsed, quotaTotal, costUsed, costQuota }
                     <td>{formatTokens(row.total_tokens, i18n.language)}</td>
                     <td>{formatTokens(row.cache_hit_tokens, i18n.language)}</td>
                     <td>{row.free_requests > 0 && row.charged_tokens === 0 ? <span title={t('users.detail.modelUsage.freeTooltip')}>{t('users.detail.modelUsage.free')}</span> : formatTokens(row.charged_tokens, i18n.language)}</td>
-                    <td>{formatCostUsd(rowCost(row))}</td>
+                    <td>{formatCostUsd(row.cost_usd === undefined ? rowCost(row) : row.cost_usd)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -649,7 +687,7 @@ function UsageByModelCard({ userId, quotaUsed, quotaTotal, costUsed, costQuota }
           )}
         </div>
       </div>
-      {resetState && <p className={styles.actionState}>{resetState}</p>}
+      {!selection && resetState && <p className={styles.actionState}>{resetState}</p>}
     </Card>
   );
 }

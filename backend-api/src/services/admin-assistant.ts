@@ -22,11 +22,13 @@ export function adminAssistantCatalog() {
 export async function adminConsultation(body: AssistantRequest & { modelId: string; cards: AdminCard[] },
   signal: AbortSignal, keyUsage: (id: number) => string[]) {
   const chat = consultation(body, true, true);
+  const selected = body.current === 'users' && body.selectedUserId && body.selectedUsage
+    ? { userId: body.selectedUserId, from: body.selectedUsage.from, to: body.selectedUsage.to } : undefined;
   const manualModel = adminAssistantModel(body.modelId);
   if (!manualModel && body.modelId !== 'auto') throw new Error('assistant_model_unavailable');
 
   const { tools: modelTools, changes } = adminModelTools(body.cards, keyNames(), keyUsage, body.messages.at(-1)!.text);
-  const tools = [...chat.tools, ...modelTools, ...adminStatisticsTools()];
+  const tools = [...chat.tools, ...modelTools, ...adminStatisticsTools(body.timeZone, selected)];
   const systemPrompt = chat.systemPrompt + '\n' + loadPrompt('admin-assistant.md').body;
   // A manager session is not a desktop account. No user chats, quota or shared user tools.
   const result = await withModelActor({ isAdmin: true }, () => withChatGptActor(true, () => runSubagent({

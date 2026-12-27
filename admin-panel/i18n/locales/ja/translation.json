@@ -795,6 +795,16 @@
         "cannotDeleteAdmin": "管理者は削除できません"
       },
       "modelUsage": {
+        "week": "週間割当期間",
+        "today": "今日",
+        "yesterday": "昨日",
+        "dates": "期間指定",
+        "from": "開始日",
+        "to": "終了日",
+        "emptyDates": "この期間のリクエストはありません。",
+        "periodUnavailable": "日付別の使用状況を表示するにはサーバーを更新してください。",
+        "unpriced": "料金不明のリクエストが {{amount}} 件あります。合計には判明した料金のみ含まれます。",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "モデル別使用量",
         "description": "現在の週間ウィンドウのデータです。チャット削除の影響は受けません。",
         "loading": "読み込み中…",

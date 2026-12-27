@@ -30,6 +30,7 @@ type NavItem = { id: AdminSection; label: string; icon: IconName };
 type Props = {
   section: AdminSection;
   selectedUserId: number | null;
+  selectedUsage?: { from: string; to: string };
   username: string;
   services: Service[];
   settings: Settings;
@@ -43,6 +44,7 @@ type Props = {
 export function AdminShell({
   section,
   selectedUserId,
+  selectedUsage,
   username,
   services,
   settings,
@@ -118,6 +120,7 @@ export function AdminShell({
         <AdminAssistant
           section={section}
           selectedUserId={selectedUserId}
+          selectedUsage={selectedUsage}
           sections={[...primaryItems, ...secondaryItems].map(({ id }) => ({
             id, title: titles[id][0], detail: titles[id][1],
           }))}

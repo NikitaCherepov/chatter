@@ -795,6 +795,16 @@
         "cannotDeleteAdmin": "Ein Administrator kann nicht gelöscht werden"
       },
       "modelUsage": {
+        "week": "Quotenwoche",
+        "today": "Heute",
+        "yesterday": "Gestern",
+        "dates": "Zeitraum",
+        "from": "Von",
+        "to": "Bis",
+        "emptyDates": "Keine Anfragen in diesem Zeitraum.",
+        "periodUnavailable": "Aktualisieren Sie den Server für die Datumsansicht.",
+        "unpriced": "Anfragen ohne Preis — {{amount}}. Nur bekannte Preise sind enthalten.",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "Nutzung nach Modell",
         "description": "Für das aktuelle wöchentliche Fenster. Nicht durch Chat-Löschung beeinflusst.",
         "loading": "Laden…",

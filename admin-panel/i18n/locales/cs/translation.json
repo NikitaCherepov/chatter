@@ -781,6 +781,16 @@
         "cannotDeleteAdmin": "Nelze smazat administrátora"
       },
       "modelUsage": {
+        "week": "Týden kvóty",
+        "today": "Dnes",
+        "yesterday": "Včera",
+        "dates": "Období",
+        "from": "Od",
+        "to": "Do",
+        "emptyDates": "V tomto období nejsou žádné požadavky.",
+        "periodUnavailable": "Pro zobrazení podle data aktualizujte server.",
+        "unpriced": "Požadavky bez ceny — {{amount}}. Součet zahrnuje pouze známé ceny.",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "Využití podle modelu",
         "description": "Pro aktuální týdenní okno. Není ovlivněno smazáním chatu.",
         "loading": "Načítání…",

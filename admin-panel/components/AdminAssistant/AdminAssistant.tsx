@@ -22,6 +22,7 @@ type Proposal = {
 type Props = {
   section: AdminSection;
   selectedUserId: number | null;
+  selectedUsage?: { from: string; to: string };
   sections: Section[];
   settings: Settings;
   saving: boolean;
@@ -43,7 +44,7 @@ function assistantError(error: unknown) {
   return 'failed';
 }
 
-export function AdminAssistant({ section, selectedUserId, sections, settings, saving, triggerClassName, onNavigate, onInsert }: Props) {
+export function AdminAssistant({ section, selectedUserId, selectedUsage, sections, settings, saving, triggerClassName, onNavigate, onInsert }: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<Options>();
@@ -139,6 +140,9 @@ export function AdminAssistant({ section, selectedUserId, sections, settings, sa
           messages: context,
           current: section,
           selectedUserId: section === 'users' ? selectedUserId : undefined,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          selectedUsage: section === 'users' && selectedUserId && selectedUsage
+            ? { from: selectedUsage.from, to: selectedUsage.to } : undefined,
           sections,
           cards, entries: fieldDocs(t),
         }),

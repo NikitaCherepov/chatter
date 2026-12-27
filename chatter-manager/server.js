@@ -3381,7 +3381,15 @@ async function handleRequest(req, res, localControl = false) {
   }
   const userUsageMatch = pathname.match(/^\/api\/users\/(\d+)\/usage$/);
   if (req.method === 'GET' && userUsageMatch) {
-    return sendJson(res, 200, await backendInternalRequest(`/internal/admin/users/${userUsageMatch[1]}/usage`));
+    const query = new URLSearchParams();
+    for (const key of ['from', 'to', 'time_zone']) {
+      if (url.searchParams.has(key)) query.set(key, url.searchParams.get(key));
+    }
+    try {
+      return sendJson(res, 200, await backendInternalRequest(`/internal/admin/users/${userUsageMatch[1]}/usage${query.size ? '?' + query : ''}`));
+    } catch (error) {
+      return sendJson(res, error.status || 502, { error: error.message || 'user_usage_failed' });
+    }
   }
   const userRoleMatch = pathname.match(/^\/api\/users\/(\d+)\/role$/);
   if (req.method === 'PUT' && userRoleMatch) {

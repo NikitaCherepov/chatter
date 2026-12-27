@@ -795,6 +795,16 @@
         "cannotDeleteAdmin": "Impossibile eliminare un amministratore"
       },
       "modelUsage": {
+        "week": "Settimana della quota",
+        "today": "Oggi",
+        "yesterday": "Ieri",
+        "dates": "Periodo",
+        "from": "Dal",
+        "to": "Al",
+        "emptyDates": "Nessuna richiesta in questo periodo.",
+        "periodUnavailable": "Aggiorna il server per vedere i consumi per data.",
+        "unpriced": "Richieste senza prezzo — {{amount}}. Il totale include solo i prezzi noti.",
+        "dateDescription": "{{period}} · {{timeZone}}",
         "title": "Utilizzo per modello",
         "description": "Per la finestra settimanale corrente. Non influenzato dall'eliminazione delle chat.",
         "loading": "Caricamento…",
