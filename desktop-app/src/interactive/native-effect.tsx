@@ -99,14 +99,13 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     React.useLayoutEffect(() => { if (spec) publisher.publishObject(spec); });
   }
   const map = effectWorld(getWorld, subscribe, targets, sdk?.navigate ?? (async () => { throw Error('runtime_unavailable'); }),
-    windows);
+    windows, () => screens?.displays ?? []);
   Object.assign(map.world, publisher, {
     moveWindow: sdk?.moveWindow ?? (async () => false),
     minimizeWindow: sdk?.minimizeWindow ?? (async () => false),
     maximizeWindow: sdk?.maximizeWindow ?? (async () => false),
     restoreWindow: sdk?.restoreWindow ?? (async () => false),
     resizeWindow: sdk?.resizeWindow ?? (async () => false),
-    displays: () => screens?.displays ?? [],
     status: () => ({ desktop: !!screens?.desktop, tracking: !!screens?.tracking }),
     windowAt,
   });
@@ -144,7 +143,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     geometry = [...byId.values(), ...(screens?.widgets ?? [])];
     world = objects.length ? [...geometry, ...objects] : geometry;
   }
-  return { updateWorld, publish, windows, windowAt, useAnchor };
+  return { updateWorld, publish, windows, windowAt, useAnchor, contacts: map.contacts, getWorld, displays: map.world.displays };
 }
 function useFrame(draw: (scene: Scene, dt: number) => void) {
   const ref = React.useRef(draw);
@@ -303,10 +302,11 @@ window.addEventListener('message', async event => {
   if (events) expose({ useEvent: events.useEvent, emit: events.emit, defineWidget: widgetController(events.useEvent, control?.publish) });
   const toolCall = control ? effectTools(port, tools && !event.data.preview) : undefined;
   const interact = interactions(port, layer === 'ContentOverlay', layer, events, controlsWorld);
-  const attach = layer === 'DesktopOverlay' || layer === 'WindowOverlay'
+  const settings = layer === 'SettingsOverlay';
+  const attach = layer === 'DesktopOverlay' || layer === 'WindowOverlay' || settings
     ? windowAttachments(port, layer === 'DesktopOverlay', useScene, fromScreen) : undefined;
   if (attach) expose({ AttachedWindow: attach.AttachedWindow, SpatialObject: spatialObject({
-    events, controller: controlsWorld, desktop: layer === 'DesktopOverlay', useScene, useInteraction: interact.useInteraction,
+    events: settings ? undefined : events, controller: controlsWorld, desktop: layer === 'DesktopOverlay', useScene, subscribe, useInteraction: interact.useInteraction,
     toScreen, fromScreen, control, AttachedWindow: attach.AttachedWindow,
   }) });
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));

@@ -45,7 +45,7 @@ export function windowAttachments(port: MessagePort, desktop: boolean, useScene:
     // and zoom as the rest of the SDK, including when projecting into the owner.
     const owner = plane?.rect ?? view;
     const local = fromScreen({ x: (owner?.x ?? 0) + x, y: (owner?.y ?? 0) + y });
-    return <div data-effect-window={windowId} style={{ position: 'absolute', inset: 0,
+    return <div data-effect-window={raised ? undefined : windowId} style={{ position: 'absolute', inset: 0,
       clipPath: raised ? undefined : clipPath, zIndex: raised ? 1 : undefined, display: visible ? undefined : 'none' }}>
       <div style={{ position: 'absolute', left: 0, top: 0, transformOrigin: '0 0',
         transform: windowId == null ? undefined : `translate3d(${local.x}px,${local.y}px,0) scale(${1 / scale})` }}>

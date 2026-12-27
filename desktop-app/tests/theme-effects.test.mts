@@ -415,6 +415,46 @@ test('world filters shared objects and follows a named object only for its owner
   assert.deepEqual(point.current, { x: 120, y: 12 });
 });
 
+test('surface search fits a body on exposed edges and skips seams, self and decoration', () => {
+  const { effectWorld } = require('../src/interactive/effect-world');
+  const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+  const displays = [-400, 0].map((x, id) => ({ id, workArea: box(x, 0, 400, 300) }));
+  const win = { id: 8, kind: 'external', visible: true, rect: box(-300, 180, 240, 80) };
+  const cover = { ...win, id: 7, rect: box(-300, 100, 110, 125) };
+  const msg = { kind: 'message-user', id: 1, windowId: win.id, rect: box(-255, 215, 160, 20) };
+  const anchors = [msg, { ...msg, id: 2, windowId: undefined, self: true, rect: box(-250, 85, 180, 30) },
+    { ...msg, windowId: undefined, id: 3, collidable: false, rect: box(-250, 90, 180, 30) }];
+  const { world } = effectWorld(() => anchors, () => () => {}, [], async () => {}, () => [cover, win], () => displays);
+  const probe = { x: -180, y: 80, size: { width: 40, height: 35 }, maxDistance: 170 };
+  assert.equal(world.nearestSurface(probe), undefined);
+  assert.equal(world.nearestSurface({ ...probe, excludeSelf: false }).anchor.id, 2);
+  cover.visible = false;
+  const hit = world.nearestSurface(probe);
+  assert.equal(hit.anchor.id, win.id);
+  assert.deepEqual(hit.normal, { x: 0, y: -1 });
+  assert.equal(hit.distance, 100);
+  assert.equal(world.nearestSurface({ ...probe, kind: 'message-user' }).anchor.id, 1);
+  assert.equal(world.nearestSurface({ ...probe, maxDistance: 99 }), undefined);
+  assert.equal(world.nearestSurface({ x: -340, y: 205, direction: 'right' }).edge, 'left');
+  assert.equal(world.nearestSurface({ x: -20, y: 205, direction: 'left' }).edge, 'right');
+  assert.equal(world.nearestSurface({ x: -180, y: 295, direction: 'up' }).edge, 'bottom');
+  assert.equal(world.nearestSurface({ x: -20, y: 100, direction: 'right', kind: 'display' }).point.x, 400);
+});
+
+test('swept contacts detect fast objects and moving obstacles only once per crossing', () => {
+  const { surfaceSearch } = require('../src/interactive/surface-search');
+  const ledge = { id: 1, kind: 'object', rect: { x: 0, y: 100, width: 400, height: 1 } };
+  const sweep = surfaceSearch(() => [ledge], () => [], () => []).contacts();
+  const point = (y: number) => ({ x: 25, y, width: 15, height: 12 });
+  assert.deepEqual(sweep(point(0)), []);
+  assert.equal(sweep(point(155))[0].edge, 'top');
+  assert.deepEqual(sweep(point(155)), []);
+  ledge.rect = { ...ledge.rect, y: 200 };
+  assert.equal(sweep(point(155))[0].edge, 'bottom');
+  assert.deepEqual(sweep(null), []);
+  assert.deepEqual(sweep(point(50)), []);
+});
+
 test('ordered theme events wait for the addressed layer, with bounded lifetime and no replay', t => {
   const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
   const runtime = effectRuntime({}, {});

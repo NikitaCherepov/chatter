@@ -478,7 +478,8 @@ export class EffectDesktop {
     }
     const seen = new Set<number>();
     for (const { handle, pid, rect, state } of this.rows) {
-      if (pid === process.pid || seen.size >= 128) continue;
+      // Passive click-through layers still participate in the order map above.
+      if (pid === process.pid || state === 3 || seen.size >= 128) continue;
       const minimized = state === 1;
       const previous = this.external.get(handle);
       if (minimized && previous?.pid !== pid) continue;

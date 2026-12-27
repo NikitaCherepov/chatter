@@ -2,6 +2,9 @@ import type { ScreenView } from '../../main/effect-desktop';
 
 type Rect = ScreenView['rect'];
 export type WindowPlane = { rect: Rect; covers: Rect[] };
+// Host window IDs are positive. The desktop has a fixed world origin and
+// sits behind every visible window, including maximized windows.
+export const DESKTOP_PLANE = -1;
 
 // Windows arrive in front-to-back order. A decoration may extend outside its
 // owner, so only windows in front of it cut holes in the desktop projection.
@@ -12,7 +15,7 @@ export function windowPlane(windows: ScreenView[], id: number): WindowPlane | nu
     if (w.id === id) return { rect: w.rect, covers };
     covers.push(w.rect);
   }
-  return null;
+  return id === DESKTOP_PLANE ? { rect: { x: 0, y: 0, width: 0, height: 0 }, covers } : null;
 }
 
 export function visibleParts(bounds: Rect, covers: Rect[]) {

@@ -89,9 +89,13 @@ static class WindowGeometry {
             if (!ReadFrame(h, desktop, out r)) return true;
             uint pid;
             GetWindowThreadProcessId(h, out pid);
+            // Transparent click-through overlays contribute to native z order
+            // (including our own widget hosts), but are not landing surfaces.
+            const int passiveLayer = 0x80000 | 0x20 | 0x8000000; // LAYERED | TRANSPARENT | NOACTIVATE
+            bool overlay = (GetWindowLong(h, -20) & passiveLayer) == passiveLayer;
             output.Append(unchecked((uint)h.ToInt64())).Append(',').Append(pid).Append(',')
                 .Append(r.left).Append(',').Append(r.top).Append(',').Append(r.right-r.left).Append(',')
-                .Append(r.bottom-r.top).Append(',').Append(IsIconic(h) ? 1 : IsZoomed(h) ? 2 : 0).Append(';');
+                .Append(r.bottom-r.top).Append(',').Append(overlay ? 3 : IsIconic(h) ? 1 : IsZoomed(h) ? 2 : 0).Append(';');
             return output.Length < 65536;
         }, IntPtr.Zero);
         string line = output.ToString();

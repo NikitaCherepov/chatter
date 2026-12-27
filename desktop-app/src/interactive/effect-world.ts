@@ -1,12 +1,13 @@
 import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
 import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
-import type { ScreenView } from '../main/effect-desktop';
+import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
+import { surfaceSearch } from './surface-search';
 
 export type WorldAnchor = Anchor & { surface: number; windowId?: number; owner?: string; objectId?: string;
   self?: boolean; visible?: boolean; collidable?: boolean };
 type Rect = Anchor['rect'];
 export type WorldObject = { id: string; bounds: Rect; properties?: Anchor['properties']; collidable?: boolean };
-type Query = Pick<WorldAnchor, 'properties' | 'visible' | 'collidable'> & {
+export type Query = Pick<WorldAnchor, 'properties' | 'visible' | 'collidable'> & {
   kind?: string; excludeSelf?: boolean; near?: Point & { radius: number };
 };
 type WaitOptions = { kind?: string; active?: boolean; expanded?: boolean; timeout?: number; signal?: AbortSignal };
@@ -39,7 +40,7 @@ function distance({ x, y, width, height }: Rect, px: number, py: number) {
 
 export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => void) => () => void,
   catalog: EffectTarget[], navigate: (target: string, action: EffectAction) => Promise<unknown>,
-  windows: () => ScreenView[] = () => []) {
+  windows: () => ScreenView[] = () => [], displays: () => ScreenDisplay[] = () => []) {
   const match = (a: WorldAnchor, key?: string) => key === undefined || a.kind === key || a.target === key;
   function find(target: string, kind?: string) {
     return read().find(a => match(a, target) && (!kind || a.kind === kind));
@@ -82,17 +83,19 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     { x = .5, y = .5 }: Partial<Point> = {}) {
     return {
       get current(): Point | null {
-        const anchor = kind === 'window' ? windows().find(w => w.id === id)
+        const anchor = kind === 'display' ? displays().find(d => d.id === id)?.workArea
+          : kind === 'window' ? windows().find(w => w.id === id)
           : read().find(a => a.kind === kind && (kind === 'object'
             ? a.owner === owner && a.objectId === objectId : a.id === id));
-        if (!anchor || anchor.visible === false) return null;
-        const r = anchor.rect;
+        if (!anchor || ('visible' in anchor && anchor.visible === false)) return null;
+        const r = 'rect' in anchor ? anchor.rect : anchor;
         return { x: r.x + r.width * x, y: r.y + r.height * y };
       },
     };
   }
+  const { nearestSurface, contacts } = surfaceSearch(query, windows, displays);
   const world = {
-    find, waitFor, query, attach, windows,
+    find, waitFor, query, attach, windows, displays, nearestSurface,
     regions(widget: WorldAnchor | undefined, regionId?: string) {
       if (!widget?.peer || widget.kind !== 'widget') return [];
       return read().filter(a => a.kind === 'widget-region' && a.peer === widget.peer
@@ -146,5 +149,5 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       return roots;
     },
   };
-  return { world, ui, updateTargets(next: EffectTarget[]) { catalog = next; } };
+  return { world, ui, contacts, updateTargets(next: EffectTarget[]) { catalog = next; } };
 }

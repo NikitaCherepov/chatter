@@ -1,5 +1,6 @@
 import { project } from '../../interactive/spatial';
 import type { Scene } from './native-effect-scene';
+import { DESKTOP_PLANE } from './window-attachment';
 
 type Zone = { id: number; windowId?: number; x: number; y: number; width: number; height: number };
 export type Interaction = {
@@ -126,7 +127,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
       const r = w.rect;
       if (sx >= r.x && sy >= r.y && sx < r.x + r.width && sy < r.y + r.height) return false;
     }
-    return false;
+    return zone.windowId === DESKTOP_PLANE;
   }
   function checkHover() {
     const z = zones.get(hover);

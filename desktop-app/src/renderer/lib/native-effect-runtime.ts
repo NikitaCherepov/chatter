@@ -1,7 +1,7 @@
 import type { MessagePose, MessageTransforms } from './message-transforms';
 import type { EffectOverlay, Scene } from './native-effect-scene';
 
-import { windowPlane } from './window-attachment';
+import { DESKTOP_PLANE, windowPlane } from './window-attachment';
 import { desktopWidgetAnchors } from './widget-scene';
 import type { ScreenState } from '../../main/effect-desktop';
 
@@ -82,10 +82,10 @@ class EffectRuntime {
 
   attachWindow(port: MessagePort, id: number, enabled: boolean) {
     const dest = this.connections.get(port);
-    if (dest?.layer !== 'DesktopOverlay' || !Number.isSafeInteger(id) || id <= 0) return;
+    if (dest?.layer !== 'DesktopOverlay' || !Number.isSafeInteger(id) || (id <= 0 && id !== DESKTOP_PLANE)) return;
     const entries = dest.attachments ??= new Map<number, string>();
     if (!enabled) { entries.delete(id); return; }
-    if (entries.has(id) || !this.screens?.windows.some(w => w.id === id)) return;
+    if (entries.has(id) || (id !== DESKTOP_PLANE && !this.screens?.windows.some(w => w.id === id))) return;
     entries.set(id, '');
     this.updateAttachments(port, entries);
   }
