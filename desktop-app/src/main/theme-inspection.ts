@@ -70,7 +70,8 @@ export async function inspectTheme(store: LocalAppearanceStore, profile: Appeara
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const ready = new Promise<void>((resolve, reject) => {
     // Settings mount on demand. Inspections never create desktop windows.
-    const pending = new Set(program?.layers.filter(layer => layer !== 'SettingsOverlay' && layer !== 'DesktopOverlay' && layer !== 'DesktopWallpaper'));
+    const pending = new Set<string>(profile.wallpaper ? (program ? ['DesktopWallpaper', 'WindowOverlay'] : [])
+      : program?.layers.filter(layer => layer !== 'SettingsOverlay' && layer !== 'DesktopOverlay' && layer !== 'DesktopWallpaper'));
     let mounted = false;
     timeout = setTimeout(() => reject(Error('ui_renderer_not_ready' +
       (pending.size ? ': effects.tsx · ' + [...pending].join(', ') : ''))), 15000);

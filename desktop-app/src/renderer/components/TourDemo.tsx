@@ -170,7 +170,7 @@ function WidgetDemo({ index, select }: { index: number; select: (i: number) => v
 
 function Assistant({ step, select }: { step: number; select: (i: number) => void }) {
   const { t } = useTranslation();
-  const appearance = t('settings.app.layout.appearance');
+  const appearance = t('settings.sections.themes');
   const sections = [t('settings.sections.app'), appearance, t('settings.sections.widgets'), t('settings.sections.learning')];
   const active = step === 2 ? 1 : 0;
   return <div className={s.preview} data-open={step > 0}>

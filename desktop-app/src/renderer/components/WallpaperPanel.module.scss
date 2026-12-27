@@ -1,0 +1,60 @@
+.library {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  flex-shrink: 0;
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+  color: var(--text-primary);
+}
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.choice {
+  background: var(--bg-input);
+  border-radius: var(--appearance-radius, 10px);
+  border: 1px solid var(--border-light);
+  padding: 14px;
+  text-align: left;
+  &[aria-pressed='true'] {
+    border-color: var(--accent-icon);
+    background: color-mix(in srgb, var(--accent-icon) 7%, var(--bg-input));
+  }
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  &:hover { border-color: var(--accent-icon); }
+  strong { display: flex; align-items: center; gap: 8px; }
+  &[aria-pressed='true'] strong { color: var(--accent-icon); }
+  span { line-height: 1.5; color: var(--text-muted); }
+}
+.hint, .error {
+  line-height: 1.5;
+  margin: 8px 0 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.error { color: var(--danger, var(--text-primary)); }
+.library .controls > button:not([popovertarget]) {
+  padding-inline: calc(7px * var(--appearance-density, 1));
+}
+.expanded { grid-column: 1 / -1; }
+.current { display: inline-flex; gap: 6px; align-items: center; color: var(--accent-icon); font-weight: 600; }
+.sample {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  margin: 12px auto 0;
+  width: min(100%, 640px);
+  background: var(--bg-primary);
+  border-radius: var(--appearance-radius, 8px);
+  > img, > video { width: 100%; height: 100%; object-fit: cover; }
+}

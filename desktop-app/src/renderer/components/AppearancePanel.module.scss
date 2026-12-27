@@ -5,25 +5,14 @@
   gap: calc(16px * var(--appearance-density, 1));
   flex-shrink: 0;
   margin-bottom: 20px;
+  > header { margin-bottom: 0; }
 }
-.section .galleryHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  > h3 { margin: 0; }
-}
-.libraryTabs, .libraryInfo {
+.libraryInfo {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
   font-size: calc(12px * var(--appearance-ui-scale, 1));
-  > h3 { margin: 0; }
-}
-.libraryInfo {
   justify-content: space-between;
   > .hint { flex: 1 1 180px; }
 }
@@ -34,16 +23,11 @@
   gap: 6px;
   > button { flex-shrink: 0; }
 }
-.galleryHeader .actions button,
 .card .libraryInfo > button,
 .card .actions > button:not(.moreButton) {
   font-size: calc(12px * var(--appearance-ui-scale, 1));
   padding: calc(6px * var(--appearance-density, 1)) calc(10px * var(--appearance-density, 1));
   align-self: center;
-}
-.galleryHeader .actions > button:first-child {
-  border-color: transparent;
-  color: var(--accent-icon);
 }
 .heading {
   display: flex;
@@ -74,6 +58,13 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
   gap: calc(12px * var(--appearance-density, 1));
+}
+// Reserve the 5:3 cover and room for the name and controls before first measurement.
+.galleryTile[data-virtual-row-placeholder]::before {
+  content: '';
+  display: block;
+  aspect-ratio: 5 / 3;
+  margin-bottom: calc(71px * var(--appearance-density, 1));
 }
 .card {
   position: relative;
@@ -242,7 +233,8 @@
   border-block: 1px solid var(--border-light);
   font-size: calc(12px * var(--appearance-ui-scale, 1));
 }
-.utilities > div + div { border-top: 1px solid var(--border-light); }
+.utilities > * + div { border-top: 1px solid var(--border-light); }
+.preferences { padding: 14px 6px 0; }
 .disclosure { min-width: 0; }
 .disclosureToggle, .moreButton, .draftPreview, .rowIcon {
   display: inline-flex;
@@ -264,7 +256,7 @@
     margin-inline: 3px 4px; border-right: 1.5px solid; border-bottom: 1.5px solid;
     transform: rotate(-45deg); transition: transform .18s ease;
   }
-  &[aria-expanded='true']::before { transform: rotate(45deg); }
+  &[aria-expanded='true']::before, details[open] > &::before { transform: rotate(45deg); }
 }
 .count, .issueCount { margin-inline-start: auto; padding-inline: 6px; font-size: .85em; font-variant-numeric: tabular-nums; }
 .count { color: var(--text-muted); }

@@ -4,7 +4,7 @@ import { generateUtility } from '../lib/utility-ai';
 import { Icon } from './Icon';
 import {
   SETTINGS_GROUPS,
-  agentSessionsHelp,
+  settingsSectionHelp,
   desktopSettingsFieldEntries,
   settingsSectionKey,
   type SettingsSearchResult,
@@ -37,14 +37,15 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
   const restoreFocus = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const catalog = useMemo(() => {
+    if (!open) return;
     const sections = SETTINGS_GROUPS.flatMap(group => group.sections)
       .filter(id => id !== 'admin' || isAdmin)
       .map(id => ({
         id, title: t(settingsSectionKey(id)),
         detail: id === 'chatLayout' ? [
-          [t(settingsSectionKey('themes')), t('chatLayout.title'), t('chatLayout.configure')].join(' → '),
+          [t('settings.navigation.groups.application'), t('chatLayout.title'), t('chatLayout.configure')].join(' → '),
           t('chatLayout.livePreview'), t('chatLayout.saveApply'),
-        ].join(' · ') : id === 'agentSessions' ? agentSessionsHelp(t) : undefined,
+        ].join(' · ') : settingsSectionHelp(id, t),
       }));
     const entries = desktopSettingsFieldEntries(window.electronAPI?.platform === 'win32')
       .filter(entry => sections.some(({ id }) => id === entry.section))
@@ -57,10 +58,10 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
       .filter(({ title, key }) => title && title !== key && !title.includes('{{'))
       .slice(0, 1000);
     return { sections, entries };
-  }, [isAdmin, t, i18n.resolvedLanguage]);
+  }, [open, isAdmin, t, i18n.resolvedLanguage]);
 
   function resolveTarget(target: Target | undefined) {
-    if (!target) return;
+    if (!target || !catalog) return;
     const destination = catalog.sections.find(({ id }) => id === target.section);
     if (!destination) return;
     if (target.key === undefined || target.key === settingsSectionKey(destination.id)) {
@@ -112,7 +113,7 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || request.current) return;
+    if (!text || request.current || !catalog) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);

@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "Tapety najdete na kartě Místní. Sami si zvolíte, kdy je použít a aktualizovat.",
+    "shareHelp": "Na server se nahraje uložená tapeta včetně kódu a souborů. Koncepty zůstanou v tomto zařízení.",
+    "auto": "Z rozšíření",
+    "autoHelp": "Použije se tapeta aktuálního motivu, případně prvního widgetu s tapetou. Jinak zůstane pozadí Windows.",
+    "system": "Pozadí Windows",
+    "systemHelp": "Vypnout všechny tapety aplikace Chatter. Motivy, widgety a jejich interaktivní prvky budou fungovat dál.",
+    "sources": "Počet dostupných zdrojů tapet je {{count}}. Automaticky se použije „{{name}}“.",
+    "source": "Automaticky se použije „{{name}}“.",
+    "standalone": "Moje tapety",
+    "themes": "Tapety z nainstalovaných motivů",
+    "themesHelp": "Použijte jen pozadí plochy a ponechte vzhled aplikace Chatter.",
+    "add": "Přidat tapetu",
+    "archive": "Importovat ZIP",
+    "export": "Stáhnout ZIP",
+    "help": "Vybrané pozadí se zobrazí za ikonami na všech monitorech, dokud je aplikace Chatter spuštěná.",
+    "live": "Živá tapeta",
+    "preview": "Náhled",
+    "hide": "Skrýt náhled",
+    "proposal": "Návrh živé tapety",
+    "proposalHelp": "Změní se pouze pozadí plochy. Náhled zůstane v aplikaci Chatter.",
+    "confirm": "Smazat „{{name}}“ i s konceptem?",
+    "confirmText": "Pokud je tapeta aktivní, obnoví se pozadí Windows.",
+    "wrongType": "Tento soubor upravuje vzhled aplikace Chatter. Importovaný koncept najdete v sekci Motivy nebo Rozhraní.",
+    "missingExport": "Exportujte DesktopWallpaper ze souboru effects.tsx.",
+    "mediaError": "Tapetu nelze otevřít. Zkontrolujte formát a obsah souboru.",
+    "unsupported": "Tapety plochy jsou dostupné v aplikaci Chatter pro Windows.",
+    "accessTitle": "Povolit tapetu plochy?",
+    "accessText": "„{{name}}“ může vykreslovat obsah za ikonami Windows a používat rozměry monitorů.",
+    "permission": "Tento kód potřebuje přístup k ploše. Povolte ho v sekci Oprávnění.",
+    "unavailable": "Windows nemůže zobrazit pozadí za ikonami na ploše. Zkuste tapetu vybrat znovu.",
+    "busy": "Načítání tapety…",
+    "retry": "Vybrat znovu",
+    "invalid": "Tato tapeta není k dispozici. Vyberte jiné pozadí."
+  },
   "toolActivity": {
     "labels": {
       "readPage": "Čtení stránky",
@@ -797,11 +832,27 @@
         "ai": "Konverzace s AI",
         "automation": "Automatizace",
         "access": "Data a přístup",
+        "extensions": "Rozšíření",
         "application": "Aplikace"
       }
     },
     "title": "Nastavení",
+    "extensions": {
+      "mixedWallpaperAccess": "Pro samostatné spuštění tapety. Pokud je motiv aktivní, používá jeho tapeta oprávnění motivu k ploše.",
+      "themePreferences": "Barvy, animace a efekty",
+      "shellPreferences": "Knihovny, efekty a zvuk",
+      "themes": "Změňte barvy, písma, pozadí chatu a efekty. Rozložení aplikace Chatter zůstane stejné.",
+      "shells": "Nové rozhraní nahradí celé prostředí aplikace Chatter. Může změnit uspořádání chatů, zpráv i nástrojů.",
+      "widgets": "Přidejte hodiny, postavičku nebo jiné interaktivní rozšíření. Widgety fungují v aplikaci Chatter i na ploše nezávisle na motivu.",
+      "wallpapers": "Na pozadí plochy za okny aplikací si vyberte obrázek, video nebo animaci.",
+      "themePermissions": "Nastavte, k čemu mají přístup jednotlivé motivy, widgety a živé tapety.",
+      "importedWallpaper": "Koncept byl přidán do živých tapet.",
+      "activeWallpaper": "Aktivní",
+      "wallpaperAccess": "Zjistit rozměry monitorů a vykreslit pozadí za ikonami systému Windows."
+    },
     "sections": {
+      "themePermissions": "Oprávnění",
+      "wallpapers": "Živé tapety",
       "themes": "Motivy",
       "shells": "Rozhraní",
       "browser": "Prohlížeč",
@@ -2736,17 +2787,17 @@
       },
       "widgets": {
         "title": "Světla na dosah ruky",
-        "body": "Požádejte bota o vypínač světla, časovač nebo přehrávač hudby. Přidejte ho v Nastavení → Widgety. Vyzkoušejte vypínač zde a potom přetáhněte tečky, abyste widget přesunuli do záhlaví nebo vedle pole zprávy.",
+        "body": "Požádejte bota o vypínač světla, časovač nebo přehrávač hudby. Přidejte ho v Nastavení → Rozšíření → Widgety. Vyzkoušejte vypínač zde a potom přetáhněte tečky, abyste widget přesunuli do záhlaví nebo vedle pole zprávy.",
         "light": "Světlo",
         "drag": "Přetáhněte widget za tečky"
       },
       "themes": {
         "title": "Motiv vlastními slovy",
-        "body": "Požádejte bota, aby vytvořil motiv nočního města s pixelovým písmem. Než ho použijete, zobrazte si náhled. Další motivy najdete v nastavení Vzhled."
+        "body": "Požádejte bota, aby vytvořil motiv nočního města s pixelovým písmem. Než ho použijete, zobrazte si náhled. Další motivy najdete v sekci Nastavení → Rozšíření → Motivy."
       },
       "shells": {
         "title": "Co kdyby se z vašeho chatu stala hra?",
-        "body": "Shell změní celé rozhraní. Požádejte bota, aby vytvořil retro terminál nebo pokerový stůl pro přátele. Vyzkoušejte příklady zde nebo prozkoumejte Shells v nastavení. Stisknutím {{keyName}} + Alt + Backspace se vrátíte do chatu."
+        "body": "Shell změní celé rozhraní. Požádejte bota, aby vytvořil retro terminál nebo pokerový stůl pro přátele. Vyzkoušejte příklady zde nebo prozkoumejte Nastavení → Rozšíření → Rozhraní. Stisknutím {{keyName}} + Alt + Backspace se vrátíte do chatu."
       },
       "helper": {
         "title": "Zeptejte se na cestu",
@@ -3306,9 +3357,9 @@
       "incompatible": "Místnost používá jinou verzi hry. Všichni zkontrolujte aktualizace v nastavení rozhraní. Pokud se verze shodují, začněte novou hru.",
       "resume": "Otevřít koncept",
       "shellCatalogHint": "Rozhraní se uloží do zařízení. Sami rozhodnete, kdy ho použít a aktualizovat.",
-      "local": "V zařízení",
-      "mine": "Moje zálohy",
-      "catalog": "Sdílené",
+      "local": "Místní",
+      "mine": "Moje",
+      "catalog": "Obchod",
       "upload": "Nahrát na server",
       "preparingArchive": "Příprava archivu…",
       "savingLocal": "Ukládání do zařízení…",
@@ -3332,8 +3383,8 @@
       "downloaded": "V tomto zařízení",
       "anonymous": "Autor",
       "usage": "{{used}} z {{limit}} použito · {{archive}} na ZIP",
-      "noPublic": "Zatím nic nepublikováno. Sdílejte svou práci v části Moje zálohy.",
-      "noPrivate": "Přejděte do části V tomto zařízení a v nabídce karty zvolte Nahrát na server.",
+      "noPublic": "Obchod je zatím prázdný. Svou práci můžete zveřejnit na kartě Moje.",
+      "noPrivate": "Na kartě Místní vyberte v nabídce karty možnost Nahrát na server.",
       "uploadHelp": "Uložit soukromou kopii včetně kódu a prostředků? Koncepty a osobní soubory z úložiště motivů zůstanou v tomto zařízení.",
       "updateHelp": "Nahradit vaši zálohu touto uloženou verzí? Publikace a kopie ostatních uživatelů zůstanou beze změny.",
       "publishHelp": "Všichni uživatelé serveru uvidí vaše jméno a budou moci stáhnout motiv včetně jeho kódu a souvisejících souborů. Nejprve zkontrolujte, zda neobsahuje soukromá data.",
@@ -3343,14 +3394,14 @@
       "errors": {
         "theme_draft_invalid": "Nepodařilo se načíst koncept. Opravte jej ve složce projektu, nebo svou kopii osamostatněte a znovu přidejte originál.",
         "theme_author_required": "Pro zveřejnění zadejte v nastavení účtu jméno. Bude viditelné v katalogu.",
-        "theme_quota": "Nedostatek místa pro motivy, prostředí a widgety. Uvolněte místo nebo požádejte správce o zvýšení sdíleného limitu.",
+        "theme_quota": "Nedostatek místa pro rozšíření. Uvolněte místo nebo požádejte správce o zvýšení sdíleného limitu.",
         "transfer_interrupted": "Přenos byl přerušen. Zkontrolujte připojení a zkuste to znovu.",
         "theme_oversize": "ZIP překračuje limit pro nahrávání na server.",
-        "theme_public_limit": "Už máte 10 veřejných motivů. Nejprve jeden zrušte publikování.",
+        "theme_public_limit": "Dosáhli jste limitu publikací. Nejprve zrušte zveřejnění jednoho projektu.",
         "theme_changed": "Záloha se změnila nebo byla smazána. Získejte nejnovější verzi nebo nahrajte samostatnou kopii.",
         "theme_missing": "Tato verze již není k dispozici. Obnovte seznam.",
-        "theme_invalid": "Tento ZIP se nepodařilo ověřit. Zkontrolujte soubory projektu a uložte pozadí uvnitř motivu.",
-        "upgrade": "Aktualizujte server Chatter, abyste mohli používat knihovnu motivů. Místní motivy zůstávají dostupné."
+        "theme_invalid": "Archiv se nepodařilo ověřit. Zkontrolujte soubory projektu a zahrňte do archivu všechna média.",
+        "upgrade": "Chcete-li používat obchod, aktualizujte server Chatter. Místní rozšíření zůstanou dostupná."
       }
     },
     "materialReducedNotice": "Systém má zapnutou sníženou průhlednost: výplň je nyní neprůhledná (100 %) a rozostření je vypnuté. Vaše nastavení zůstává zachováno a obnoví se po vypnutí tohoto režimu.",

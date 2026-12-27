@@ -32,7 +32,8 @@ import {
   getAppearancePreview,
   previewAppearance,
 } from '../lib/appearance-runtime';
-import { THEME_ARCHIVE_BYTES, isAppearanceAssetURL } from '../../main/appearance-project';
+import { isAppearanceAssetURL } from '../../main/appearance-project';
+import { uploadAppearanceImage, exportProfile } from '../lib/appearance-service';
 import { formatSize } from '../lib/attachment-files';
 import { VideoWallpaper } from './VideoWallpaper';
 import { appearanceColors, materialColors } from '../lib/appearance-colors';
@@ -40,14 +41,14 @@ import { resolveAuthenticatedAssetUrl } from '../lib/api';
 import { Select } from './Select';
 import Slider from './Slider';
 import { AppearanceShellEditor } from './AppearanceShellEditor';
-import { ThemeCover, useWarmThemeCovers } from './ThemeCover';
+import { ThemeCover } from './ThemeCover';
 import { SegmentedControl } from './SegmentedControl';
-import { ThemeActions, ThemeLibrary, ThemeTransferProgress, LibraryActions } from './ThemeLibrary';
-import { useDraftStatus, useThemeLibrary, type ThemeView } from '../lib/theme-library';
+import { DraftActions, PreviewIcon, ThemeActions, ThemeLibrary, ThemeTransferProgress, LibraryActions } from './ThemeLibrary';
+import { useThemeLibrary } from '../lib/theme-library';
 import { VirtualRow } from './VirtualRows';
 import { formatAppearanceDiagnostic, validateAppearanceCode as validateShell } from '../lib/appearance-validation';
 import a from './SettingsModal.module.scss';
-import rows from './RestrictionsSettings.module.scss';
+import { ExtensionHeader } from './ExtensionHeader';
 import s from './AppearancePanel.module.scss';
 
 const motionPresets = ['none', 'fade', 'slide', 'scale'] as const;
@@ -70,47 +71,6 @@ function selectedMotionPreset(motion: AppearanceMotion): MotionPreset | 'custom'
 }
 
 const STANDARD_SAMPLE = newAppearance();
-function PreviewIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-
-function DraftActions({ profile, snapshot, disabled, hasEffectCode, onPreview, onApply }: {
-  profile: AppearanceProfile;
-  hasEffectCode?: boolean;
-  snapshot: string;
-  disabled: boolean;
-  onPreview: () => Promise<void>;
-  onApply: () => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const status = useDraftStatus(profile.id, snapshot);
-  const [pending, setPending] = useState(false);
-  if (status.isError) return <span className={s.error}>{t('appearance.draftInvalid')}</span>;
-  if (!status.data) return null;
-  const busy = pending || disabled || status.isFetching;
-  const start = async (action: () => Promise<void>) => {
-    setPending(true);
-    try { await action(); } finally { setPending(false); }
-  };
-  return <div className={s.draftChanges}>
-    <span>{t('appearance.draftChanged')}</span>
-    {hasEffectCode && !profile.effectSource && <ThemeCodeNotice />}
-    <div className={s.libraryInfo}>
-      <button type="button" className={a.cancelBtn} disabled={busy} title={t('appearance.preview')}
-        aria-label={t('appearance.preview') + ' · ' + profile.name} onClick={() => void start(onPreview)}>
-        <PreviewIcon />
-      </button>
-      <button type="button" className={a.saveBtn} disabled={busy} onClick={() => void start(onApply)}>
-        {t('appearance.applyDraft')}
-      </button>
-    </div>
-  </div>;
-}
-
 function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
   drafts: { id: string; name?: string; hasEffectCode?: boolean }[]; profiles: AppearanceProfile[];
   onEdit: (id: string) => void; onPreview: (id: string) => void; onFiles: (id: string) => void;
@@ -289,7 +249,8 @@ export const AppearanceSample = memo(function AppearanceSample({
     </div>
   );
 });
-export function AppearancePanel({ initialDraft, onShellPreview, shells = false, onImportOther }: {
+export function AppearancePanel({ initialDraft, onShellPreview, shells = false, onImportOther, children }: {
+  children?: ReactNode;
   shells?: boolean;
   onImportOther?: (profile: AppearanceProfile) => void;
   initialDraft?: AppearanceProfile;
@@ -298,10 +259,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   const { t } = useTranslation(),
     query = useAppearance(),
     state = query.data ?? DEFAULT_APPEARANCE;
-  const profiles = useMemo(() => state.profiles.filter(p => Boolean(p.shell) === shells), [state.profiles, shells]);
+  const profiles = useMemo(() => state.profiles.filter(p => !p.wallpaper && Boolean(p.shell) === shells), [state.profiles, shells]);
+  const savedById = useMemo(() => new Map(query.workspace?.profiles.map(profile => [profile.id, profile])), [query.workspace?.profiles]);
   const { shellActive, baseId } = query;
   const selectedId = shells ? state.activeId : baseId;
-  useWarmThemeCovers(profiles, shells ? undefined : STANDARD_SAMPLE);
   const downloadsDisabled = useThemePackageSettings().data?.downloadsAllowed === false;
   const [draft, setDraft] = useState<AppearanceProfile | null>(() => initialDraft ? structuredClone(initialDraft) : null),
     [failure, setError] = useState(''),
@@ -377,8 +338,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     mediaSources.current = {};
     overrides.current = {};
     setFailedVideo('');
-    if (Boolean(profile.shell) !== shells && onImportOther) {
-      onImportOther(profile);
+    if (profile.wallpaper || (Boolean(profile.shell) !== shells && onImportOther)) {
+      onImportOther?.(profile);
       return;
     }
     setError('');
@@ -412,8 +373,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   const importProfile = async (file: File) => {
     await run(async () => {
       if (file.name.toLowerCase().endsWith('.zip')) {
-        if (file.size > THEME_ARCHIVE_BYTES) throw new Error('appearance_archive_limit');
-        open(await query.manage('import-bundle', { data: new Uint8Array(await file.arrayBuffer()) }));
+        open(await query.importBundle(file));
         return;
       }
       if (file.size > 1_000_000) throw new Error('appearance_invalid');
@@ -422,15 +382,6 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       await query.saveDraft(imported);
       open(imported);
     });
-  };
-  const exportProfile = async (profile: AppearanceProfile) => {
-    const bytes = await query.manage('export-bundle', { id: profile.id });
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = profile.id + '.zip';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const duplicate = (profile: AppearanceProfile) =>
     open({
@@ -535,13 +486,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   const upload = async (file: File) => {
     setUploading(true);
     await run(async () => {
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1]);
-        reader.onerror = () => reject(new Error('appearance_image_invalid'));
-        reader.readAsDataURL(file);
-      });
-      const result = await query.manage('image', { base64: data });
+      const result = await uploadAppearanceImage(file);
       setDraft((current) =>
         current && current.id === draft?.id && current[backgroundKey]?.type === 'image'
           ? {
@@ -557,6 +502,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   if (query.isError)
     return (
       <div className={s.section}>
+        {children}
         <p className={s.error}>{t('appearance.localReadFailed')}</p>
         <button className={a.cancelBtn} onClick={() => void query.refetch()}>
           {t('common.tryAgain')}
@@ -578,8 +524,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         {t('appearance.apply')}
       </button>;
 
-  const diskDrafts = (query.workspace?.drafts ?? []).filter(item =>
-    (item.shell ?? Boolean(state.profiles.find(p => p.id === item.id)?.shell)) === shells);
+  const diskDrafts = (query.workspace?.drafts ?? []).filter(item => !item.wallpaper &&
+    (item.shell ?? Boolean(savedById.get(item.id)?.shell)) === shells);
   const codeDrafts = new Set(diskDrafts.filter(item => item.hasEffectCode).map(item => item.id));
   const importLabel = t(shells ? 'appearance.shellImport' : 'appearance.import');
   const fileIssues = [...(query.workspace?.migrationErrors ?? []), ...(query.workspace?.issues ?? [])];
@@ -718,22 +664,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   return (
     <section ref={gallery} data-shell={shells || undefined} className={editing ? `${s.section} ${s.editingSection}` : s.section}>
       {!editing && <>
-      {shellActive && <div className={s.libraryInfo}>
-        <span className={s.hint}>{t('appearance.shellBaseHint', {
-          name: state.profiles.find(p => p.id === baseId)?.name ?? t('appearance.standard'),
-        })}</span>
-        {shells && <button type="button" className={a.cancelBtn} disabled={query.saving}
-          onClick={() => activate(baseId)}>{t('appearance.shellDisable')}</button>}
-      </div>}
-      <div className={`${rows.group} ${s.galleryHeader}`}>
-        <div className={s.libraryTabs}>
-          {!shells && <h3>{t('appearance.title')}</h3>}
-          <SegmentedControl label={t(shells ? 'settings.sections.shells' : 'appearance.title')} value={library.view}
-            disabled={Boolean(draft) || library.busy}
-            options={['local', 'mine', 'catalog'].map(value => ({ value, label: t('appearance.library.' + value) }))}
-            onChange={value => { setError(''); library.switchView(value as ThemeView); }} />
-        </div>
-        {library.view === 'local' && <>
+      <ExtensionHeader section={shells ? 'shells' : 'themes'} library={library}
+        disabled={query.saving} onSwitch={() => setError('')}>
         <input ref={importFile} type="file" accept=".json,.zip,application/json,application/zip" hidden
           aria-label={importLabel}
           onChange={event => {
@@ -741,24 +673,19 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             if (file) void importProfile(file);
             event.target.value = '';
           }} />
-        <div className={s.actions}>
-          <button type="button" className={a.cancelBtn} onClick={() => importFile.current?.click()}>
-            {importLabel}
-          </button>
-          <button
-            className={a.saveBtn}
-            disabled={query.saving}
-            onClick={() => {
-              const profile = newAppearance(crypto.randomUUID());
-              profile.name = t(shells ? 'appearance.shellNewName' : 'appearance.newName');
-              open(shells ? parseAppearanceProfile({ ...profile, shell: APPEARANCE_CAPABILITIES.shell.project.template }) : profile, true);
-            }}
-          >
-            {t(shells ? 'appearance.shellCreate' : 'appearance.create')}
-          </button>
-        </div>
-        </>}
-      </div>
+        <button type="button" className={a.cancelBtn} disabled={query.saving || library.busy}
+          data-settings-editor={shells ? undefined : 'themes'} onClick={() => importFile.current?.click()}>
+          <Icon name="upload" size={15} />{importLabel}
+        </button>
+        <button type="button" className={a.saveBtn} disabled={query.saving || library.busy}
+          onClick={() => {
+            const profile = newAppearance(crypto.randomUUID());
+            profile.name = t(shells ? 'appearance.shellNewName' : 'appearance.newName');
+            open(shells ? parseAppearanceProfile({ ...profile, shell: APPEARANCE_CAPABILITIES.shell.project.template }) : profile, true);
+          }}>
+          <Icon name="plus" size={15} />{t(shells ? 'appearance.shellCreate' : 'appearance.create')}
+        </button>
+      </ExtensionHeader>
       <ThemeLibrary library={library} downloadsDisabled={downloadsDisabled} sample={profile => <AppearanceSample profile={profile} />} />
       {library.view === 'local' && <>
       {error && !draft && (
@@ -766,28 +693,42 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           {error}
         </p>
       )}
-      {shells && !profiles.length && <p className={s.hint}>{t('appearance.shellEmpty')}</p>}
-      {diskDrafts.length > 0 && <div className={s.utilities} data-theme-drafts>
-        <LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
+      {shellActive && <div className={s.libraryInfo}>
+        <span className={s.hint}>{t('appearance.shellBaseHint', {
+          name: state.profiles.find(p => p.id === baseId)?.name ?? t('appearance.standard'),
+        })}</span>
+        {shells && <button type="button" className={a.cancelBtn} disabled={query.saving}
+          onClick={() => activate(baseId)}>{t('appearance.shellDisable')}</button>}
+      </div>}
+      {(children || diskDrafts.length > 0) && <div className={s.utilities} data-theme-drafts={diskDrafts.length > 0 || undefined}>
+        {children && <details className={s.disclosure}>
+          <summary className={s.disclosureToggle}>
+            {t(shells ? 'settings.extensions.shellPreferences' : 'settings.extensions.themePreferences')}
+          </summary>
+          <div className={s.preferences}>{children}</div>
+        </details>}
+        {diskDrafts.length > 0 && <LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
           <DraftList drafts={diskDrafts} profiles={profiles}
             onEdit={id => void run(async () => open(parseAppearanceProfile(await query.manage('read-draft', { id }))))}
             onPreview={previewDraft}
             onFiles={id => void run(() => query.manage('open', { id }))} />
-        </LibrarySection>
+        </LibrarySection>}
       </div>}
+      {shells && !profiles.length && !diskDrafts.length && <p className={s.hint}>{t('appearance.shellEmpty')}</p>}
       <div className={s.grid}>
         {!shells && <article className={s.card} data-active={!selectedId}>
           <ThemeCover profile={STANDARD_SAMPLE}><AppearanceSample profile={STANDARD_SAMPLE} /></ThemeCover>
           <div className={s.name}>{t('appearance.standard')}</div>
           <div className={s.actions}>{applyControl(null)}</div>
         </article>}
-        {profiles.map((profile) => {
-          const saved = query.workspace?.profiles.find(item => item.id === profile.id);
-          const bytes = saved?.bytes;
-          const update = library.updateFor(profile);
-          const publication = library.publicationFor(profile);
-          return <VirtualRow key={profile.id} id={profile.id} revision={profile}>
-          {() => <article className={s.card} data-active={selectedId === profile.id}>
+        {profiles.map(profile => <VirtualRow key={profile.id} id={profile.id} revision={profile}
+          observeHeight estimatedHeight="auto" className={s.galleryTile}>
+          {() => {
+            const saved = savedById.get(profile.id);
+            const bytes = saved?.bytes;
+            const update = library.updateFor(profile);
+            const publication = library.publicationFor(profile);
+            return <article className={s.card} data-active={selectedId === profile.id}>
             <ThemeCover profile={profile}><AppearanceSample profile={profile} /></ThemeCover>
             <div className={s.libraryTitle}>
               <div className={s.name}>{profile.name}</div>
@@ -856,9 +797,9 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                 </button>
               </>}</ThemeActions>
             </div>}
-          </article>}
-          </VirtualRow>;
-        })}
+            </article>;
+          }}
+        </VirtualRow>)}
       </div>
       <div className={s.utilities}>
         <div data-theme-files><LibrarySection title={t('appearance.localDirectory')} badge={fileIssues.length} warning>

@@ -251,7 +251,8 @@ by this API, and a missing monthly quota is different from a zero allowance.
 
 ## Appearance inside the app section
 
-listThemes returns saved metadata, activeId and workspace/draft paths/issues/history availability.
+listThemes returns saved theme and shell metadata, activeId and workspace/draft paths/issues/history availability.
+Standalone live wallpapers have their own settings page and are omitted here.
 getTheme retrieves one saved profile. getAppearanceSchema supplies the existing field constraints
 and an ordinary template; change its id/name to create a new theme. You own the entire editor:
 palette, typography, geometry, materials, background, motion, project files and per-theme README.
@@ -267,7 +268,9 @@ prepareDraft({id,project?}), readDraft and writeDraft operate on local drafts. I
 be written/read for repair. checkTheme compiles a supplied profile and returns valid/diagnostics.
 The SettingsThemeProfile transport includes shell.files; writeDraft splits them into project
 files and a manifest. Do not copy that transport object wholesale into theme.json.
-previewDraft validates and previews a disk draft without publishing. cancelPreview restores the
+previewDraft validates and previews a disk draft without publishing. For standalone live wallpapers,
+previewDraft and activateTheme return ui_wallpaper_preview_only. Direct the user to
+Settings → Extensions → Live wallpapers to preview and select the wallpaper. cancelPreview restores the
 saved appearance. Applying/previewing a different shell can replace this settings view; design
 your navigation accordingly. No theme is modified merely by opening these controls.
 

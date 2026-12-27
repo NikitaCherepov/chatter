@@ -7,7 +7,7 @@ export const getWidgetDocsTool: Tool = {
     function: {
       name: 'get_widget_docs',
       description:
-        'Read the desktop widget guide, shared SDK paths, local projects and installed instances. Includes built-in imports and the additional-library download policy. Call before creating or editing widgets. The guide includes ready-to-copy React examples. Use its account-wide tools, persistent state, tool-enabled agents and live server results as appropriate. Write project files with the existing file tools. Draft edits update an open preview. suggest_widget offers the draft for explicit user application. The user adds new widgets in Settings. Read-only.',
+        'Read the desktop guide for independent cards, panes and interactive objects, shared SDK paths, local projects and installed instances. Use get_theme_docs for Chatter styling or a passive desktop wallpaper. Keep portable objects on default auto depth unless the user asks for always on top. Includes built-in imports and the additional-library download policy. Call before creating or editing widgets. The guide includes ready-to-copy React examples. Use its account-wide tools, persistent state, tool-enabled agents and live server results as appropriate. Write project files with the existing file tools. Draft edits update an open preview. suggest_widget offers the draft for explicit user application. The user adds new widgets in Settings. Read-only.',
       parameters: { type: 'object', properties: {}, additionalProperties: false, required: [] },
     },
   },

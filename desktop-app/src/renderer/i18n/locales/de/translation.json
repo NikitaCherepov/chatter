@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "Hintergründe findest du unter „Lokal“. Du entscheidest, wann du sie aktivierst und aktualisierst.",
+    "shareHelp": "Der gespeicherte Hintergrund wird mit Code und Ressourcen auf den Server hochgeladen. Entwürfe bleiben auf diesem Gerät.",
+    "auto": "Aus Erweiterungen",
+    "autoHelp": "Zuerst wird der Hintergrund des aktuellen Designs verwendet, dann der des ersten Widgets mit Hintergrund. Andernfalls bleibt der Windows-Hintergrund.",
+    "system": "Windows-Hintergrund",
+    "systemHelp": "Alle Chatter-Hintergründe für den Desktop deaktivieren. Designs, Widgets und ihre interaktiven Elemente bleiben aktiv.",
+    "sources": "{{count}} Hintergrundquellen sind verfügbar. Die automatische Auswahl verwendet „{{name}}“.",
+    "source": "Die automatische Auswahl verwendet „{{name}}“.",
+    "standalone": "Meine Hintergründe",
+    "themes": "Hintergründe aus installierten Designs",
+    "themesHelp": "Verwende nur den Desktophintergrund und behalte das aktuelle Chatter-Design bei.",
+    "add": "Hintergrund hinzufügen",
+    "archive": "ZIP importieren",
+    "export": "ZIP herunterladen",
+    "help": "Der ausgewählte Hintergrund erscheint hinter den Symbolen auf allen Monitoren, solange Chatter läuft.",
+    "live": "Live-Hintergrund",
+    "preview": "Vorschau",
+    "hide": "Vorschau ausblenden",
+    "proposal": "Vorschlag für einen Live-Hintergrund",
+    "proposalHelp": "Nur der Desktophintergrund wird geändert. Die Vorschau bleibt in Chatter.",
+    "confirm": "„{{name}}“ und den Entwurf löschen?",
+    "confirmText": "Ist dieser Hintergrund aktiv, wird der Windows-Hintergrund wiederhergestellt.",
+    "wrongType": "Dies ist ein Chatter-Design oder eine Oberfläche. Du findest den importierten Entwurf unter „Designs“ oder „Oberflächen“.",
+    "missingExport": "Exportiere DesktopWallpaper aus effects.tsx.",
+    "mediaError": "Der Hintergrund kann nicht geöffnet werden. Prüfe Dateiformat und Inhalt.",
+    "unsupported": "Desktophintergründe sind in Chatter für Windows verfügbar.",
+    "accessTitle": "Desktophintergrund erlauben?",
+    "accessText": "„{{name}}“ darf hinter den Windows-Symbolen zeichnen und die Bildschirmmaße verwenden.",
+    "permission": "Dieser Code benötigt Zugriff auf den Desktop. Du kannst ihn unter „Berechtigungen“ erlauben.",
+    "unavailable": "Windows konnte keine Hintergrundebene hinter den Desktopsymbolen bereitstellen. Wähle den Hintergrund erneut aus.",
+    "busy": "Hintergrund wird geladen…",
+    "retry": "Erneut auswählen",
+    "invalid": "Dieser Hintergrund ist nicht verfügbar. Wähle einen anderen."
+  },
   "toolActivity": {
     "labels": {
       "readPage": "Seite lesen",
@@ -317,11 +352,27 @@
         "ai": "KI-Gespräche",
         "automation": "Automatisierung",
         "access": "Daten und Zugriff",
+        "extensions": "Erweiterungen",
         "application": "Anwendung"
       }
     },
     "title": "Einstellungen",
+    "extensions": {
+      "mixedWallpaperAccess": "Für die separate Nutzung des Hintergrunds. Solange das Design aktiv ist, nutzt der Hintergrund dessen Desktop-Berechtigung.",
+      "themePreferences": "Farbschema, Animationen und Effekte",
+      "shellPreferences": "Bibliotheken, Effekte und Ton",
+      "themes": "Ändere Farben, Schriften, Chathintergrund und Effekte. Die vertraute Anordnung in Chatter bleibt erhalten.",
+      "shells": "Eine Oberfläche ersetzt die gesamte Chatter-Oberfläche und kann Chats, Nachrichten und Werkzeuge neu anordnen.",
+      "widgets": "Füge eine Uhr, eine Figur oder eine andere interaktive Erweiterung hinzu. Widgets funktionieren unabhängig vom Design in Chatter und auf dem Desktop.",
+      "wallpapers": "Wähle ein Bild, Video oder eine Animation als Desktophintergrund hinter den Fenstern deiner Apps.",
+      "themePermissions": "Lege fest, worauf Designs, Widgets und Live-Hintergründe zugreifen dürfen.",
+      "importedWallpaper": "Entwurf zu Live-Hintergründen hinzugefügt.",
+      "activeWallpaper": "Aktiv",
+      "wallpaperAccess": "Monitorgrößen ermitteln und den Hintergrund hinter den Windows-Symbolen zeichnen."
+    },
     "sections": {
+      "themePermissions": "Berechtigungen",
+      "wallpapers": "Live-Hintergründe",
       "themes": "Designs",
       "shells": "Oberflächen",
       "browser": "Browser",
@@ -2727,17 +2778,17 @@
       },
       "widgets": {
         "title": "Lichter auf Knopfdruck",
-        "body": "Bitte den Bot um einen Lichtschalter, Timer oder Musikplayer. Füge es unter Einstellungen → Widgets hinzu. Probiere den Schalter hier aus und ziehe dann an den Punkten, um das Widget in die Kopfzeile oder neben das Nachrichtenfeld zu verschieben.",
+        "body": "Bitte den Bot um einen Lichtschalter, Timer oder Musikplayer. Füge es unter Einstellungen → Erweiterungen → Widgets hinzu. Probiere den Schalter hier aus und ziehe dann an den Punkten, um das Widget in die Kopfzeile oder neben das Nachrichtenfeld zu verschieben.",
         "light": "Licht",
         "drag": "Widget an den Punkten ziehen"
       },
       "themes": {
         "title": "Ein Theme in deinen eigenen Worten",
-        "body": "Bitte den Bot, ein Nachtstadt-Theme mit einer Pixel-Schriftart zu erstellen. Sieh es dir vor dem Anwenden in der Vorschau an. Weitere Themes findest du in den Darstellungseinstellungen."
+        "body": "Bitte den Bot, ein Nachtstadt-Theme mit einer Pixel-Schriftart zu erstellen. Sieh es dir vor dem Anwenden in der Vorschau an. Weitere Designs findest du unter Einstellungen → Erweiterungen → Designs."
       },
       "shells": {
         "title": "Was wäre, wenn dein Chat ein Spiel würde?",
-        "body": "Eine Shell verändert die gesamte Oberfläche. Bitte den Bot, ein Retro-Terminal oder einen Pokertisch für Freunde zu erstellen. Probiere die Beispiele hier aus oder entdecke Shells in den Einstellungen. Drücke {{keyName}} + Alt + Rücktaste, um zum Chat zurückzukehren."
+        "body": "Eine Shell verändert die gesamte Oberfläche. Bitte den Bot, ein Retro-Terminal oder einen Pokertisch für Freunde zu erstellen. Probiere die Beispiele hier aus oder entdecke Einstellungen → Erweiterungen → Oberflächen. Drücke {{keyName}} + Alt + Rücktaste, um zum Chat zurückzukehren."
       },
       "helper": {
         "title": "Nach dem Weg fragen",
@@ -3297,9 +3348,9 @@
       "incompatible": "Der Raum nutzt eine andere Spielversion. Prüft alle in den Einstellungen die Updates für die Oberfläche. Bei gleicher Version startet eine neue Partie.",
       "resume": "Entwurf öffnen",
       "shellCatalogHint": "Die Oberfläche wird auf diesem Gerät gespeichert. Du entscheidest, wann du sie aktivierst und aktualisierst.",
-      "local": "Auf dem Gerät",
-      "mine": "Meine Sicherungen",
-      "catalog": "Geteilt",
+      "local": "Lokal",
+      "mine": "Meine",
+      "catalog": "Store",
       "upload": "Auf Server hochladen",
       "preparingArchive": "Archiv wird vorbereitet…",
       "savingLocal": "Wird auf dem Gerät gespeichert…",
@@ -3323,8 +3374,8 @@
       "downloaded": "Auf diesem Gerät",
       "anonymous": "Autor",
       "usage": "{{used}} von {{limit}} verwendet · {{archive}} pro ZIP",
-      "noPublic": "Noch keine Veröffentlichungen. Teilen Sie Ihre Arbeit über „Meine Backups“.",
-      "noPrivate": "Gehen Sie zu „Auf dem Gerät“ und wählen Sie im Kartenmenü „Auf Server hochladen“.",
+      "noPublic": "Der Store ist noch leer. Unter „Meine“ kannst du deine Arbeit veröffentlichen.",
+      "noPrivate": "Wähle unter „Lokal“ im Kartenmenü „Auf Server hochladen“.",
       "uploadHelp": "Private Kopie mit Code und Assets speichern? Entwürfe und persönliche Dateien aus dem Designspeicher bleiben auf diesem Gerät.",
       "updateHelp": "Ihre Sicherung durch diese gespeicherte Version ersetzen? Die Veröffentlichung und Kopien anderer Benutzer bleiben unverändert.",
       "publishHelp": "Alle Serverbenutzer sehen Ihren Namen und können das Theme einschließlich Code und Assets herunterladen. Prüfen Sie zuerst auf private Daten.",
@@ -3334,14 +3385,14 @@
       "errors": {
         "theme_draft_invalid": "Der Entwurf konnte nicht gelesen werden. Repariere ihn im Projektordner oder mache deine Kopie unabhängig und füge das Original erneut hinzu.",
         "theme_author_required": "Gib zum Veröffentlichen in den Kontoeinstellungen einen Namen an. Er erscheint im Katalog.",
-        "theme_quota": "Nicht genug Platz für Designs, Oberflächen und Widgets. Gib Speicher frei oder bitte den Administrator, das gemeinsame Limit zu erhöhen.",
+        "theme_quota": "Nicht genug Platz für Erweiterungen. Gib Speicher frei oder bitte den Administrator, das gemeinsame Limit zu erhöhen.",
         "transfer_interrupted": "Übertragung unterbrochen. Prüfe die Verbindung und versuche es erneut.",
         "theme_oversize": "Die ZIP-Datei überschreitet das Upload-Limit des Servers.",
-        "theme_public_limit": "Du hast bereits 10 öffentliche Themes. Mache zuerst eines unveröffentlicht.",
+        "theme_public_limit": "Das Veröffentlichungslimit ist erreicht. Nimm zuerst ein Projekt zurück.",
         "theme_changed": "Das Backup wurde geändert oder gelöscht. Hole die neueste Version oder lade eine separate Kopie hoch.",
         "theme_missing": "Diese Version ist nicht mehr verfügbar. Aktualisiere die Liste.",
-        "theme_invalid": "Dieses ZIP konnte nicht validiert werden. Prüfe die Projektdateien und speichere den Hintergrund im Theme.",
-        "upgrade": "Aktualisiere deinen Chatter-Server, um die Theme-Bibliothek zu nutzen. Lokale Themes bleiben verfügbar."
+        "theme_invalid": "Das Archiv konnte nicht geprüft werden. Prüfe die Projektdateien und nimm alle Medien in das Archiv auf.",
+        "upgrade": "Aktualisiere deinen Chatter-Server, um den Store zu nutzen. Lokale Erweiterungen bleiben verfügbar."
       }
     },
     "materialReducedNotice": "Reduzierte Transparenz ist systemseitig aktiviert: Die Füllung ist derzeit undurchsichtig (100 %) und die Unschärfe ist deaktiviert. Ihre Einstellung bleibt erhalten und wird wieder angewendet, sobald dieser Modus deaktiviert wird.",

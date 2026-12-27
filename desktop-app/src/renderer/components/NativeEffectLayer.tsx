@@ -7,7 +7,7 @@ import { EffectDisplays } from './EffectDisplays';
 import type { ScreenDisplay } from '../../main/effect-desktop';
 import { ConfirmDialog } from './ConfirmDialog';
 import { effectTargets } from '../lib/native-effect-targets';
-import { permissionIdentity, subscribePermissions, setPermission, themeCodeVersion, ThemeAccess } from '../lib/theme-permissions';
+import { permissionIdentity, subscribePermissions, setPermission, themeCodeVersion, ThemeAccess, wallpaperPermissionId } from '../lib/theme-permissions';
 import { connectEffectSdk, type WidgetPreviewSdk } from '../lib/native-effect-sdk';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { localAppearance } from '../lib/appearance-service';
@@ -28,7 +28,8 @@ export type EffectWidget = {
   previewSdk?: WidgetPreviewSdk;
   onReady?: (layer: string, layers: string[]) => void; onFailure?: (message: string) => void; request?: typeof localAppearance;
 };
-type Props = { widget?: EffectWidget; profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay; chatId?: number };
+type Props = { widget?: EffectWidget; profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay; chatId?: number;
+  wallpaperScope?: { scope: string }; wallpaperPreview?: boolean };
 type Channel = {
   port: MessagePort;
   interaction?: ReturnType<typeof effectInteraction>;
@@ -64,14 +65,15 @@ export function NativeEffectLayer(props: Props) {
   const detached = useChatWindow() !== window;
   const themeActions = useContext(NativeEffectActions);
   const actions = props.widget ? props.widget.actions ?? null : themeActions;
-  if (!props.widget && (!prefs.effectsEnabled || !prefs.intensity)) return null;
-  const scope = detached ? 'detached' : actions?.scope ?? 'preview';
+  const background = props.wallpaperScope || props.wallpaperPreview;
+  if (!props.widget && !background && (!prefs.effectsEnabled || !prefs.intensity)) return null;
+  const scope = props.wallpaperScope?.scope ?? (detached ? 'detached' : actions?.scope ?? 'preview');
   return <EffectHost key={scope} {...props}
-    actions={detached || props.widget?.preview ? null : actions} detached={detached}
-    intensity={props.widget ? 1 : prefs.intensity} />;
+    actions={detached || props.widget?.preview || background ? null : actions} detached={detached}
+    intensity={props.widget || background ? 1 : prefs.intensity} />;
 }
 
-function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detached, actions, display }: Props & {
+function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detached, actions, display, wallpaperScope, wallpaperPreview }: Props & {
   display?: ScreenDisplay;
   intensity: number; detached: boolean; actions: React.ContextType<typeof NativeEffectActions>;
 }) {
@@ -81,8 +83,10 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
   const runtime = program && prepared?.runtime;
-  const access = actions && program?.sessions.get(actions);
+  const key = wallpaperScope ?? actions;
+  const access = key && program?.sessions.get(key);
   const owner = overlay === 'WindowOverlay' && !detached ? access : undefined;
+  const permitted = useSyncExternalStore(owner ? subscribePermissions : idle, () => !wallpaperScope || !!owner?.allowed('desktop'));
   const surface = useMemo(() => ++nextSurface, [chatId]);
   const permission = useSyncExternalStore(owner ? subscribePermissions : idle, () => owner?.prompt(surface));
   useLayoutEffect(() => owner?.mount(surface), [owner, surface]);
@@ -110,35 +114,43 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     runtime?.disconnect(port);
     port.close();
   }
+  const inspection = wallpaperPreview ? window.themeInspection : actions?.inspection;
   function fail(message: string) {
     setPrepared({ profile });
     if (widget?.onFailure) return widget.onFailure(message);
-    if (!widget) setAppearancePreviewError(message, 'runtime');
-    actions?.inspection?.failed(message);
+    if (!widget && !wallpaperScope && !wallpaperPreview) setAppearancePreviewError(message, 'runtime');
+    inspection?.failed(message);
     toast.error(message, { id: 'effect-' + profile.id });
   }
   useEffect(() => {
     let live = true;
-    const ready = preparations.get(profile) ?? prepare(profile, widget?.request ?? actions?.inspection?.effect);
+    const ready = preparations.get(profile) ?? prepare(profile, widget?.request ?? inspection?.effect);
     preparations.set(profile, ready);
     ready.then(program => {
       if (!live || !marker.current) return;
+      if ((wallpaperScope || wallpaperPreview) && !program.layers.includes('DesktopWallpaper')) {
+        fail(t('desktopWallpaper.missingExport'));
+        return;
+      }
       const content = !overlay && program.layers.includes('ContentOverlay')
         ? marker.current.parentElement?.querySelector('[data-effect-content]') : null;
-      if (actions && !program.sessions.has(actions)) {
+      if (wallpaperScope && !program.sessions.has(wallpaperScope)) {
+        program.sessions.set(wallpaperScope, new ThemeAccess(permissionIdentity(wallpaperScope.scope, wallpaperPermissionId(profile), program.version)));
+      } else if (actions && !program.sessions.has(actions)) {
         const identity = actions.inspection || (!widget && getAppearancePreview()) ? undefined
           : permissionIdentity(actions.scope, profile.id, program.version);
         program.sessions.set(actions, new ThemeAccess(identity));
       }
       setPrepared({ profile, program, content,
-        runtime: program.runtime ? effectRuntime(program.shared ? document : marker.current.ownerDocument, widget ?? program) : undefined });
+        runtime: program.runtime ? effectRuntime(program.shared ? document : marker.current.ownerDocument,
+          wallpaperPreview ? marker.current : wallpaperScope ?? widget ?? program) : undefined });
     }, error => {
       preparations.delete(profile);
       if (live) fail(error.diagnostics?.length ? formatAppearanceDiagnostic(error.diagnostics[0]) : error.message);
     });
     return () => { live = false; };
-  }, [profile, overlay, actions, widget?.instanceId]);
-  const layers = program?.layers.filter(layer => overlay
+  }, [profile, overlay, actions, widget?.instanceId, wallpaperScope]);
+  const layers = program?.layers.filter(layer => wallpaperPreview ? layer === 'WindowOverlay' || layer === 'DesktopWallpaper' : overlay
     ? layer === overlay || (widget?.preview && overlay === 'WindowOverlay' && layer === 'DesktopOverlay') :
     layer === 'Background' || layer === 'Foreground' || layer === 'ContentOverlay') ?? [];
   const observing = !!runtime || layers.length > 0;
@@ -198,7 +210,21 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     return () => { win.removeEventListener('resize', resize); motion.removeEventListener('change', resize); };
   }, [display, program, overlay]);
   useLayoutEffect(() => {
-    if (!observing || !marker.current) return;
+    if (!observing || !marker.current || wallpaperScope) return;
+    if (wallpaperPreview && runtime) {
+      const box = marker.current.parentElement!;
+      const resize = () => {
+        const rect = { x: 0, y: 0, width: box.clientWidth, height: box.clientHeight };
+        update({ ...rect, view: { id: 1, x: 0, y: 0, scale: 1 }, visible: true,
+          reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
+        runtime.setScreens({ desktop: true, token: '', tracking: false, windows: [], slots: {}, widgets: {},
+          displays: [{ id: 1, rect, workArea: rect, scale: 1 }] }, false);
+      };
+      const observer = new ResizeObserver(resize);
+      observer.observe(box);
+      resize();
+      return () => observer.disconnect();
+    }
     const stop = display ? undefined : subscribeEffectScene(marker.current.parentElement!, update, event => {
       for (const { port } of channels.current.values()) port.postMessage({ event });
     }, overlay, runtime && !overlay ? messages => runtime.bindMessages(surface, messages) : undefined);
@@ -206,12 +232,12 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       stop?.();
       runtime?.remove(surface);
     };
-  }, [program, overlay, observing, surface]);
+  }, [program, overlay, observing, surface, wallpaperScope]);
   useLayoutEffect(() => () => {
     channels.current.forEach(disconnect);
     channels.current.clear();
     Object.assign(scene.current, { visible: false, anchors: [], cursor: null });
-  }, [program, overlay]);
+  }, [program, overlay, permitted]);
   function connect(frame: HTMLIFrameElement, layer: string) {
     if (!program) return;
     frame.removeAttribute('data-visiting-settings');
@@ -247,7 +273,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       else if (data?.ready) {
         if (layer === 'SettingsOverlay') frame.dataset.ready = '';
         runtime?.ready(port1);
-        actions?.inspection?.ready(layer);
+        inspection?.ready(layer);
         if (widget?.preview) widget.onReady?.(layer, program.layers);
       } else if (isController && typeof data?.visitingSettings === 'boolean') {
         frame.toggleAttribute('data-visiting-settings', data.visitingSettings);
@@ -257,7 +283,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       else if (data?.transform) runtime?.transform(port1, data.transform);
       else if (data?.emit) runtime?.emit(port1, data.emit);
       else if (data?.snapshot !== undefined) runtime?.publish(port1, data.snapshot);
-      else if (data?.zone && layer !== 'DesktopWallpaper') {
+      else if (data?.zone && layer !== 'DesktopWallpaper' && !wallpaperScope && !wallpaperPreview) {
         channel.interaction ??= effectInteraction(frame, scene.current, port1, undefined, desktop?.input);
         channel.interaction.update(data.zone);
       } else if (data?.navigate && actions && channel.interaction?.consumeClick()) {
@@ -282,21 +308,23 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
     };
     const { code, css, libraries, images } = program;
-    frame.contentWindow?.postMessage({ layer, controller, preview: widget?.preview, runtime: !!runtime, tools: !!sdkActions, targets, code, css, libraries, images, initial: scene.current }, '*', [port2]);
+    frame.contentWindow?.postMessage({ layer, controller, controllerOnly: !!(wallpaperScope || wallpaperPreview) && isController,
+      preview: widget?.preview, runtime: !!runtime, tools: !!sdkActions, targets, code, css, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);
   }
   const promptKey = permission && {
     desktop: 'effectDesktop', windows: 'effectWindows', navigate: 'effectNavigation', service: 'effectTools',
   }[permission.kind];
   return <>
-    {desktop && runtime && program?.shared && owner && actions && !actions.inspection &&
-      <EffectDisplays widget={!!widget} access={owner} runtime={runtime} desktop={!!program.desktop} layers={program.layers}>
-        {(screen, layer) => <EffectHost profile={profile} widget={widget} mode={mode} intensity={intensity} actions={null}
+    {desktop && runtime && program?.shared && owner && (wallpaperScope || actions && !actions.inspection) &&
+      <EffectDisplays id={profile.id} name={profile.name} standalone={!!wallpaperScope} widget={!!widget}
+        access={owner} runtime={runtime} desktop={!!program.desktop} layers={program.layers}>
+        {(screen, layer) => <EffectHost profile={profile} widget={widget} wallpaperScope={wallpaperScope} mode={mode} intensity={intensity} actions={null}
           overlay={layer} detached display={screen} />}
       </EffectDisplays>}
     {owner && permission && createPortal(<ConfirmDialog key={permission.kind} open
-      title={t('appearance.' + promptKey + 'Title')}
-      text={t('appearance.' + promptKey + 'Text', {
+      title={t(wallpaperScope ? 'desktopWallpaper.accessTitle' : 'appearance.' + promptKey + 'Title')}
+      text={wallpaperScope ? t('desktopWallpaper.accessText', { name: profile.name }) : t('appearance.' + promptKey + 'Text', {
         name: t(widget ? 'themePermissions.widget' : 'themePermissions.theme', { name: profile.name }),
       })}
       confirmLabel={t('appearance.effectToolsAllow')} confirmTone="primary"
@@ -311,10 +339,10 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       onCancel={() => owner.decide(permission.kind, false)} onConfirm={() => owner.decide(permission.kind, true)}
     />, document.body)}
     <div ref={marker} hidden data-decoration-wallpaper={observing ? '' : undefined} />
-    {layers.map(layer => {
+    {(display || permitted) && layers.map(layer => {
       const element = (
         <iframe key={layer} className={s.layer} data-effect-layer={layer} data-widget-effect={widget?.instanceId} aria-hidden="true" inert tabIndex={-1}
-          style={display ? { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
+          style={(wallpaperScope || wallpaperPreview) && layer === 'WindowOverlay' ? { display: 'none' } : display || wallpaperPreview ? { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
             background: 'transparent', pointerEvents: 'none' } : undefined}
           name={detached ? 'chatter-detached-effect' : undefined}
           sandbox="allow-scripts" referrerPolicy="no-referrer" src="chatter-effect://layer/"

@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "Les fonds d’écran sont enregistrés dans « Local ». Vous choisissez quand les activer et les mettre à jour.",
+    "shareHelp": "Le fond d’écran enregistré sera envoyé au serveur avec son code et ses ressources. Les brouillons restent sur cet appareil.",
+    "auto": "Depuis les extensions",
+    "autoHelp": "Le fond du thème actuel est prioritaire, suivi de celui du premier widget qui en propose un. Sinon, le fond Windows est conservé.",
+    "system": "Fond Windows",
+    "systemHelp": "Désactiver tous les fonds de bureau de Chatter. Les thèmes, les widgets et leurs éléments interactifs restent actifs.",
+    "sources": "{{count}} sources de fonds sont disponibles. La sélection automatique utilise « {{name}} ».",
+    "source": "La sélection automatique utilise « {{name}} ».",
+    "standalone": "Mes fonds",
+    "themes": "Fonds des thèmes installés",
+    "themesHelp": "Appliquez uniquement le fond du bureau en conservant l’apparence de Chatter.",
+    "add": "Ajouter un fond",
+    "archive": "Importer un ZIP",
+    "export": "Télécharger le ZIP",
+    "help": "Le fond choisi apparaît derrière les icônes de tous les écrans tant que Chatter est en cours d’exécution.",
+    "live": "Fond animé",
+    "preview": "Aperçu",
+    "hide": "Masquer l’aperçu",
+    "proposal": "Proposition de fond animé",
+    "proposalHelp": "Seul le fond du bureau changera. L’aperçu reste dans Chatter.",
+    "confirm": "Supprimer « {{name}} » et son brouillon ?",
+    "confirmText": "Si ce fond est actif, le fond Windows sera restauré.",
+    "wrongType": "Ce fichier modifie l’apparence de Chatter. Retrouvez le brouillon importé dans Thèmes ou Interfaces.",
+    "missingExport": "Exportez DesktopWallpaper depuis effects.tsx.",
+    "mediaError": "Impossible d’ouvrir ce fond. Vérifiez le format et le contenu du fichier.",
+    "unsupported": "Les fonds de bureau sont disponibles dans Chatter pour Windows.",
+    "accessTitle": "Autoriser le fond du bureau ?",
+    "accessText": "« {{name}} » peut dessiner derrière les icônes Windows et utiliser les dimensions des écrans.",
+    "permission": "L’exécution de ce code nécessite un accès au bureau. Vous pouvez l’activer dans Autorisations.",
+    "unavailable": "Windows n’a pas pu créer de calque derrière les icônes du bureau. Sélectionnez à nouveau le fond.",
+    "busy": "Chargement du fond…",
+    "retry": "Sélectionner à nouveau",
+    "invalid": "Ce fond est indisponible. Choisissez-en un autre."
+  },
   "toolActivity": {
     "labels": {
       "readPage": "Lecture de la page",
@@ -317,11 +352,27 @@
         "ai": "Conversations avec l’IA",
         "automation": "Automatisation",
         "access": "Données et accès",
+        "extensions": "Extensions",
         "application": "Application"
       }
     },
     "title": "Paramètres",
+    "extensions": {
+      "mixedWallpaperAccess": "Pour utiliser le fond d’écran séparément. Tant que le thème est actif, le fond d’écran utilise son autorisation d’accès au bureau.",
+      "themePreferences": "Couleurs, animations et effets",
+      "shellPreferences": "Bibliothèques, effets et son",
+      "themes": "Modifiez les couleurs, les polices, le fond des discussions et les effets en conservant la disposition habituelle de Chatter.",
+      "shells": "Une interface remplace entièrement celle de Chatter. Elle peut réorganiser les discussions, les messages et les outils.",
+      "widgets": "Ajoutez une horloge, un personnage ou une autre extension interactive. Les widgets fonctionnent dans Chatter et sur le bureau indépendamment du thème.",
+      "wallpapers": "Choisissez une image, une vidéo ou une animation comme fond du bureau, derrière les fenêtres des applications.",
+      "themePermissions": "Choisissez les accès accordés à chaque thème, widget ou fond animé.",
+      "importedWallpaper": "Brouillon ajouté aux fonds animés.",
+      "activeWallpaper": "Actif",
+      "wallpaperAccess": "Lire les dimensions des écrans et dessiner le fond du bureau derrière les icônes Windows."
+    },
     "sections": {
+      "themePermissions": "Autorisations",
+      "wallpapers": "Fonds animés",
       "themes": "Thèmes",
       "shells": "Interfaces",
       "browser": "Navigateur",
@@ -2727,17 +2778,17 @@
       },
       "widgets": {
         "title": "Les lumières à portée de main",
-        "body": "Demandez au bot un interrupteur, une minuterie ou un lecteur de musique. Ajoutez-le dans Paramètres → Widgets. Essayez l’interrupteur ici, puis faites glisser les points pour déplacer le widget vers l’en-tête ou à côté de la zone de message.",
+        "body": "Demandez au bot un interrupteur, une minuterie ou un lecteur de musique. Ajoutez-le dans Paramètres → Extensions → Widgets. Essayez l’interrupteur ici, puis faites glisser les points pour déplacer le widget vers l’en-tête ou à côté de la zone de message.",
         "light": "Lumière",
         "drag": "Faites glisser le widget par les points"
       },
       "themes": {
         "title": "Un thème avec vos propres mots",
-        "body": "Demandez au bot de créer un thème de ville nocturne avec une police pixel. Prévisualisez-le avant de l’appliquer. Retrouvez d’autres thèmes dans les paramètres d’apparence."
+        "body": "Demandez au bot de créer un thème de ville nocturne avec une police pixel. Prévisualisez-le avant de l’appliquer. Retrouvez d’autres thèmes dans Paramètres → Extensions → Thèmes."
       },
       "shells": {
         "title": "Et si votre chat devenait un jeu ?",
-        "body": "Un shell transforme toute l’interface. Demandez au bot de créer un terminal rétro ou une table de poker pour vos amis. Essayez les exemples ici ou explorez les Shells dans les paramètres. Appuyez sur {{keyName}} + Alt + Retour arrière pour revenir au chat."
+        "body": "Un shell transforme toute l’interface. Demandez au bot de créer un terminal rétro ou une table de poker pour vos amis. Essayez les exemples ici ou explorez Paramètres → Extensions → Interfaces. Appuyez sur {{keyName}} + Alt + Retour arrière pour revenir au chat."
       },
       "helper": {
         "title": "Demander votre chemin",
@@ -3297,9 +3348,9 @@
       "incompatible": "Le salon utilise une autre version du jeu. Chaque participant doit vérifier les mises à jour de l’interface dans les paramètres. Si les versions sont identiques, lancez une nouvelle partie.",
       "resume": "Ouvrir le brouillon",
       "shellCatalogHint": "L’interface sera enregistrée sur cet appareil. Vous décidez quand l’activer et la mettre à jour.",
-      "local": "Sur l’appareil",
-      "mine": "Mes sauvegardes",
-      "catalog": "Partagé",
+      "local": "Local",
+      "mine": "Mes projets",
+      "catalog": "Boutique",
       "upload": "Envoyer sur le serveur",
       "preparingArchive": "Préparation de l’archive…",
       "savingLocal": "Enregistrement sur l’appareil…",
@@ -3323,8 +3374,8 @@
       "downloaded": "Sur cet appareil",
       "anonymous": "Auteur",
       "usage": "{{used}} sur {{limit}} utilisés · {{archive}} par ZIP",
-      "noPublic": "Aucune publication pour l’instant. Partagez votre travail depuis Mes sauvegardes.",
-      "noPrivate": "Allez dans Sur cet appareil et choisissez Envoyer sur le serveur dans le menu de la carte.",
+      "noPublic": "La boutique est vide. Publiez votre travail depuis « Mes projets ».",
+      "noPrivate": "Dans « Local », choisissez « Envoyer sur le serveur » dans le menu de la fiche.",
       "uploadHelp": "Enregistrer une copie privée avec son code et ses ressources ? Les brouillons et fichiers personnels du stockage du thème restent sur cet appareil.",
       "updateHelp": "Remplacer votre sauvegarde par cette version enregistrée ? La publication et les copies des autres utilisateurs restent inchangées.",
       "publishHelp": "Tous les utilisateurs du serveur verront votre nom et pourront télécharger le thème, y compris son code et ses ressources. Vérifiez d’abord l’absence de données privées.",
@@ -3334,14 +3385,14 @@
       "errors": {
         "theme_draft_invalid": "Impossible de lire le brouillon. Réparez-le dans le dossier du projet ou rendez votre copie indépendante et ajoutez à nouveau l’original.",
         "theme_author_required": "Pour publier, indiquez votre nom dans les paramètres du compte. Il apparaîtra dans le catalogue.",
-        "theme_quota": "Espace insuffisant pour les thèmes, les interfaces et les widgets. Libérez de l’espace ou demandez une augmentation du quota partagé.",
+        "theme_quota": "Espace insuffisant pour les extensions. Libérez de l’espace ou demandez une augmentation du quota partagé.",
         "transfer_interrupted": "Transfert interrompu. Vérifiez la connexion et réessayez.",
         "theme_oversize": "Le fichier ZIP dépasse la limite de téléversement du serveur.",
-        "theme_public_limit": "Vous avez déjà 10 thèmes publics. Dépubliez-en un d’abord.",
+        "theme_public_limit": "Vous avez atteint la limite de publications. Retirez d’abord un projet de la boutique.",
         "theme_changed": "La sauvegarde a été modifiée ou supprimée. Récupérez la dernière version ou téléversez une copie distincte.",
         "theme_missing": "Cette version n’est plus disponible. Actualisez la liste.",
-        "theme_invalid": "Impossible de valider ce fichier ZIP. Vérifiez les fichiers du projet et enregistrez l’arrière-plan dans le thème.",
-        "upgrade": "Mettez à jour votre serveur Chatter pour utiliser la bibliothèque de thèmes. Les thèmes locaux restent disponibles."
+        "theme_invalid": "Impossible de vérifier l’archive. Vérifiez les fichiers du projet et ajoutez tous les médias à l’archive.",
+        "upgrade": "Mettez à jour le serveur Chatter pour utiliser la boutique. Les extensions locales restent disponibles."
       }
     },
     "materialReducedNotice": "La transparence réduite est activée par le système : le remplissage est actuellement opaque (100 %) et le flou est désactivé. Votre réglage est conservé et sera rétabli lorsque ce mode sera désactivé.",

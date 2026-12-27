@@ -84,6 +84,63 @@ try {
   assert.equal((await b('?scope=catalog&kind=widget')).items[0].version, widget.version);
   await a('/' + newer.version, 'DELETE');
   await b(widgetPath, 'GET', undefined, 404);
+  const wallpaper = { id: 'shore', name: 'Shore', wallpaper: true };
+  const picture = { ...wallpaper, background: { type: 'image', image: 'assets/shore.webp' } };
+  const still = zipSync({ 'theme.json': strToU8(JSON.stringify(picture)), 'assets/shore.webp': cover, 'preview.webp': cover });
+  const live = zipSync({ 'theme.json': strToU8(JSON.stringify(wallpaper)), 'README.md': strToU8('private details'),
+    'effects.tsx': strToU8("export { DesktopWallpaper } from './scene'"),
+    'scene.tsx': strToU8('export function DesktopWallpaper() { return <div/> }') });
+  const moving = zipSync({ 'theme.json': strToU8(JSON.stringify({
+    ...wallpaper, background: { type: 'video', image: 'assets/surf.webm' },
+  })), 'assets/surf.webm': [new Uint8Array(1024), { level: 0 }] });
+  await a('/wallpapers', 'POST', first, 400);
+  await a('/wallpapers', 'POST', zip('No flag'), 400);
+  await a('/wallpapers', 'POST', zipSync({ 'theme.json': strToU8(JSON.stringify(wallpaper)) }), 400);
+  await a('/wallpapers', 'POST', zipSync({ 'theme.json': strToU8(JSON.stringify(picture)) }), 400);
+  await a('', 'POST', live, 400);
+  await a('/widgets', 'POST', still, 400);
+  const normal = await a('', 'POST', first);
+  await a('/wallpapers/' + normal.version, 'PUT', still, 409);
+  await a('/' + normal.version, 'DELETE');
+  const art = await a('/wallpapers', 'POST', still);
+  const artPath = '/' + art.version;
+  const artVersions = '/versions?ids=' + art.id;
+  assert.deepEqual((await a('?kind=appearance')).items, []);
+  assert.deepEqual((await a('?kind=widget')).items, []);
+  assert.deepEqual((await a()).items, []);
+  assert.equal((await a('?kind=wallpaper')).usage.bytes, still.length);
+  assert.deepEqual(await b(artVersions), []);
+  await b(artPath, 'GET', undefined, 404);
+  await b(artPath, 'PATCH', true, 409);
+  await b('/wallpapers' + artPath, 'PUT', live, 409);
+  await a(artPath, 'PUT', zip('Overwrite'), 409);
+  await a('/widgets' + artPath, 'PUT', first, 409);
+  await a(artPath, 'PATCH', true);
+  const catalog = '?scope=catalog&kind=wallpaper';
+  const [published] = (await b(catalog)).items;
+  assert.equal(published.preview.wallpaper, true);
+  assert.match(published.preview.cover, /^data:image\/webp/);
+  assert.equal(published.preview.background.image, '');
+  assert.deepEqual((await b('?scope=catalog')).items, []);
+  assert.deepEqual(await b(artPath), still);
+  const edited = await a('/wallpapers' + artPath, 'PUT', live);
+  assert.equal((await a(artVersions))[0].hasEffectCode, 1);
+  assert.equal((await b(artVersions))[0].wallpaper, 1);
+  assert.equal((await b(artVersions))[0].hasEffectCode, null);
+  assert.equal((await b(catalog)).items[0].version, art.version);
+  assert.equal((await a('?kind=wallpaper')).usage.bytes, still.length + live.length);
+  await b('/' + edited.version, 'GET', undefined, 404);
+  const publishArt = '/wallpapers/' + edited.version + '/publication/' + art.version;
+  await b(publishArt, 'PUT', moving, 409);
+  const filmArt = await a(publishArt, 'PUT', moving);
+  await a(publishArt, 'PUT', moving, 409);
+  await b(artPath, 'GET', undefined, 404);
+  assert.equal((await b(catalog)).items[0].preview.video, true);
+  assert.deepEqual(await b('/' + filmArt.version), moving);
+  await a('/' + filmArt.version, 'PATCH', false);
+  await b('/' + filmArt.version, 'GET', undefined, 404);
+  await a('/' + filmArt.version, 'DELETE');
+  assert.equal((await a('?kind=wallpaper')).usage.bytes, 0);
   const archive = themeLimits.archive;
   themeLimits.archive = 20 * 1024 ** 2;
   assert.equal((await a('', 'POST', new Uint8Array(themeLimits.archive + 1), 413)).error, 'theme_oversize');
@@ -225,7 +282,7 @@ try {
   assert.equal((await b('?scope=catalog')).items.length, 11);
   db.prepare('DELETE FROM users WHERE id = ?').run(10);
   assert.equal(db.prepare('SELECT COUNT(*) FROM theme_versions').pluck().get(), 0);
-  console.log('Theme library: private access, publish, replace, revoke, quotas and cleanup passed');
+  console.log('Theme library: themes, shells, widgets and wallpapers, private access, publish, replace, revoke, quotas and cleanup passed');
 } finally {
   server.close();
   db.close();

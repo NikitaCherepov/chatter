@@ -246,6 +246,11 @@ try {
   const docs = restored.manage('account-a', { action: 'docs' });
   assert(!('profiles' in docs.workspace), 'discovery returns metadata, not entire source files');
   assert.match(docs.readme, /docs\/runtime-tools.md/);
+  assert.match(docs.readme, /depth="auto"/);
+  const lamp = fs.readFileSync(docs.nativeEffects, 'utf8')
+    .match(/^    import React[^\n]*\n    import \{ AttachedWindow, useInteraction \}[\s\S]*?^    export function DesktopOverlay[\s\S]*?^    }$/m)![0];
+  assert.match(lamp, /AttachedWindow windowId="desktop"/);
+  assert.deepEqual((await compileEffect(lamp, undefined, true)).layers, ['WindowOverlay', 'DesktopOverlay']);
   const [manifest, source] = Array.from(
     docs.readme.matchAll(/\`\`\`(?:json|tsx)\n([\s\S]*?)\n\`\`\`/g),
     (match: RegExpMatchArray) => match[1],

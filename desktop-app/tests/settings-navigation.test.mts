@@ -22,7 +22,14 @@ const entries = [
 ];
 const find = (q: string, lang: any = ru, admin = false) => searchSettings(q, entries, translate(lang), admin);
 const sections = SETTINGS_GROUPS.flatMap((group: any) => group.sections);
-assert.equal(sections.indexOf('themePermissions'), sections.indexOf('themes') + 1);
+const extensions = SETTINGS_GROUPS.find((group: any) => group.id === 'extensions').sections;
+assert.deepEqual(extensions, ['themes', 'shells', 'widgets', 'wallpapers', 'themePermissions']);
+assert.equal(find('рабочего стола')[0]?.section, 'wallpapers');
+assert.equal(find('рабочий стол')[0]?.section, 'wallpapers');
+assert.equal(find('обои импорт zip')[0]?.key, 'desktopWallpaper.add');
+assert.equal(find('live wallpapers', en)[0]?.section, 'wallpapers');
+assert.equal(find('магазин обои')[0]?.section, 'wallpapers');
+assert.equal(find('widgets store', en)[0]?.section, 'widgets');
 assert.equal(find('управление сторонними окнами')[0]?.section, 'themePermissions');
 assert.equal(find('theme permissions', en)[0]?.section, 'themePermissions');
 assert.equal(sections.indexOf('agentSessions'), sections.indexOf('agents') + 1);
@@ -92,6 +99,14 @@ for (const field of fields) {
 }
 for (const lang of ['cs', 'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'tr', 'zh-CN']) {
   const dict = require(`../src/renderer/i18n/locales/${lang}/translation.json`);
+  for (const section of extensions) {
+    assert.equal(typeof dict.settings.sections[section], 'string', lang + ':' + section);
+    assert.equal(typeof dict.settings.extensions[section], 'string', lang + ':' + section);
+  }
+  for (const key of Object.keys(en.desktopWallpaper))
+    assert.equal(typeof dict.desktopWallpaper[key], 'string', lang + ':desktopWallpaper.' + key);
+  for (const key of Object.keys(en.settings.extensions))
+    assert.equal(typeof dict.settings.extensions[key], 'string', lang + ':settings.extensions.' + key);
   const help = agentSessionsHelp(translate(dict));
   assert(!help.includes('settings.agents.sessions.') && help.length <= 500, lang);
   assert.equal(typeof dict.settings.navigation.search, 'string', lang);

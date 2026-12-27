@@ -69,7 +69,7 @@ export function spatialObject({
     useWorldObject(spec: WorldObject | null): void;
   };
   AttachedWindow: React.ComponentType<React.PropsWithChildren<{ windowId?: number; x: number; y: number; raised?: boolean;
-    initialPlane?: WindowPlane; absolute?: boolean }>>;
+    initialPlane?: WindowPlane; absolute?: boolean; inputWindowId?: number }>>;
 }) {
   return function SpatialObject({ id = 'default', position = zero, anchor, anchorLoss = 'hide', ref, depth = 'auto', onCollision, collisions,
     width = position.width, height = position.height, elevation = 'auto', draggable = false, properties, collidable, onInteraction, proximity, onProximity, children }: Props) {
@@ -335,7 +335,9 @@ export function spatialObject({
     if (!shown) return null;
     const bound = view.windowId != null;
     const pos = bound ? view : fromScreen(view);
-    return <AttachedWindow windowId={view.windowId} x={pos.x} y={pos.y} raised={view.raised}
+    // Hover temporarily lifts the drawing. Keep testing the original plane
+    // so a newly covering window can end hover without a pointer move.
+    return <AttachedWindow windowId={view.windowId} x={pos.x} y={pos.y} raised={view.raised} inputWindowId={view.windowId}
       initialPlane={view.initialPlane} absolute={view.absolute}>
       <div ref={node => {
         element.current = node;

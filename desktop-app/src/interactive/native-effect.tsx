@@ -7,7 +7,7 @@ import { layerEvents } from './layer-events';
 import { widgetController } from './widget-definition';
 import type { Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction, Proximity } from '../renderer/lib/native-effect-interaction';
-import { windowAttachments } from './attached-window';
+import { InteractionPlane, windowAttachments } from './attached-window';
 import { spatialObject } from './spatial-object';
 import { effectWorld, worldPublisher, type WorldAnchor, type WorldObject } from './effect-world';
 import type { EffectTarget } from '../renderer/lib/native-effect-targets';
@@ -230,6 +230,7 @@ function interactions(port: MessagePort, content: boolean, layer: string,
   function useInteraction(target: React.RefObject<Element | null> | (() => Rect | null), handler: (event: Interaction) => void,
     proximity?: number, onProximity?: (event: Proximity) => void, passive?: boolean) {
     const [id] = React.useState(() => ++sequence);
+    const plane = React.useContext(InteractionPlane);
     const last = React.useRef<Rect | null>(null);
     const latest = React.useRef(handler);
     latest.current = handler;
@@ -248,7 +249,7 @@ function interactions(port: MessagePort, content: boolean, layer: string,
     // Measure after draws on the existing clock. Static objects send no repeated updates.
     function measure() {
       const manual = typeof target === 'function';
-      const box = manual ? target() : target.current?.getBoundingClientRect();
+      const box = manual ? (plane === null ? null : target()) : target.current?.getBoundingClientRect();
       const prev = last.current;
       if (!box || !box.width || !box.height) {
         if (prev) port.postMessage({ zone: { id } });
@@ -257,7 +258,7 @@ function interactions(port: MessagePort, content: boolean, layer: string,
       }
       const { x, width, height } = box;
       const y = box.y + (manual && content ? scene.scrollTop : 0);
-      const windowId = manual ? (box as Rect).windowId :
+      const windowId = manual ? (box as Rect).windowId ?? plane ?? undefined :
         Number(target.current?.closest('[data-effect-window]')?.getAttribute('data-effect-window')) || undefined;
       if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height && prev.windowId === windowId
         && prev.proximity === proximity && prev.passive === passive) return;
@@ -410,7 +411,7 @@ window.addEventListener('message', async event => {
     const mod = await import(/* @vite-ignore */ url);
     // A widget preview has one viewport. Avoid mounting the same view twice
     // when the project aliases one component for both window and desktop.
-    const Effect = event.data.preview && layer === 'DesktopOverlay' && mod.DesktopOverlay === mod.WindowOverlay
+    const Effect = event.data.controllerOnly || event.data.preview && layer === 'DesktopOverlay' && mod.DesktopOverlay === mod.WindowOverlay
       ? null : mod[layer] ?? (layer === 'Foreground' ? mod.default : null);
     const Runtime = control && (mod.SharedRuntime ?? mod.Runtime);
     // Child layout effects subscribe before the parent signals readiness.

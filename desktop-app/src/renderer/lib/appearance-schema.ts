@@ -59,6 +59,8 @@ export type AppearanceProfile = NativeEffects & {
   id: string;
   name: string;
   revision: number;
+  /** Standalone desktop background. Never changes the application's theme. */
+  wallpaper?: true;
   /** Internal transport for the separate README.md file; never runtime source. */
   readme?: string;
   /** Native themes only. Transport for styles.css, never a field of theme.json. */
@@ -224,8 +226,14 @@ function material(value: unknown, path: string): AppearanceMaterial {
 
 export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   const issues = new AppearanceDiagnostics();
+  // Wallpaper authors only need a name, an id and the background or effects.tsx.
+  if (value && typeof value === 'object' && 'wallpaper' in value && value.wallpaper === true) {
+    const { light, dark, typography, geometry, motion, background } = newAppearance();
+    const entry = record(value, '');
+    value = { light, dark, typography, geometry, motion, ...entry, background: { ...background, ...record(entry.background ?? {}, 'background') } };
+  }
   const v = keys(value, '', [
-    'id', 'name', 'revision', 'light', 'dark', 'typography', 'geometry',
+    'id', 'name', 'revision', 'light', 'dark', 'typography', 'geometry', 'wallpaper',
     ...backgroundKeys, 'effects', 'animations', 'artwork', 'motion', 'materials',
     'shell', 'readme', 'styles', 'fonts', 'effectSource', 'effectFiles', 'effectAssets',
   ], issues);
@@ -244,6 +252,14 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     parseEffectProject(v.effectSource, v.effectFiles);
   });
   const background = issues.check(() => parseBackground(v.background, 'background', v.shell !== undefined));
+  if (v.wallpaper !== undefined) issues.check(() => {
+    if (v.wallpaper !== true || v.shell !== undefined)
+      invalid('wallpaper', v.wallpaper, 'true for a standalone desktop background without a shell');
+    if (!v.effectSource && (!background || !['image', 'video'].includes(background.type) || !/^(?:chatter-theme:\/\/|assets\/)/.test(background.image)))
+      invalid('background', background?.type, 'a local image, a local video or effects.tsx exporting DesktopWallpaper');
+    if (v.backgroundLight !== undefined || v.backgroundDark !== undefined)
+      invalid('wallpaper', true, 'a single desktop background or useScene().mode in DesktopWallpaper');
+  });
   const override = (key: 'backgroundLight' | 'backgroundDark') => {
     // Inherit positioning and tint, never silently reuse the other wallpaper file.
     if (v[key] === undefined || !background) return;
@@ -313,6 +329,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   return {
     id: id!,
     name: name!,
+    ...(v.wallpaper === true ? { wallpaper: true as const } : {}),
     ...(v.readme !== undefined ? { readme: v.readme as string } : {}),
     ...(v.styles !== undefined ? { styles: v.styles as string } : {}),
     ...(v.effectSource !== undefined ? { effectSource: v.effectSource as string } : {}),
@@ -341,7 +358,7 @@ export function parseAppearanceSettings(value: unknown): AppearanceSettings {
   if (!Array.isArray(v.profiles)) invalid('profiles', v.profiles, 'an array of profiles');
   const profiles: AppearanceProfile[] = v.profiles.map(parseAppearanceProfile);
   if (new Set(profiles.map((p) => p.id)).size !== profiles.length) invalid('profiles', v.profiles, 'unique profile IDs');
-  if (v.activeId !== null && !profiles.some((p) => p.id === v.activeId)) invalid('activeId', v.activeId, 'an existing profile ID or null');
+  if (v.activeId !== null && !profiles.some((p) => p.id === v.activeId && !p.wallpaper)) invalid('activeId', v.activeId, 'an existing theme or shell ID or null');
   return {
     version: 1,
     revision: revision(v.revision, 'revision'),

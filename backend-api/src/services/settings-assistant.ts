@@ -96,7 +96,7 @@ export async function desktopConsultation(userId: number, body: AssistantRequest
   if (!user || (user.status !== 'approved' && !user.is_admin)) throw new Error('user_not_approved');
   const chat = consultation(body, false, !!user.is_admin || user.role === 'admin');
   const result = await runAgent({ userId, name: 'settings_assistant', tools: chat.tools, input: chat.input,
-    systemPrompt: chat.systemPrompt + ' You can only explain and navigate. Distinguish PC permissions from server access, and appearance themes from interactive shells.',
+    systemPrompt: chat.systemPrompt + ' You can only explain and navigate. Distinguish PC permissions from server access. In Extensions, Themes style the existing chat, Shells replace the workspace, Widgets add independent tools or interactive objects, Live wallpapers decorate the desktop behind icons, and Permissions manages extension access. Ask whether an ambiguous background is for the chat or the desktop. Use the available localized sections for navigation.',
     signal, onStreamToken, maxLoops: 6, maxTokens: 2048 });
   const parts = getIntermediateMessages(result.iterations);
   const final = result.finalText.trim();

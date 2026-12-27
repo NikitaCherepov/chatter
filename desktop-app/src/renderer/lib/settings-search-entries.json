@@ -1,6 +1,7 @@
 [
   { "section": "widgets", "key": "widgets.importZip" },
   { "section": "widgets", "key": "widgets.exportZip", "relatedKeys": ["widgets.title", "widgets.exportInstalled"] },
+  { "section": "wallpapers", "key": "desktopWallpaper.add", "relatedKeys": ["desktopWallpaper.archive", "desktopWallpaper.help", "appearance.values.image", "appearance.values.video"] },
   { "section": "autoConfirmation", "key": "autoConfirmation.title", "relatedKeys": ["autoConfirmation.description", "autoConfirmation.strictness", "autoConfirmation.override"] },
   { "section": "intuition", "key": "intuition.title", "relatedKeys": ["intuition.description", "intuition.history"] },
   {
@@ -117,10 +118,6 @@
   {
     "section": "app",
     "key": "settings.app.interfaceLanguage"
-  },
-  {
-    "section": "themes",
-    "key": "settings.sections.themes"
   },
   {
     "section": "themes",

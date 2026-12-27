@@ -17,7 +17,7 @@ type Viewport = {
 export const VirtualRowsContext = createContext<Viewport | null>(null);
 
 /** Share observers across rows and retain the existing scroll container. */
-export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope: string | null, enabled: boolean): Viewport {
+export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope: string | null, enabled: boolean, overscanPx?: number): Viewport {
   const rows = useMemo(() => new Map<HTMLElement, Row>(), [scope]);
   const intersection = useRef<IntersectionObserver | null>(null);
   const resize = useRef<ResizeObserver | null>(null);
@@ -40,7 +40,7 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
       if (!root) return true;
       const viewportRect = root.getBoundingClientRect();
       const rowRect = element.getBoundingClientRect();
-      const margin = Math.max(600, root.clientHeight * 2);
+      const margin = overscanPx ?? Math.max(600, root.clientHeight * 2);
       return rowRect.bottom >= viewportRect.top - margin && rowRect.top <= viewportRect.bottom + margin;
     },
     reveal(rowId, ready) {
@@ -52,7 +52,7 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
       }
       return false;
     },
-  }), [rows, rootRef]);
+  }), [rows, rootRef, overscanPx]);
 
   useLayoutEffect(() => {
     active.current = enabled;
@@ -70,7 +70,7 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
       intersection.current?.disconnect();
       intersection.current = new IntersectionObserver(entries => {
         for (const entry of entries) rows.get(entry.target as HTMLElement)?.visibility(entry.isIntersecting);
-      }, { root, rootMargin: Math.max(600, root.clientHeight * 2) + 'px 0px' });
+      }, { root, rootMargin: (overscanPx ?? Math.max(600, root.clientHeight * 2)) + 'px 0px' });
       for (const element of rows.keys()) intersection.current.observe(element);
     };
     observeViewport();
@@ -131,7 +131,7 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
       intersection.current = null;
       resize.current = null;
     };
-  }, [enabled, rootRef, rows]);
+  }, [enabled, rootRef, rows, overscanPx]);
   return viewport;
 }
 

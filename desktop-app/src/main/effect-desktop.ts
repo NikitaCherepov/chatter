@@ -159,6 +159,9 @@ export class EffectDesktop {
     if (!ok && !child.isDestroyed()) {
       console.warn('DesktopWallpaper unavailable: no compatible desktop host');
       child.destroy();
+      // The display bounds didn't change, but its projection was lost.
+      this.last = '';
+      this.change();
     }
   }
 

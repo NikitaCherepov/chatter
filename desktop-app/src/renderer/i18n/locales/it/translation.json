@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "Gli sfondi vengono salvati in «Locali». Decidi tu quando applicarli e aggiornarli.",
+    "shareHelp": "Lo sfondo salvato verrà caricato sul server insieme al codice e alle risorse. Le bozze resteranno sul dispositivo.",
+    "auto": "Dalle estensioni",
+    "autoHelp": "Viene usato lo sfondo del tema attuale o quello del primo widget con uno sfondo. In mancanza di entrambi rimane lo sfondo di Windows.",
+    "system": "Sfondo di Windows",
+    "systemHelp": "Disattiva tutti gli sfondi del desktop di Chatter. Temi, widget e relativi elementi interattivi continueranno a funzionare.",
+    "sources": "Sono disponibili {{count}} sorgenti di sfondi. La selezione automatica usa «{{name}}».",
+    "source": "La selezione automatica usa «{{name}}».",
+    "standalone": "I miei sfondi",
+    "themes": "Sfondi dei temi installati",
+    "themesHelp": "Usa solo lo sfondo del desktop e mantieni l’aspetto attuale di Chatter.",
+    "add": "Aggiungi sfondo",
+    "archive": "Importa ZIP",
+    "export": "Scarica ZIP",
+    "help": "Lo sfondo scelto appare dietro le icone su tutti gli schermi mentre Chatter è in esecuzione.",
+    "live": "Sfondo animato",
+    "preview": "Anteprima",
+    "hide": "Nascondi anteprima",
+    "proposal": "Proposta di sfondo animato",
+    "proposalHelp": "Cambierà solo lo sfondo del desktop. L’anteprima resta in Chatter.",
+    "confirm": "Eliminare «{{name}}» e la relativa bozza?",
+    "confirmText": "Se questo sfondo è attivo, verrà ripristinato lo sfondo di Windows.",
+    "wrongType": "Questo file modifica l’aspetto di Chatter. La bozza importata si trova in Temi o Interfacce.",
+    "missingExport": "Esporta DesktopWallpaper da effects.tsx.",
+    "mediaError": "Impossibile aprire lo sfondo. Controlla il formato e il contenuto del file.",
+    "unsupported": "Gli sfondi del desktop sono disponibili in Chatter per Windows.",
+    "accessTitle": "Consentire lo sfondo del desktop?",
+    "accessText": "«{{name}}» può disegnare dietro le icone di Windows e usare le dimensioni degli schermi.",
+    "permission": "Questo codice richiede l’accesso al desktop. Puoi attivarlo in Autorizzazioni.",
+    "unavailable": "Windows non ha potuto creare un livello di sfondo dietro le icone del desktop. Seleziona di nuovo lo sfondo.",
+    "busy": "Caricamento dello sfondo…",
+    "retry": "Seleziona di nuovo",
+    "invalid": "Questo sfondo non è disponibile. Scegline un altro."
+  },
   "toolActivity": {
     "labels": {
       "readPage": "Lettura della pagina",
@@ -797,11 +832,27 @@
         "ai": "Conversazioni con IA",
         "automation": "Automazione",
         "access": "Dati e accesso",
+        "extensions": "Estensioni",
         "application": "Applicazione"
       }
     },
     "title": "Impostazioni",
+    "extensions": {
+      "mixedWallpaperAccess": "Per usare lo sfondo separatamente. Finché il tema è attivo, lo sfondo usa il permesso di accesso al desktop del tema.",
+      "themePreferences": "Colori, animazioni ed effetti",
+      "shellPreferences": "Librerie, effetti e audio",
+      "themes": "Modifica colori, caratteri, sfondo delle chat ed effetti mantenendo la disposizione abituale di Chatter.",
+      "shells": "Una nuova interfaccia sostituisce completamente quella di Chatter. Può cambiare la disposizione di chat, messaggi e strumenti.",
+      "widgets": "Aggiungi un orologio, un personaggio o un’altra estensione interattiva. I widget funzionano in Chatter e sul desktop indipendentemente dal tema.",
+      "wallpapers": "Scegli un’immagine, un video o un’animazione come sfondo del desktop dietro le finestre delle app.",
+      "themePermissions": "Decidi a cosa può accedere ogni tema, widget o sfondo animato.",
+      "importedWallpaper": "Bozza aggiunta agli sfondi animati.",
+      "activeWallpaper": "Attivo",
+      "wallpaperAccess": "Leggere le dimensioni dei monitor e disegnare lo sfondo dietro le icone di Windows."
+    },
     "sections": {
+      "themePermissions": "Autorizzazioni",
+      "wallpapers": "Sfondi animati",
       "themes": "Temi",
       "shells": "Interfacce",
       "browser": "Browser",
@@ -2736,17 +2787,17 @@
       },
       "widgets": {
         "title": "Luci a portata di mano",
-        "body": "Chiedi al bot un interruttore per la luce, un timer o un lettore musicale. Aggiungilo in Impostazioni → Widget. Prova l'interruttore qui, poi trascina i puntini per spostare il widget nell'intestazione o accanto alla casella dei messaggi.",
+        "body": "Chiedi al bot un interruttore per la luce, un timer o un lettore musicale. Aggiungilo in Impostazioni → Estensioni → Widget. Prova l'interruttore qui, poi trascina i puntini per spostare il widget nell'intestazione o accanto alla casella dei messaggi.",
         "light": "Luce",
         "drag": "Trascina il widget dai puntini"
       },
       "themes": {
         "title": "Un tema con parole tue",
-        "body": "Chiedi al bot di creare un tema città notturna con un font pixel. Visualizzalo in anteprima prima di applicarlo. Trovi altri temi nelle impostazioni Aspetto."
+        "body": "Chiedi al bot di creare un tema città notturna con un font pixel. Visualizzalo in anteprima prima di applicarlo. Trovi altri temi in Impostazioni → Estensioni → Temi."
       },
       "shells": {
         "title": "E se la tua chat diventasse un gioco?",
-        "body": "Una shell cambia l'intera interfaccia. Chiedi al bot di creare un terminale retrò o un tavolo da poker per gli amici. Prova gli esempi qui o esplora Shells nelle impostazioni. Premi {{keyName}} + Alt + Backspace per tornare alla chat."
+        "body": "Una shell cambia l'intera interfaccia. Chiedi al bot di creare un terminale retrò o un tavolo da poker per gli amici. Prova gli esempi qui o esplora Impostazioni → Estensioni → Interfacce. Premi {{keyName}} + Alt + Backspace per tornare alla chat."
       },
       "helper": {
         "title": "Chiedi indicazioni",
@@ -3306,9 +3357,9 @@
       "incompatible": "La stanza usa un’altra versione del gioco. Controllate tutti gli aggiornamenti dell’interfaccia nelle impostazioni. Se le versioni coincidono, avviate una nuova partita.",
       "resume": "Apri bozza",
       "shellCatalogHint": "L’interfaccia verrà salvata su questo dispositivo. Decidi tu quando attivarla e aggiornarla.",
-      "local": "Sul dispositivo",
-      "mine": "I miei backup",
-      "catalog": "Condivisi",
+      "local": "Locali",
+      "mine": "I miei",
+      "catalog": "Negozio",
       "upload": "Carica sul server",
       "preparingArchive": "Preparazione archivio…",
       "savingLocal": "Salvataggio sul dispositivo…",
@@ -3332,8 +3383,8 @@
       "downloaded": "Su questo dispositivo",
       "anonymous": "Autore",
       "usage": "{{used}} di {{limit}} usati · {{archive}} per ZIP",
-      "noPublic": "Ancora nessuna pubblicazione. Condividi il tuo lavoro dalla sezione I miei backup.",
-      "noPrivate": "Vai a Su questo dispositivo e scegli Carica sul server dal menu della scheda.",
+      "noPublic": "Il negozio è ancora vuoto. Puoi pubblicare il tuo lavoro dalla sezione «I miei».",
+      "noPrivate": "In «Locali», scegli «Carica sul server» dal menu della scheda.",
       "uploadHelp": "Salvare una copia privata con codice e risorse? Le bozze e i file personali dell'archivio del tema restano su questo dispositivo.",
       "updateHelp": "Sostituire il backup con questa versione salvata? La pubblicazione e le copie degli altri utenti restano invariate.",
       "publishHelp": "Tutti gli utenti del server vedranno il tuo nome e potranno scaricare il tema, inclusi codice e risorse. Verifica prima la presenza di dati privati.",
@@ -3343,14 +3394,14 @@
       "errors": {
         "theme_draft_invalid": "Impossibile leggere la bozza. Riparala nella cartella del progetto oppure rendi indipendente la tua copia e aggiungi di nuovo l'originale.",
         "theme_author_required": "Per pubblicare, imposta un nome nelle impostazioni dell’account. Sarà visibile nel catalogo.",
-        "theme_quota": "Spazio insufficiente per temi, interfacce e widget. Libera spazio o chiedi di aumentare la quota condivisa.",
+        "theme_quota": "Spazio insufficiente per le estensioni. Libera spazio o chiedi di aumentare la quota condivisa.",
         "transfer_interrupted": "Trasferimento interrotto. Verifica la connessione e riprova.",
         "theme_oversize": "Lo ZIP supera il limite di caricamento del server.",
-        "theme_public_limit": "Hai già 10 temi pubblici. Ritirane uno prima.",
+        "theme_public_limit": "Hai raggiunto il limite di pubblicazioni. Ritira prima un progetto.",
         "theme_changed": "Il backup è cambiato o è stato eliminato. Ottieni la versione più recente o carica una copia separata.",
         "theme_missing": "Questa versione non è più disponibile. Aggiorna l'elenco.",
-        "theme_invalid": "Impossibile convalidare questo ZIP. Controlla i file del progetto e salva lo sfondo all'interno del tema.",
-        "upgrade": "Aggiorna il tuo server Chatter per usare la libreria dei temi. I temi locali restano disponibili."
+        "theme_invalid": "Impossibile verificare l’archivio. Controlla i file del progetto e includi tutti i file multimediali.",
+        "upgrade": "Aggiorna il server di Chatter per usare il negozio. Le estensioni locali restano disponibili."
       }
     },
     "materialReducedNotice": "La trasparenza ridotta è abilitata dal sistema: il riempimento è attualmente opaco (100%) e la sfocatura è disattivata. La tua impostazione è conservata e verrà ripristinata quando questa modalità sarà disabilitata.",

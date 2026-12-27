@@ -46,6 +46,8 @@ export type AppearanceWorkspace = {
   draftsDirectory: string;
   documentation: string;
   activeId: string | null;
+  /** Omitted follows extensions, null keeps the system wallpaper. */
+  wallpaperId?: string | null;
   /** Native appearance to show when the shell is closed. */
   baseId?: string | null;
   profiles: Array<{
@@ -56,9 +58,10 @@ export type AppearanceWorkspace = {
     bytes: number;
     videoBytes?: number;
     hasPrevious: boolean;
+    wallpaper?: true;
     shell?: boolean;
   }>;
-  drafts: Array<{ id: string; directory: string; shell?: boolean; name?: string; hasEffectCode?: boolean }>;
+  drafts: Array<{ id: string; directory: string; shell?: boolean; name?: string; hasEffectCode?: boolean; wallpaper?: true }>;
   migrationComplete: boolean;
   migrationErrors: string[];
   issues: string[];
@@ -72,6 +75,7 @@ type Index = {
   version: 1;
   revision: number;
   activeId: string | null;
+  wallpaperId?: string | null;
   baseId?: string | null;
   records: Record<string, RecordEntry>;
   migrationComplete: boolean;
@@ -345,6 +349,7 @@ export class LocalAppearanceStore {
       Array.isArray(value.records) ||
       (value.activeId !== null && !validId(value.activeId)) ||
       (value.baseId != null && !validId(value.baseId)) ||
+      (value.wallpaperId != null && !validId(value.wallpaperId)) ||
       (value.deletedIds !== undefined && (!Array.isArray(value.deletedIds) || value.deletedIds.some(id => !validId(id))))
     )
       throw new Error('appearance_index_invalid');
@@ -366,9 +371,10 @@ export class LocalAppearanceStore {
   }
   private projectInfo(directory: string) {
     try {
-      const { name, shell } = JSON.parse(this.read(directory + '/theme.json'));
+      const { name, shell, wallpaper } = JSON.parse(this.read(directory + '/theme.json'));
       return {
         shell: Boolean(shell),
+        ...(wallpaper === true && { wallpaper: true as const }),
         name: typeof name === 'string' ? name.trim().slice(0, 80) || undefined : undefined,
         ...(!shell && fs.existsSync(this.location(directory + '/' + EFFECT_ENTRY)) && { hasEffectCode: true }),
       };
@@ -867,7 +873,7 @@ export class LocalAppearanceStore {
         directory: this.directory,
         draftsDirectory: this.location('.drafts'),
         documentation: this.location('THEMES.md'),
-        activeId, baseId,
+        activeId, baseId, wallpaperId: index.wallpaperId,
         migrationComplete: index.migrationComplete,
         migrationErrors: index.migrationErrors,
         issues,
@@ -880,6 +886,7 @@ export class LocalAppearanceStore {
           directory: this.location(index.records[profile.id].current),
           draftDirectory: this.location(this.draft(profile.id)),
           hasPrevious: Boolean(index.records[profile.id].previous),
+          ...(profile.wallpaper && { wallpaper: true as const }),
           shell: Boolean(profile.shell),
         })),
         drafts,
@@ -1105,7 +1112,7 @@ export class LocalAppearanceStore {
     if (!local) throw Error('appearance_not_found');
     const hash = fingerprint(local);
     const working = draft && fingerprint(draft);
-    const active = index.activeId === id;
+    const active = index.activeId === id || !!local.wallpaper && index.wallpaperId === id;
     const token = JSON.stringify([record?.current, hash, working, active]);
     return { saved, draft, state: { hash, token, active, shell: Boolean(local.shell),
       revision: saved?.revision ?? 0, draftHash: working, editedDraft: !!working && working !== hash } };
@@ -1117,7 +1124,7 @@ export class LocalAppearanceStore {
     // Recheck after the dialog, network request and package preparation, including edits outside Chatter.
     const { state, saved, draft } = this.libraryFiles(profile.id);
     if (update.token !== state.token || apply !== state.active || profile.revision !== state.revision ||
-        Boolean(profile.shell) !== state.shell) throw Error('appearance_conflict');
+        Boolean(profile.shell) !== state.shell || profile.wallpaper !== (saved ?? draft)?.wallpaper) throw Error('appearance_conflict');
     if (update.copyName) {
       const copy = { id: randomUUID(), revision: 0, name: update.copyName.slice(0, 80) };
       if (saved) this.save({ ...saved, ...copy }, false);
@@ -1133,6 +1140,7 @@ export class LocalAppearanceStore {
     const index = this.index(),
       previous = index.records[profile.id];
     const current = previous ? this.readProject(previous.current) : null;
+    if (current && current.wallpaper !== profile.wallpaper) throw Error('appearance_kind_mismatch');
     let draftBefore: string | undefined;
     let refreshDraft = false;
     try {
@@ -1141,7 +1149,7 @@ export class LocalAppearanceStore {
       refreshDraft = Boolean(current && (replaceDraft || draftBefore === profileContent(current)) && draftBefore !== profileContent(profile));
     } catch { /* An unfinished or invalid external draft must be retained. */ }
     if ((current?.revision ?? 0) !== profile.revision) throw new Error('appearance_conflict');
-    if (index.activeId === profile.id && !apply)
+    if ((index.activeId === profile.id || index.wallpaperId === profile.id && profile.wallpaper) && !apply)
       throw new Error('appearance_active_requires_apply');
     const published = { ...profile, revision: (current?.revision ?? 0) + 1 };
     const snapshot = this.snapshot(published);
@@ -1149,7 +1157,9 @@ export class LocalAppearanceStore {
       current: snapshot,
       ...(previous ? { previous: previous.current } : {}),
     };
-    if (apply) this.activate(index, profile.id, Boolean(profile.shell), keepShell);
+    if (profile.wallpaper) {
+      if (apply) index.wallpaperId = profile.id;
+    } else if (apply) this.activate(index, profile.id, Boolean(profile.shell), keepShell);
     else if (profile.shell && index.baseId === profile.id) index.baseId = null;
     index.revision++;
     this.commit(index);
@@ -1173,11 +1183,20 @@ export class LocalAppearanceStore {
       return this.save(command.profile, command.apply, command.keepShell === true);
     const index = this.index();
     if (command?.revision !== index.revision) throw new Error('appearance_conflict');
-    if (command.action === 'activate') {
+    if (command.action === 'wallpaper') {
+      if (command.id != null && (!validId(command.id) || !index.records[command.id]))
+        throw new Error('appearance_not_found');
+      if (command.id != null) {
+        const info = this.projectInfo(index.records[command.id].current);
+        if (!info || info.shell || !info.wallpaper && !info.hasEffectCode) throw Error('appearance_kind_mismatch');
+      }
+      index.wallpaperId = command.id;
+    } else if (command.action === 'activate') {
       if (command.id !== null && (!validId(command.id) || !index.records[command.id]))
         throw new Error('appearance_not_found');
-      const shell = command.id && this.projectInfo(index.records[command.id].current)?.shell;
-      this.activate(index, command.id, Boolean(shell), command.keepShell === true);
+      const entry = command.id && this.projectInfo(index.records[command.id].current);
+      if (entry?.wallpaper) throw Error('appearance_kind_mismatch');
+      this.activate(index, command.id, Boolean(entry?.shell), command.keepShell === true);
     } else if (command.action === 'delete') {
       if (!validId(command.id)) throw new Error('appearance_not_found');
       const draft = this.draft(command.id);
@@ -1186,6 +1205,7 @@ export class LocalAppearanceStore {
       delete index.records[command.id];
       index.deletedIds = [...new Set([...(index.deletedIds ?? []), command.id])];
       if (index.baseId === command.id) index.baseId = null;
+      if (index.wallpaperId === command.id) index.wallpaperId = null;
       if (index.activeId === command.id) {
         index.activeId = index.baseId ?? null;
         delete index.baseId;
@@ -1203,7 +1223,7 @@ export class LocalAppearanceStore {
       const record = index.records[command.id];
       const current = this.readProject(record.current),
         previous = this.readProject(record.previous!);
-      return this.save({ ...previous, revision: current.revision }, index.activeId === command.id);
+      return this.save({ ...previous, revision: current.revision }, index.activeId === command.id || !!current.wallpaper && index.wallpaperId === command.id);
     } else throw new Error('appearance_invalid');
     index.revision++;
     this.commit(index);
@@ -1603,9 +1623,10 @@ declare module '@chatter/ui' {
   };
   /** WindowOverlay, DesktopOverlay and SettingsOverlay. Position is an offset when anchored. */
   export function SpatialObject(props:SpatialObjectProps): import('react').ReactElement | null;
-  /** Optional width and height bound all painted content from x,y in screen units. */
+  /** Use "desktop" in DesktopOverlay to keep monitor-local artwork and its hit zones behind windows.
+   * Numeric IDs take window-relative offsets in screen units. Width and height bound all painted content. */
   export function AttachedWindow(props:import('react').PropsWithChildren<{
-    windowId?:number; x?:number; y?:number; width?:number; height?:number; raised?:boolean;
+    windowId?:number | 'desktop'; x?:number; y?:number; width?:number; height?:number; raised?:boolean;
   }>): import('react').ReactElement;
   /** Effect controller only. Pass null to withdraw a previously published object. */
   export function useWorldObject(spec: WorldObject | null): void;

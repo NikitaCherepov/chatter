@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "Tapety znajdziesz na karcie „Lokalne”. Ty decydujesz, kiedy je włączyć i zaktualizować.",
+    "shareHelp": "Zapisana tapeta, jej kod i zasoby trafią na serwer. Szkice pozostaną na tym urządzeniu.",
+    "auto": "Z rozszerzeń",
+    "autoHelp": "Najpierw używana jest tapeta bieżącego motywu, następnie pierwszego widżetu z tapetą. W przeciwnym razie pozostaje tło systemu Windows.",
+    "system": "Tło systemu Windows",
+    "systemHelp": "Wyłącz wszystkie tapety aplikacji Chatter. Motywy, widżety i ich interaktywne elementy będą nadal działać.",
+    "sources": "Liczba dostępnych źródeł tapet to {{count}}. Automatycznie wybrano „{{name}}”.",
+    "source": "Automatycznie wybrano „{{name}}”.",
+    "standalone": "Moje tapety",
+    "themes": "Tapety z zainstalowanych motywów",
+    "themesHelp": "Użyj tylko tła pulpitu i zachowaj bieżący wygląd aplikacji Chatter.",
+    "add": "Dodaj tapetę",
+    "archive": "Importuj ZIP",
+    "export": "Pobierz ZIP",
+    "help": "Wybrane tło pojawia się za ikonami na wszystkich monitorach, gdy aplikacja Chatter jest uruchomiona.",
+    "live": "Animowana tapeta",
+    "preview": "Podgląd",
+    "hide": "Ukryj podgląd",
+    "proposal": "Propozycja animowanej tapety",
+    "proposalHelp": "Zmieni się tylko tło pulpitu. Podgląd pozostanie w aplikacji Chatter.",
+    "confirm": "Usunąć „{{name}}” i wersję roboczą?",
+    "confirmText": "Jeśli ta tapeta jest aktywna, zostanie przywrócone tło systemu Windows.",
+    "wrongType": "Ten plik zmienia wygląd aplikacji Chatter. Zaimportowaną wersję roboczą znajdziesz w sekcji Motywy lub Interfejsy.",
+    "missingExport": "Wyeksportuj DesktopWallpaper z pliku effects.tsx.",
+    "mediaError": "Nie można otworzyć tapety. Sprawdź format i zawartość pliku.",
+    "unsupported": "Tapety pulpitu są dostępne w aplikacji Chatter dla systemu Windows.",
+    "accessTitle": "Zezwolić na tapetę pulpitu?",
+    "accessText": "„{{name}}” może rysować za ikonami systemu Windows i korzystać z wymiarów ekranów.",
+    "permission": "Ten kod wymaga dostępu do pulpitu. Możesz go włączyć w sekcji Uprawnienia.",
+    "unavailable": "System Windows nie mógł utworzyć warstwy tła za ikonami pulpitu. Wybierz tapetę ponownie.",
+    "busy": "Wczytywanie tapety…",
+    "retry": "Wybierz ponownie",
+    "invalid": "Ta tapeta jest niedostępna. Wybierz inne tło."
+  },
   "toolActivity": {
     "labels": {
       "readPage": "Odczytywanie strony",
@@ -797,11 +832,27 @@
         "ai": "Rozmowy z AI",
         "automation": "Automatyzacja",
         "access": "Dane i dostęp",
+        "extensions": "Rozszerzenia",
         "application": "Aplikacja"
       }
     },
     "title": "Ustawienia",
+    "extensions": {
+      "mixedWallpaperAccess": "Do niezależnego uruchamiania tapety. Gdy motyw jest aktywny, jego tapeta korzysta z uprawnień motywu do pulpitu.",
+      "themePreferences": "Kolory, animacje i efekty",
+      "shellPreferences": "Biblioteki, efekty i dźwięk",
+      "themes": "Zmień kolory, czcionki, tło czatu i efekty, zachowując znany układ aplikacji Chatter.",
+      "shells": "Nowy interfejs całkowicie zastępuje interfejs aplikacji Chatter. Może zmienić układ czatów, wiadomości i narzędzi.",
+      "widgets": "Dodaj zegar, postać lub inne interaktywne rozszerzenie. Widżety działają w aplikacji Chatter i na pulpicie niezależnie od motywu.",
+      "wallpapers": "Wybierz obraz, film lub animację jako tło pulpitu za oknami aplikacji.",
+      "themePermissions": "Zdecyduj, do czego mają dostęp poszczególne motywy, widżety i animowane tapety.",
+      "importedWallpaper": "Szkic dodano do animowanych tapet.",
+      "activeWallpaper": "Aktywna",
+      "wallpaperAccess": "Odczyt rozmiarów monitorów i rysowanie tła za ikonami systemu Windows."
+    },
     "sections": {
+      "themePermissions": "Uprawnienia",
+      "wallpapers": "Animowane tapety",
       "themes": "Motywy",
       "shells": "Interfejsy",
       "browser": "Przeglądarka",
@@ -2736,17 +2787,17 @@
       },
       "widgets": {
         "title": "Światła pod ręką",
-        "body": "Poproś bota o włącznik światła, minutnik lub odtwarzacz muzyki. Dodaj go w Ustawienia → Widgety. Wypróbuj włącznik tutaj, a następnie przeciągnij kropki, aby przenieść widżet do nagłówka lub obok pola wiadomości.",
+        "body": "Poproś bota o włącznik światła, minutnik lub odtwarzacz muzyki. Dodaj go w Ustawienia → Rozszerzenia → Widżety. Wypróbuj włącznik tutaj, a następnie przeciągnij kropki, aby przenieść widżet do nagłówka lub obok pola wiadomości.",
         "light": "Światło",
         "drag": "Przeciągnij widżet za kropki"
       },
       "themes": {
         "title": "Motyw własnymi słowami",
-        "body": "Poproś bota o utworzenie motywu nocnego miasta z pikselową czcionką. Wyświetl podgląd przed zastosowaniem. Więcej motywów znajdziesz w ustawieniach wyglądu."
+        "body": "Poproś bota o utworzenie motywu nocnego miasta z pikselową czcionką. Wyświetl podgląd przed zastosowaniem. Więcej motywów znajdziesz w sekcji Ustawienia → Rozszerzenia → Motywy."
       },
       "shells": {
         "title": "A gdyby Twój czat zamienił się w grę?",
-        "body": "Powłoka zmienia cały interfejs. Poproś bota o zbudowanie retro terminala lub stołu do pokera dla znajomych. Wypróbuj przykłady tutaj lub przejrzyj Shells w ustawieniach. Naciśnij {{keyName}} + Alt + Backspace, aby wrócić do czatu."
+        "body": "Powłoka zmienia cały interfejs. Poproś bota o zbudowanie retro terminala lub stołu do pokera dla znajomych. Wypróbuj przykłady tutaj lub przejrzyj Ustawienia → Rozszerzenia → Interfejsy. Naciśnij {{keyName}} + Alt + Backspace, aby wrócić do czatu."
       },
       "helper": {
         "title": "Poproś o wskazówki",
@@ -3306,9 +3357,9 @@
       "incompatible": "Pokój używa innej wersji gry. Wszyscy uczestnicy powinni sprawdzić aktualizacje interfejsu w ustawieniach. Jeśli wersje są zgodne, zacznijcie nową grę.",
       "resume": "Otwórz szkic",
       "shellCatalogHint": "Interfejs zostanie zapisany na tym urządzeniu. Ty decydujesz, kiedy go włączyć i aktualizować.",
-      "local": "Na urządzeniu",
-      "mine": "Moje kopie zapasowe",
-      "catalog": "Udostępnione",
+      "local": "Lokalne",
+      "mine": "Moje",
+      "catalog": "Sklep",
       "upload": "Prześlij na serwer",
       "preparingArchive": "Przygotowywanie archiwum…",
       "savingLocal": "Zapisywanie na urządzeniu…",
@@ -3332,8 +3383,8 @@
       "downloaded": "Na tym urządzeniu",
       "anonymous": "Autor",
       "usage": "Wykorzystano {{used}} z {{limit}} · {{archive}} na ZIP",
-      "noPublic": "Brak publikacji. Udostępnij swoją pracę z poziomu Moich kopii zapasowych.",
-      "noPrivate": "Przejdź do sekcji Na tym urządzeniu i wybierz Prześlij na serwer w menu karty.",
+      "noPublic": "Sklep jest pusty. Możesz opublikować swoją pracę na karcie „Moje”.",
+      "noPrivate": "Na karcie „Lokalne” wybierz „Prześlij na serwer” w menu karty.",
       "uploadHelp": "Zapisać prywatną kopię wraz z kodem i zasobami? Wersje robocze i pliki osobiste z pamięci motywu pozostaną na tym urządzeniu.",
       "updateHelp": "Zastąpić kopię zapasową tą zapisaną wersją? Publikacja i kopie innych użytkowników pozostaną bez zmian.",
       "publishHelp": "Wszyscy użytkownicy serwera zobaczą Twoje imię i będą mogli pobrać motyw, w tym jego kod i zasoby. Najpierw sprawdź, czy nie zawiera prywatnych danych.",
@@ -3343,14 +3394,14 @@
       "errors": {
         "theme_draft_invalid": "Nie można odczytać wersji roboczej. Napraw ją w folderze projektu albo uniezależnij swoją kopię i dodaj ponownie oryginał.",
         "theme_author_required": "Aby opublikować projekt, ustaw nazwę profilu w ustawieniach konta. Będzie widoczna w katalogu.",
-        "theme_quota": "Za mało miejsca na motywy, powłoki i widżety. Zwolnij miejsce lub poproś o zwiększenie wspólnego limitu.",
+        "theme_quota": "Za mało miejsca na rozszerzenia. Zwolnij miejsce lub poproś o zwiększenie wspólnego limitu.",
         "transfer_interrupted": "Transfer przerwany. Sprawdź połączenie i spróbuj ponownie.",
         "theme_oversize": "Plik ZIP przekracza limit przesyłania na serwer.",
-        "theme_public_limit": "Masz już 10 publicznych motywów. Najpierw cofnij publikację jednego z nich.",
+        "theme_public_limit": "Osiągnięto limit publikacji. Najpierw wycofaj jeden projekt.",
         "theme_changed": "Kopia zapasowa uległa zmianie lub została usunięta. Pobierz najnowszą wersję lub prześlij osobną kopię.",
         "theme_missing": "Ta wersja nie jest już dostępna. Odśwież listę.",
-        "theme_invalid": "Nie można zweryfikować tego pliku ZIP. Sprawdź pliki projektu i zapisz tło w motywie.",
-        "upgrade": "Zaktualizuj serwer Chatter, aby korzystać z biblioteki motywów. Motywy lokalne pozostają dostępne."
+        "theme_invalid": "Nie można zweryfikować archiwum. Sprawdź pliki projektu i dołącz wszystkie multimedia.",
+        "upgrade": "Aby korzystać ze sklepu, zaktualizuj serwer Chatter. Lokalne rozszerzenia nadal są dostępne."
       }
     },
     "materialReducedNotice": "System ma włączoną ograniczoną przezroczystość: wypełnienie jest teraz nieprzezroczyste (100%), a rozmycie wyłączone. Twoje ustawienie zostanie zachowane i przywrócone po wyłączeniu tego trybu.",

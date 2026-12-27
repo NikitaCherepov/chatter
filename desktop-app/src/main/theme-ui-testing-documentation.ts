@@ -1,6 +1,6 @@
 export const UI_TESTING_GUIDE = `# Inspect draft interfaces: screenshots and interaction
 
-Use inspect_ui for both shells/themes and widgets. It mounts the current draft with
+Use inspect_ui for shells, themes, standalone wallpapers and widgets. It mounts the current draft with
 the production renderer and SDK in its own hidden test surface. It never opens the
 user's preview modal, changes the live chat, proposes an update, or applies files.
 Read text/elements and look at the screenshots together: DOM alone cannot prove
@@ -8,6 +8,7 @@ readability, colors, spacing or clipping; screenshots alone cannot prove a contr
 
 Use surface "shell" for ordinary themes too. They render real message components with sample data. Remote wallpapers are offline.
 For effects.tsx the chat and window layers run with the bundled libraries and draft assets.
+For a standalone wallpaper (wallpaper:true) use surface "shell" too. The inspector renders the wallpaper alone at the requested size. See docs/live-wallpapers.md. DesktopOverlay, window occlusion, click-through and transitions between displays require a real desktop.
 Runtime can query the non-admin ui.tree() and live sample geometry. The sample shows a
 streaming reply with idle voice. SDK storage lasts only for this inspection session.
 Click Settings in the sample chat header to inspect the dialog, real navigation and

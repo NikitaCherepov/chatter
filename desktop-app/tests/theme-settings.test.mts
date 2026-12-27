@@ -33,10 +33,14 @@ assert.equal(settingsCatalog(t, true).sections.some((section: any) => section.id
 assert.equal(catalog.sections.find((section: any) => section.id === 'app').mode, 'fields');
 assert.equal(catalog.sections.find((section: any) => section.id === 'voice').mode, 'fields');
 assert.equal(catalog.sections.find((section: any) => section.id === 'skills').mode, 'hybrid');
-for (const id of ['themes', 'widgets']) {
-  assert.equal(catalog.sections.find((section: any) => section.id === id).mode, 'native');
+for (const id of ['themes', 'shells', 'widgets', 'wallpapers', 'themePermissions']) {
+  const section = catalog.sections.find((section: any) => section.id === id);
+  assert.equal(section.mode, 'native');
+  assert.equal(section.groupId, 'extensions');
   assert.equal(nativeSettingsTarget(id, undefined, false, t).section, id);
 }
+assert.equal(themeSettingsSearch('живые обои', russian, false)[0].sectionId, 'wallpapers');
+assert.equal(nativeSettingsTarget('themes', 'settings.app.layout.appearance', false, t).result.title, t('settings.sections.themes'));
 assert.equal(catalog.sections.find((section: any) => section.id === 'intuition').mode, 'fields');
 assert.equal(catalog.sections.find((section: any) => section.id === 'prompt').mode, 'hybrid');
 assert.equal(catalog.sections.find((section: any) => section.id === 'personas').mode, 'hybrid');

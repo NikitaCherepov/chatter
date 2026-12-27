@@ -1205,21 +1205,6 @@
   .settingsPanelHost > .panel { padding: calc(18px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1)); }
 }
 
-.appearanceHeader {
-  @include motion.reveal(5px);
-  flex: none;
-  margin-bottom: 0;
-  padding: calc(14px * var(--appearance-density, 1)) calc(24px * var(--appearance-density, 1));
-  border-bottom: 1px solid var(--border-light);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  > div { font-size: calc(12px * var(--appearance-ui-scale, 1)); }
-  @media (max-width: 680px) { padding-inline: calc(16px * var(--appearance-density, 1)); }
-}
-
 :global([data-appearance-panels]) .modal { @include appearance.scope(panel); }
 
 :global([data-material-panels]) .modal { @include appearance.material(panels); border-radius: var(--material-panels-radius); }

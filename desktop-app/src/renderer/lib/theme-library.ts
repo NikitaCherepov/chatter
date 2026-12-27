@@ -19,7 +19,7 @@ type Link = { id: string; version: string; mine: boolean };
 export type ServerTheme = Link & {
   name: string; author: string | null; published: string | null; updated: number; bytes: number;
   preview: Pick<AppearanceProfile, 'light' | 'dark' | 'geometry' | 'materials' | 'background'> & {
-    widget?: boolean; language?: string; cover?: string; video?: boolean; hasEffectCode?: boolean; dependencies?: Record<string, string>;
+    widget?: boolean; wallpaper?: true; language?: string; cover?: string; video?: boolean; hasEffectCode?: boolean; dependencies?: Record<string, string>;
   };
 };
 export type ThemePage = {
@@ -29,11 +29,11 @@ export type ThemePage = {
 };
 export const themeEndpoint = '/api/v1/themes';
 type Installed = Link & { hash?: string };
-type Version = Pick<ServerTheme, 'id' | 'version' | 'published'> & { language: string | null; hasEffectCode?: number | null };
+type Version = Pick<ServerTheme, 'id' | 'version' | 'published'> & { language: string | null; wallpaper?: number | null; hasEffectCode?: number | null };
 type Local = { id: string; name: string };
 type Shareable = AppearanceProfile | Local;
 type Target = { kind: 'widget'; scope: string; select: (id: string) => void } | {
-  kind: 'appearance' | 'shell';
+  kind: 'appearance' | 'shell' | 'wallpaper';
   open: (profile: AppearanceProfile) => void;
   save: (command: Extract<AppearanceCommand, { action: 'save' }>) => Promise<void>;
 };
@@ -106,7 +106,8 @@ export function useThemeLibrary(
   target: Target,
 ) {
   const widgets = target.kind === 'widget';
-  const activeId = workspace && 'activeId' in workspace ? workspace.activeId : null;
+  const wallpapers = target.kind === 'wallpaper';
+  const activeId = workspace && 'activeId' in workspace ? (wallpapers ? workspace.wallpaperId : workspace.activeId) : null;
   const widgetCommand = async (action: string, projectId: string, args: object = {}) => {
     if (target.kind !== 'widget') throw Error('theme_invalid');
     try {
@@ -143,14 +144,15 @@ export function useThemeLibrary(
       if (localIds.has(item.id)) continue;
       localIds.add(item.id);
       const link = links.get(item.id);
-      if (!link) continue;
+      if (!link || (!widgets && (Boolean('wallpaper' in item && item.wallpaper) !== wallpapers ||
+          Boolean(item.shell) !== (target.kind === 'shell')))) continue;
       const copies = sources.get(link.id) ?? [];
       copies.push({ id: item.id, name: item.name ?? item.id, shell: Boolean(item.shell),
         draft: item.draft, version: link.version });
       sources.set(link.id, copies);
     }
     return { localIds, sources, ids: [...sources.keys()].sort() };
-  }, [links, workspace]);
+  }, [links, workspace, target.kind, widgets, wallpapers]);
   const versions = useQuery({
     queryKey: [...scope, 'versions', ids],
     enabled: view === 'local' && ids.length > 0,
@@ -230,7 +232,7 @@ export function useThemeLibrary(
         }
         const profile: AppearanceProfile = await localAppearance('library-bundle', { data, id: theme.id });
         if (!current()) return;
-        if (Boolean(profile.shell) !== state.shell) throw Error('theme_changed');
+        if (Boolean(profile.shell) !== state.shell || Boolean(profile.wallpaper) !== wallpapers) throw Error('theme_changed');
         profile.revision = state.revision;
         await target.save({ action: 'save', profile, apply: state.active, libraryUpdate: { token: state.token, copyName } });
         const installed = await inspect(theme.id);
@@ -264,13 +266,15 @@ export function useThemeLibrary(
           if (!current()) return;
           bytes = await widgetCommand('export-bundle', id, { server: { revision: source.revision, token: source.token, thumbnail } });
         } else if ('revision' in operation.theme) {
-          const thumbnail = client.getQueryData(coverOptions(operation.theme, getResolvedTheme()).queryKey);
+          const cover = coverOptions(operation.theme, getResolvedTheme());
+          const thumbnail = wallpapers ? await client.fetchQuery(cover).catch(() => undefined) : client.getQueryData(cover.queryKey);
+          if (!current()) return;
           bytes = await localAppearance('export-bundle', { id, server: { revision: operation.theme.revision, thumbnail } });
         } else throw Error('theme_invalid');
         if (!current()) return;
         const path = operation.kind === 'upload' ? '' : '/' + operation.link.version +
           (operation.kind === 'publishUpdate' ? '/publication/' + operation.published : '');
-        const result = await apiFetch<Pick<Link, 'id' | 'version'>>(themeEndpoint + (widgets ? '/widgets' : '') + path, {
+        const result = await apiFetch<Pick<Link, 'id' | 'version'>>(themeEndpoint + (widgets ? '/widgets' : wallpapers ? '/wallpapers' : '') + path, {
           method: path ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/zip' },
           body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
           onUploadProgress: (sent, total) => operation.progress?.set({ sent, total }),
@@ -297,7 +301,7 @@ export function useThemeLibrary(
         }
         const profile: AppearanceProfile = await localAppearance('library-bundle', { data, id: crypto.randomUUID() });
         if (!current()) return;
-        if (Boolean(profile.shell) !== Boolean(operation.theme.preview.language)) throw new Error('theme_invalid');
+        if (Boolean(profile.shell) !== Boolean(operation.theme.preview.language) || Boolean(profile.wallpaper) !== wallpapers) throw new Error('theme_invalid');
         await target.save({ action: 'save', profile, apply: false });
         if (!current()) return;
         const { hash } = await inspect(profile.id);
@@ -347,7 +351,7 @@ export function useThemeLibrary(
       if (versions.isFetching || versions.isError) return;
       const link = links.get(profile.id);
       const latest = link && versions.data?.get(link.id);
-      if (latest && latest.version !== link.version && Boolean(latest.language) === (widgets || ('shell' in profile && Boolean(profile.shell))))
+      if (latest && latest.version !== link.version && Boolean(latest.wallpaper) === wallpapers && Boolean(latest.language) === (widgets || ('shell' in profile && Boolean(profile.shell))))
         return latest;
     },
     ownLink(profile: Local) {
@@ -359,7 +363,7 @@ export function useThemeLibrary(
       const link = links.get(theme.id);
       if (!link?.mine) return;
       const latest = versions.data?.get(link.id);
-      if (latest?.published && latest.version === link.version && Boolean(latest.language) === (widgets || ('shell' in theme && Boolean(theme.shell))))
+      if (latest?.published && latest.version === link.version && Boolean(latest.wallpaper) === wallpapers && Boolean(latest.language) === (widgets || ('shell' in theme && Boolean(theme.shell))))
         return { kind: 'publishUpdate' as const, theme, link, published: latest.published };
     },
     installed(theme: ServerTheme) {

@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { CUSTOM_TOOL_GUIDANCE } from './theme-custom-tools-documentation';
+import { DESKTOP_LAYERS, EXTENSION_CHOICES } from './extension-documentation';
 import { LocalAppearanceStore, fingerprint as draftVersion } from './local-appearance';
 import { newAppearance, type AppearanceProfile } from './appearance-schema';
 import { isDeepStrictEqual } from 'node:util';
@@ -511,9 +512,13 @@ export class WidgetStore {
     fs.writeFileSync(path.join(this.directory, 'template.json'), JSON.stringify(widgetManifest('my-widget', 'Widget'), null, 2) + '\n');
     fs.writeFileSync(
       path.join(this.directory, 'WIDGETS.md'),
-      `# Chatter widgets
+      `# Chatter widgets · Settings → Extensions → Widgets
+
+${EXTENSION_CHOICES}
 
 Before creating a widget, ask the user how they want to use it and wait for their answer unless they have already specified the intended use or explicitly left the choice to you. Ask one short question in their language. Offer relevant options in everyday terms, such as a playful desktop object, a compact Chatter card, or a full workspace pane. Allow a combination or another idea. Leave SDK details and pixel sizes to the implementation.
+
+${DESKTOP_LAYERS}
 
 Create .drafts/<id>/theme.json and the entry file beside it. Match id to the folder. This is the complete minimal manifest for a free-moving object without a card. Omitted theme styling uses Chatter defaults.
 
@@ -524,7 +529,7 @@ Choose the relevant example in nativeEffects. Read that file and declarations us
 - Moving object: SpatialObject with draggable handles capture. Use onInteraction for clicks and ref.current?.travelTo(anchor, {movement:'direct', arcHeight:40, speed:700}) for a single hop over other objects. Pass the live message anchor. The SDK tracks it while scrolling and keeps the landing attached. No per-frame publishing or gesture offsets needed.
 - Several copies sharing one moving object: let each publish its own SpatialObject with public properties. Choose one controller to draw the shared object for the whole trip. See "One shared prop" in docs/channels.md. Try installing a third copy during motion and removing the first.
 - Flexible strands, webs and fabric: world.createNetwork() in SharedRuntime handles constraints, impulses and damping. For a mesh that springs back use {shapeMemory:0.03, damping:10, iterations:2} in local coordinates. Pin fixed edges with net.pin(). Keep the grip clear of toolbar buttons, which have priority over useInteraction. See "Flexible links, ropes and nets".
-- Window decorations: AttachedWindow tracks the owner including minimization and occlusion. For particles flowing out of a window use one SharedRuntime, publish the positions and draw via fromScreen in each view. Allow enough space below the emitter when drawing only inside Chatter.
+- For particles flowing out of a window use one SharedRuntime and publish positions. AttachedWindow with an owner id takes offsets from that window and tracks its movement, minimization and occlusion. For particles settling on the desktop, draw in the desktop wrapper using fromScreen in each view. Allow enough space below the emitter when drawing only inside Chatter.
 
 For a card or pane set shell.language to "tsx" and shell.entry to "App.tsx". Import defineWidget from @chatter/ui and export the call directly with both controller and view. A plain card component export, an HTML entry or a card combined with effects.tsx fails validation. To repair an existing project, edit its draft, preview the result and let the user apply it. The saved source and instance layouts remain on disk.
 
@@ -568,7 +573,7 @@ Use inspect_ui({action:"open",surface:"widget",id:"my-widget",preset:"workspace"
 
 For standalone graphics use shell.entry "effects.tsx" and export SharedRuntime and the desired layers. A card can also export named layers directly from App.tsx alongside its default defineWidget. Its controller() is already the shared controller. Read its returned data from useShared()?.state in a layer. Keep controller logic out of view().
 
-Both use the [native effects SDK](docs/native-effects.md) with the same Background, Foreground, ContentOverlay, SettingsOverlay, WindowOverlay, DesktopOverlay and DesktopWallpaper as themes. For a passive background behind desktop icons use DesktopWallpaper with desktop permission. Keep interactive objects in the overlays. For a draggable object use SpatialObject in WindowOverlay. Export that component as DesktopOverlay too only when requested. This requires desktop permission. Controllers can also move visible message bubbles via ui.transform and ui.release, one owner per bubble. Put world.query, world.attach and useWorldObject in the controller. Share only public geometry and properties. Use channels for explicit messages to other projects.
+Both use the [native effects SDK](docs/native-effects.md) with the same Background, Foreground, ContentOverlay, SettingsOverlay, WindowOverlay, DesktopOverlay and DesktopWallpaper as themes. For an optional bundled background use DesktopWallpaper with desktop permission. For a separate live wallpaper switch to get_theme_docs. Keep the widget manifest free of wallpaper:true. For a draggable object use SpatialObject in WindowOverlay. Export that component as DesktopOverlay too only when requested. This requires desktop permission. Controllers can also move visible message bubbles via ui.transform and ui.release, one owner per bubble. Put world.query, world.attach and useWorldObject in the controller. Share only public geometry and properties. Use channels for explicit messages to other projects.
 
 ## Responsive structure and reuse
 
@@ -779,7 +784,7 @@ export default defineWidget({
 THEMES.md documents the manifest, allowed imports, project limits and local assets. Keep project files and README.md in .drafts/<id>. Chatter manages .saved, .state.json and widget instance storage. Follow the widget entry rules in WIDGETS.md for every widget.
 
 ## Editing
-Draft edits refresh an open preview but never publish automatically. suggest_widget({id}) offers Preview and Apply; Settings → Widgets also shows pending updates. Apply publishes the reviewed version to installed instances, keeping their placement, size and saved preferences. A newly added widget starts with the rectangle selected in preview (Full by default). A changed draft must be reviewed again before it can be applied. Invalid or incomplete drafts keep the current installed version. A runtime error stays within its own widget and offers restart/remove.
+Draft edits refresh an open preview but never publish automatically. suggest_widget({id}) offers Preview and Apply; Settings → Extensions → Widgets also shows pending updates. Apply publishes the reviewed version to installed instances, keeping their placement, size and saved preferences. A newly added widget starts with the rectangle selected in preview (Full by default). A changed draft must be reviewed again before it can be applied. Invalid or incomplete drafts keep the current installed version. A runtime error stays within its own widget and offers restart/remove.
 `,
     );
   }

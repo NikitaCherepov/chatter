@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "Wallpapers are saved under Local. You choose when to apply and update them.",
+    "shareHelp": "The saved wallpaper, including its code and assets, will be uploaded to the server. Drafts stay on this device.",
+    "auto": "From extensions",
+    "autoHelp": "Use the current theme’s wallpaper, then the first widget with one. Otherwise, keep the Windows background.",
+    "system": "Windows background",
+    "systemHelp": "Disable all Chatter wallpapers. Themes, widgets and their interactive objects will keep working.",
+    "sources": "{{count}} wallpaper sources are available. Automatic selection uses “{{name}}”.",
+    "source": "Automatic selection uses “{{name}}”.",
+    "standalone": "My wallpapers",
+    "themes": "Wallpapers from installed themes",
+    "themesHelp": "Use just the desktop background and keep the current look of Chatter.",
+    "add": "Add wallpaper",
+    "archive": "Import ZIP",
+    "export": "Download ZIP",
+    "help": "The selected background appears behind the icons on all displays while Chatter is running.",
+    "live": "Live wallpaper",
+    "preview": "Preview",
+    "hide": "Hide preview",
+    "proposal": "Live wallpaper proposal",
+    "proposalHelp": "Only the desktop background will change. The preview stays inside Chatter.",
+    "confirm": "Delete “{{name}}” and its draft?",
+    "confirmText": "If this wallpaper is active, the Windows background will return.",
+    "wrongType": "This is a Chatter appearance. Find the imported draft under Themes or Shells.",
+    "missingExport": "Export DesktopWallpaper from effects.tsx.",
+    "mediaError": "Unable to open the wallpaper. Check the file format and contents.",
+    "unsupported": "Desktop wallpapers are available in Chatter for Windows.",
+    "accessTitle": "Allow desktop wallpaper?",
+    "accessText": "“{{name}}” can draw behind the Windows icons and use display dimensions.",
+    "permission": "Running this code requires desktop access. You can enable it in Permissions.",
+    "unavailable": "Windows could not provide a background layer behind the desktop icons. Try selecting the wallpaper again.",
+    "busy": "Loading wallpaper…",
+    "retry": "Select again",
+    "invalid": "This wallpaper is unavailable. Select another background."
+  },
   "agentBrowser": {
     "agent": "Agent working",
     "busy": "An agent is using this tab",
@@ -113,7 +148,7 @@
     "theme": "Theme “{{name}}”",
     "activeWidget": "Active",
     "help": "Apply draft keeps permanent theme permissions on this device. Other changes to theme code and updates to widget code require fresh permission. You can revoke access at any time.",
-    "empty": "You have no installed themes or widgets with effects yet.",
+    "empty": "You have no extensions with configurable permissions yet.",
     "active": "Active",
     "session": "This session only",
     "navigate": "Control the Chatter interface",
@@ -253,9 +288,9 @@
     "shellWarning": "Previewing or applying a shell runs its code. Only open shells you trust.",
     "shellProposal": "Suggested shell",
     "library": {
-      "local": "On device",
-      "mine": "My backups",
-      "catalog": "Shared",
+      "local": "Local",
+      "mine": "Mine",
+      "catalog": "Store",
       "upload": "Upload to server",
       "preparingArchive": "Preparing archive…",
       "savingLocal": "Saving to device…",
@@ -298,8 +333,8 @@
       "kept": "Updated “{{name}}”. Your changes are in “{{copyName}}”.",
       "incompatible": "This room uses a different game version. Everyone should check Settings → Shells for updates. If versions match, start a new game.",
       "shellCatalogHint": "The shell will appear under On this device. You choose when to apply and update it.",
-      "noPublic": "No publications yet. Share your work from My backups.",
-      "noPrivate": "Go to On device and choose Upload to server from the card menu.",
+      "noPublic": "The store is empty. Publish your work from the Mine tab.",
+      "noPrivate": "To keep a copy on the server, go to Local and choose Upload to server from the card menu.",
       "uploadHelp": "Save a private copy with its code and assets? Drafts and personal files from theme storage stay on this device.",
       "updateHelp": "Replace your backup with this saved version? The publication and other users’ copies stay unchanged.",
       "publishHelp": "All server users will see your name and can download the theme, including its code and assets. Check for private data first.",
@@ -309,14 +344,14 @@
       "errors": {
         "theme_draft_invalid": "Could not read the draft. Repair it in the project folder or make your copy independent and add the original again.",
         "theme_author_required": "Set a profile name in account settings to publish. It will be shown in the shared catalog.",
-        "theme_quota": "Not enough space for themes, shells and widgets. Free up space or ask your administrator to raise the shared quota.",
+        "theme_quota": "Not enough space for extensions. Free up space or ask your administrator to raise the shared quota.",
         "transfer_interrupted": "Transfer interrupted. Check your connection and try again.",
         "theme_oversize": "The ZIP exceeds the server upload limit.",
-        "theme_public_limit": "You already have 10 public themes. Unpublish one first.",
+        "theme_public_limit": "You have reached the publication limit. Unpublish an item first.",
         "theme_changed": "The backup changed or was deleted. Get the latest version or upload a separate copy.",
         "theme_missing": "This version is no longer available. Refresh the list.",
-        "theme_invalid": "Could not validate this ZIP. Check the project files and save the background inside the theme.",
-        "upgrade": "Update your Chatter server to use the theme library. Local themes remain available."
+        "theme_invalid": "The archive could not be verified. Check the project files and include any media in the archive.",
+        "upgrade": "Update your Chatter server to use the store. Local extensions remain available."
       }
     },
     "pauseSpeech": "Pause speech",
@@ -1060,12 +1095,27 @@
         "ai": "AI conversations",
         "automation": "Automation",
         "access": "Data and access",
+        "extensions": "Extensions",
         "application": "Application"
       }
     },
     "title": "Settings",
+    "extensions": {
+      "mixedWallpaperAccess": "For running the wallpaper separately. While the theme is active, its wallpaper uses the theme’s desktop permission.",
+      "themePreferences": "Color scheme, animations and effects",
+      "shellPreferences": "Libraries, effects and sound",
+      "themes": "Change colors, fonts, chat backgrounds and effects while keeping the familiar Chatter layout.",
+      "shells": "A shell replaces the entire Chatter interface. It can rearrange the chat list, messages and tools.",
+      "widgets": "Add a clock, character or other interactive extension. Widgets work independently of your theme in Chatter or on your desktop.",
+      "wallpapers": "Choose an image, video or animation as your desktop background. Wallpapers stay behind app windows.",
+      "themePermissions": "Manage theme permissions and choose what each widget and live wallpaper can access.",
+      "importedWallpaper": "Draft added to Live wallpapers.",
+      "activeWallpaper": "Active",
+      "wallpaperAccess": "Read monitor sizes and draw the desktop background behind Windows icons."
+    },
     "sections": {
-      "themePermissions": "Theme and widget permissions",
+      "themePermissions": "Permissions",
+      "wallpapers": "Live wallpapers",
 "themes":"Themes",
 "shells": "Shells",
 "widgets":"Widgets",
@@ -3357,17 +3407,17 @@
       },
       "widgets": {
         "title": "Lights at your fingertips",
-        "body": "Ask the bot for a light switch, timer or music player. Add it under Settings → Widgets. Try the switch here, then drag the dots to move the widget to the header or beside the message box.",
+        "body": "Ask the bot for a light switch, timer or music player. Add it under Settings → Extensions → Widgets. Try the switch here, then drag the dots to move the widget to the header or beside the message box.",
         "light": "Light",
         "drag": "Drag the widget by the dots"
       },
       "themes": {
         "title": "A theme in your own words",
-        "body": "Ask the bot to create a night city theme with a pixel font. Preview it before applying. Find more themes in Appearance settings."
+        "body": "Ask the bot to create a night city theme with a pixel font. Preview it before applying. Find more themes under Settings → Extensions → Themes."
       },
       "shells": {
         "title": "What if your chat became a game?",
-        "body": "A shell changes the whole interface. Ask the bot to build a retro terminal or a poker table for friends. Try the examples here or explore Shells in settings. Press {{keyName}} + Alt + Backspace to return to chat."
+        "body": "A shell changes the whole interface. Ask the bot to build a retro terminal or a poker table for friends. Try the examples here or explore Settings → Extensions → Shells. Press {{keyName}} + Alt + Backspace to return to chat."
       },
       "helper": {
         "title": "Ask for directions",

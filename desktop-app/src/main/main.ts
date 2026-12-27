@@ -16,6 +16,7 @@ import { downloadableSpeechModel } from './local-speech-catalog';
 import { type DesktopDrop, NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
 import { readLocalImage } from './local-image';
 import { pathToFileURL } from 'node:url';
+import { captureSampleThumbnail } from './preview-capture';
 import { inspectTheme } from './theme-inspection';
 import { WidgetCaptures, widgetCaptureWindowOptions } from './widget-capture';
 import { parseRuntimeResourceEvent } from './runtime-services-types';
@@ -227,6 +228,7 @@ ipcMain.handle('widgets:storage-id',(event,scope:string,id:string)=>{assertTrust
 const themeThumbnails = new ThemeThumbnailCache(path.join(app.getPath('userData'), 'theme-thumbnails'));
 ipcMain.handle('themes:manage', async (event, payload: any) => {
   assertTrustedIpcSender(event);
+  if (payload?.action === 'effect-layers') return (await compileEffect(payload.source, payload.files)).layers;
   if (payload?.action === 'compile-effect') {
     try { return await compileEffect(payload.source, payload.files, payload.widget === true); }
     catch (error) {
@@ -246,6 +248,16 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     }
     case 'capture-thumbnail': {
       const { key, mode, profile } = thumbnailIdentity(payload.profile, payload.mode);
+      if (profile.wallpaper) {
+        const view = await inspectTheme(store, profile, mode === 'dark', { width: 800, height: 480 },
+          new AbortController().signal, inspectionEntry());
+        try {
+          // The SDK acknowledges mounting before a canvas or video has painted its first frame.
+          await new Promise(resolve => setTimeout(resolve, 180));
+          const bytes = await captureSampleThumbnail(view.contents, () => !event.sender.isDestroyed() && !view.contents.isDestroyed());
+          return bytes && themeThumbnails.write(key, bytes);
+        } finally { view.close(); }
+      }
       const expected = thumbnailPreviewInput(profile, mode);
       const bytes = await interactivePreviews.snapshotThumbnail(event.sender, payload.previewId, key, mode, expected.project);
       return bytes && themeThumbnails.write(key, bytes);
@@ -268,7 +280,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
       const options: Electron.OpenDialogOptions = { properties: ['openFile'], filters: [{ name: 'MP4 / WebM', extensions: ['mp4', 'webm'] }] };
       const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
       if (result.canceled || !result.filePaths[0]) return null;
-      return store.importVideo(result.filePaths[0]);
+      return { ...await store.importVideo(result.filePaths[0]), name: path.basename(result.filePaths[0]) };
     }
     case 'asset': {const result=(payload.widget === true ? widgetStore(event.sender).projects : store).readAsset(payload.url);return {data:new Uint8Array(result.data).buffer,mimeType:result.mimeType};}
     case 'export-bundle': return store.exportBundle(payload.id, { server: payload.server });
@@ -471,8 +483,7 @@ const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
     } finally { signal.removeEventListener('abort', cancel); }
   }
   if (!profile.shell) {
-    const entry = app.isPackaged ? pathToFileURL(getRendererEntryPath()).href : 'http://localhost:5173/';
-    const view = await inspectTheme(store, profile, mode === 'dark', size, signal, entry + '?themeInspection=1');
+    const view = await inspectTheme(store, profile, mode === 'dark', size, signal, inspectionEntry());
     return { view, ...size, version, current };
   }
   const preview = thumbnailPreviewInput(profile, mode);
@@ -2074,6 +2085,11 @@ function showDesktopNotification(payload: DesktopNotificationPayload) {
   notification.on('failed', () => activeNotifications.delete(payload.id));
   notification.show();
   return true;
+}
+
+function inspectionEntry() {
+  const entry = app.isPackaged ? pathToFileURL(getRendererEntryPath()).href : 'http://localhost:5173/';
+  return entry + '?themeInspection=1';
 }
 
 function getRendererEntryPath(): string {

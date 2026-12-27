@@ -54,6 +54,7 @@ import { RoomStreamState } from '../lib/room-stream-state';
 import { createChatAtom } from '../lib/desktop-chat-view';
 import { DesktopRuntime } from '../lib/desktop-runtime';
 import { DesktopContext } from '../components/DesktopLayer';
+import { DesktopBackground } from '../components/DesktopBackground';
 import { ChatWindowDrag, ChatWindows } from '../components/ChatWindows';
 import { OpenActivity, type ActivityPin } from '../components/ActivityPaneContext';
 import { WindowChoices, type WidgetDropPoint } from '../components/ChatWindowPicker';
@@ -891,7 +892,9 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       {layout.chatSide === 'right'
         ? [toolsSidebar, conversation, roomSidebar, chatSidebar]
         : [chatSidebar, conversation, roomSidebar, toolsSidebar]}
-      <ChatVideoWallpaper overlay="WindowOverlay" widgetsOnly={shellVisible} />
+      <DesktopBackground scope={viewId === 'main' ? effectScope : null} shell={shellVisible}>
+        <ChatVideoWallpaper overlay="WindowOverlay" widgetsOnly={shellVisible} />
+      </DesktopBackground>
       <ChatDialogs
         dialogs={dialogs}
         resolveImageUrl={api.resolveImageUrl}

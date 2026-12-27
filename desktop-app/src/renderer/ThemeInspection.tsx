@@ -17,6 +17,7 @@ import { MessageItem } from './components/ChatMessageItem';
 import { ChatContextUsage, ChatModelControls } from './components/ChatModelControls';
 import { ChatVideoWallpaper } from './components/VideoWallpaper';
 import { useChatDraft } from './lib/desktop-chat-view';
+import { WallpaperSample } from './components/WallpaperSample';
 import { previewAppearance } from './lib/appearance-runtime';
 import type { AppearanceShellState } from '../main/appearance-shell-types';
 import { setThemePreference } from './lib/theme';
@@ -34,6 +35,7 @@ export async function themeInspection() {
   const { AuthProvider } = await import('./lib/auth');
   const { profile, dark } = await window.themeInspection.read();
   setThemePreference(dark ? 'dark' : 'light');
+  if (profile.wallpaper) return <WallpaperSample profile={profile} inspection />;
   previewAppearance(profile);
   const seed = thumbnailDemoState(profile, dark ? 'dark' : 'light');
   return <QueryProvider><AuthProvider><DemoChat seed={seed} effects={!!profile.effectSource} /></AuthProvider></QueryProvider>;

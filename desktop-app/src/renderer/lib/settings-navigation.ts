@@ -35,6 +35,7 @@ export type SettingsSection =
   | 'themePermissions'
   | 'shells'
   | 'widgets'
+  | 'wallpapers'
   | 'learning'
   | 'about';
 
@@ -46,17 +47,30 @@ export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
     sections: ['autoConfirmation', 'macros', 'skills', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
   },
   { id: 'access', sections: ['data', 'billing'] },
-  { id: 'application', sections: ['app', 'themes', 'themePermissions', 'chatLayout', 'shells', 'widgets', 'admin', 'learning', 'about'] },
+  { id: 'extensions', sections: ['themes', 'shells', 'widgets', 'wallpapers', 'themePermissions'] },
+  { id: 'application', sections: ['app', 'chatLayout', 'admin', 'learning', 'about'] },
 ];
 
 export function settingsSectionKey(section: SettingsSection): string {
-  if (section === 'themes') return 'settings.app.layout.appearance';
   if (section === 'chatLayout') return 'chatLayout.title';
   return `settings.sections.${section === 'smart_home' ? 'smartHome' : section}`;
 }
 
 export function agentSessionsHelp(t: (key: string) => string): string {
   return [t('settings.agents.sessions.help'), t('settings.agents.sessions.guide')].join(' ');
+}
+
+export function settingsSectionHelp(section: SettingsSection, t: (key: string) => string): string | undefined {
+  if (section === 'agentSessions') return agentSessionsHelp(t);
+  if (section === 'themePermissions')
+    return [t('settings.extensions.themePermissions'), ...['navigate', 'desktop', 'windows'].map(key => t('themePermissions.' + key))].join(' ');
+  if (section === 'themes' || section === 'shells' || section === 'widgets' || section === 'wallpapers') {
+    const help = [t('settings.extensions.' + section), t('appearance.library.catalog')];
+    if (section === 'themes') help.push(t('settings.app.layout.appearance'), t('settings.extensions.themePreferences'));
+    if (section === 'shells') help.push(t('settings.extensions.shellPreferences'));
+    if (section === 'wallpapers') help.push(t('widgets.place.desktop'), t('desktopWallpaper.autoHelp'), t('desktopWallpaper.system'));
+    return help.join(' ');
+  }
 }
 
 export type SettingsSearchEntry = { section: SettingsSection; key: string; relatedKeys?: string[]; label?: string; relatedText?: string[] };
@@ -109,9 +123,7 @@ export function searchSettings(
     if (!title || title === entry.key) continue;
     const sectionTitle = translate(settingsSectionKey(entry.section));
     const heading = normalizeSettingsSearch(title);
-    const help = entry.key === 'settings.sections.agentSessions' ? agentSessionsHelp(translate)
-      : entry.key === 'settings.sections.themePermissions'
-        ? ['navigate', 'desktop', 'windows'].map(key => translate('themePermissions.' + key)).join(' ') : '';
+    const help = entry.key === settingsSectionKey(entry.section) ? settingsSectionHelp(entry.section, translate) : undefined;
     const corpus = normalizeSettingsSearch(
       [title, sectionTitle, help, ...(entry.relatedKeys ?? []).map(translate), ...(entry.relatedText ?? [])].join(' ')
     );

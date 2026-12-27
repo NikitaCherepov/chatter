@@ -15,7 +15,7 @@ const titles: Partial<Record<TourScene, string>> = {
   telegram: 'telegram.title',
   panels: 'workspace.layouts',
   widgets: 'workspace.widgets',
-  themes: 'appearance.title',
+  themes: 'settings.sections.themes',
   shells: 'settings.sections.shells',
   helper: 'settings.assistant.title',
 };

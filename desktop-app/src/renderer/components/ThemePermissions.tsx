@@ -5,8 +5,9 @@ import type { AppearanceProfile } from '../lib/appearance-schema';
 import { useWidgets } from '../lib/widgets';
 import { widgetEffectProfile } from '../../main/widget-effects';
 import { useAppearance } from '../lib/appearance-service';
+import { useDesktopWallpaperSources } from '../lib/useDesktopWallpaperSources';
 import {
-  permissionIdentity, permissionState, setPermission, subscribePermissions, themeCodeVersion,
+  permissionIdentity, permissionState, setPermission, subscribePermissions, themeCodeVersion, wallpaperPermissionId,
   themePermissions, type ThemePermission,
 } from '../lib/theme-permissions';
 import { Loader } from './Loader';
@@ -16,16 +17,21 @@ import rows from './RestrictionsSettings.module.scss';
 import switches from './MemoryPopover.module.scss';
 import styles from './AppearancePanel.module.scss';
 
-function PermissionRow({ identity, kind }: { identity: ReturnType<typeof permissionIdentity>; kind: ThemePermission }) {
+function PermissionRow({ identity, kind, wallpaper }: {
+  identity: ReturnType<typeof permissionIdentity>;
+  kind: ThemePermission;
+  wallpaper?: 'mixed' | 'standalone';
+}) {
   const { t } = useTranslation();
   const state = useSyncExternalStore(subscribePermissions, () => permissionState(identity, kind));
   const checked = state !== 'off';
-  const label = t('themePermissions.' + kind);
+  const label = t(wallpaper ? 'settings.sections.wallpapers' : 'themePermissions.' + kind);
   return <div className={rows.row}>
     <div className={rows.text}>
       <span className={rows.label}>{label}</span>
       {state === 'session' && <span className={rows.inherited}>{t('themePermissions.session')}</span>}
-      <p>{t('themePermissions.' + kind + 'Help')}</p>
+      <p>{t(wallpaper === 'mixed' ? 'settings.extensions.mixedWallpaperAccess'
+        : wallpaper ? 'settings.extensions.wallpaperAccess' : 'themePermissions.' + kind + 'Help')}</p>
     </div>
     <button type="button" role="switch" aria-label={label} aria-checked={checked}
       className={`${switches.toggle} ${checked ? switches.toggleActive : ''}`}
@@ -36,7 +42,7 @@ function PermissionRow({ identity, kind }: { identity: ReturnType<typeof permiss
   </div>;
 }
 
-function Permissions({ profile, scope }: { profile: AppearanceProfile; scope: string }) {
+function Permissions({ profile, scope, hasWallpaper }: { profile: AppearanceProfile; scope: string; hasWallpaper: boolean }) {
   const { t } = useTranslation();
   const [code, setCode] = useState<{ profile: AppearanceProfile; version?: string }>();
   useEffect(() => {
@@ -49,23 +55,28 @@ function Permissions({ profile, scope }: { profile: AppearanceProfile; scope: st
   if (!code.version) return <p role="alert" className={styles.error}>{t('appearance.localReadFailed')}</p>;
   const identity = permissionIdentity(scope, profile.id, code.version);
   return <div className={styles.fileContent}>
-    {themePermissions.map(kind => <PermissionRow key={kind} identity={identity} kind={kind} />)}
+    {!profile.wallpaper && themePermissions.map(kind =>
+      <PermissionRow key={kind} identity={identity} kind={kind} />)}
+    {hasWallpaper && <PermissionRow identity={permissionIdentity(scope, wallpaperPermissionId(profile), code.version)}
+      kind="desktop" wallpaper={profile.wallpaper ? 'standalone' : 'mixed'} />}
   </div>;
 }
 
 export function ThemePermissions({ scope }: { scope: string }) {
   const { t } = useTranslation();
   const query = useAppearance();
+  const { data: mixed = [] } = useDesktopWallpaperSources(query);
   const themes = query.data?.profiles.filter(p => !p.shell && p.effectSource) ?? [];
   const widgets = useWidgets(false);
   for (const project of widgets.data?.profiles ?? []) {
     const effect = widgetEffectProfile(project);
     if (effect) themes.push(effect);
   }
-  const selected = query.shellActive ? null : query.baseId;
+  const activeTheme = (profile: AppearanceProfile) => !query.shellActive && profile.id === query.baseId;
+  const selected = (profile: AppearanceProfile) => activeTheme(profile) || profile.id === query.workspace?.wallpaperId;
   return <div className={panel.panel}>
     <div className={panel.panelTitle}>{t('settings.sections.themePermissions')}</div>
-    <p className={rows.intro}>{t('themePermissions.help')}</p>
+    <p className={rows.intro}>{t('settings.extensions.themePermissions')} {t('themePermissions.help')}</p>
     {query.isPending ? <Loader>{t('common.loading')}</Loader>
       : query.isError ? <div role="alert" className={rows.error}>
         <p>{t('appearance.localReadFailed')}</p>
@@ -73,10 +84,13 @@ export function ThemePermissions({ scope }: { scope: string }) {
       </div>
       : !themes.length ? <p className={styles.hint}>{t('themePermissions.empty')}</p>
       : <div className={styles.compactEditor}>
-        {themes.sort((a, b) => Number(b.id === selected) - Number(a.id === selected)).map(profile =>
-          <LibrarySection key={profile.id} title={profile.shell ? t('themePermissions.widget', { name: profile.name }) : profile.name} initiallyOpen={profile.id === selected}
-            badge={profile.id === selected ? t('themePermissions.active') : undefined}>
-            <Permissions scope={profile.shell ? widgets.scope : scope} profile={profile} />
+        {themes.sort((a, b) => Number(selected(b)) - Number(selected(a))).map(profile =>
+          <LibrarySection key={profile.id} title={profile.wallpaper ? t('settings.sections.wallpapers') + ' · ' + profile.name
+            : profile.shell ? t('themePermissions.widget', { name: profile.name }) : profile.name} initiallyOpen={selected(profile)}
+            badge={activeTheme(profile) ? t('themePermissions.active') : selected(profile)
+              ? t(profile.wallpaper ? 'settings.extensions.activeWallpaper' : 'settings.sections.wallpapers') : undefined}>
+            <Permissions scope={profile.shell ? widgets.scope : scope} profile={profile}
+              hasWallpaper={!!profile.wallpaper || mixed.includes(profile.id)} />
           </LibrarySection>)}
       </div>}
   </div>;

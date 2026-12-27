@@ -4,6 +4,7 @@ import { ConfirmationCard } from './ConfirmationCard';
 import { AppearanceSample } from './AppearancePanel';
 import { ThemeCover } from './ThemeCover';
 import { ThemeCodeNotice } from './ThemePackageNotice';
+import { WallpaperSample } from './WallpaperSample';
 import { useAppearance } from '../lib/appearance-service';
 import {
   APPEARANCE_APPLIED_EVENT,
@@ -33,12 +34,16 @@ export function AppearanceConfirmation({
   }, [proposal, onResolved]);
   const query = useAppearance(),
     { t } = useTranslation(),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [sample, setSample] = useState(false);
+  const wallpaper = proposal.profile.wallpaper;
+  const active = (wallpaper ? query.workspace?.wallpaperId : query.data?.activeId) === proposal.profile.id ||
+    query.baseId === proposal.profile.id;
   return (
     <ConfirmationCard
       {...queueProps}
       id={proposal.proposal_id}
-      title={t(proposal.profile.shell ? 'appearance.shellProposal' : 'appearance.proposal')}
+      title={t(wallpaper ? 'desktopWallpaper.proposal' : proposal.profile.shell ? 'appearance.shellProposal' : 'appearance.proposal')}
       actions={
         <>
           <button
@@ -47,7 +52,7 @@ export function AppearanceConfirmation({
             onClick={async () => {
               try {
                 const profile =
-                  (query.data?.activeId === proposal.profile.id || query.baseId === proposal.profile.id)
+                  active
                     ? {
                         ...proposal.profile,
                         id: crypto.randomUUID(),
@@ -56,19 +61,19 @@ export function AppearanceConfirmation({
                       }
                     : proposal.profile;
                 await query.change({ action: 'save', profile, apply: false });
-                previewAppearance(null);
+                if (!wallpaper) previewAppearance(null);
                 onResolved();
               } catch {
                 setError(t('appearance.failed'));
               }
             }}
           >
-            {query.data?.activeId === proposal.profile.id || query.baseId === proposal.profile.id
+            {active
               ? t('appearance.copy')
               : t('appearance.save')}
           </button>
-          <button className={s.cancelBtn} onClick={() => previewAppearance(proposal.profile, proposal.local_draft)}>
-            {t('appearance.preview')}
+          <button className={s.cancelBtn} onClick={() => wallpaper ? setSample(!sample) : previewAppearance(proposal.profile, proposal.local_draft)}>
+            {t(wallpaper && sample ? 'desktopWallpaper.hide' : 'appearance.preview')}
           </button>
           <button
             className={s.saveBtn}
@@ -76,7 +81,7 @@ export function AppearanceConfirmation({
             onClick={async () => {
               try {
                 await query.change({ action: 'save', profile: proposal.profile, apply: true });
-                finishAppearancePreview(proposal.profile);
+                if (!wallpaper) finishAppearancePreview(proposal.profile);
                 onResolved();
               } catch {
                 setError(t('appearance.failed'));
@@ -89,7 +94,7 @@ export function AppearanceConfirmation({
             className={s.cancelBtn}
             disabled={query.saving}
             onClick={() => {
-              previewAppearance(null);
+              if (!wallpaper) previewAppearance(null);
               onResolved();
             }}
           >
@@ -101,8 +106,9 @@ export function AppearanceConfirmation({
       <div className={styles.section}>
         <strong>{proposal.profile.name}</strong>
         {proposal.profile.effectSource && <ThemeCodeNotice />}
-        <ThemeCover profile={proposal.profile}><AppearanceSample profile={proposal.profile} /></ThemeCover>
-        <p className={styles.hint}>{t('appearance.proposalHelp')}</p>
+        {wallpaper ? sample && <WallpaperSample profile={proposal.profile} /> :
+          <ThemeCover profile={proposal.profile}><AppearanceSample profile={proposal.profile} /></ThemeCover>}
+        <p className={styles.hint}>{t(wallpaper ? 'desktopWallpaper.proposalHelp' : 'appearance.proposalHelp')}</p>
         {proposal.profile.shell && <p className={styles.hint}>{t('appearance.shellWarning')}</p>}
         {error && (
           <p role="alert" className={styles.error}>

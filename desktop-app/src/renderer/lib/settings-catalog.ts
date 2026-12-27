@@ -33,7 +33,7 @@ export function nativeSettingsTarget(sectionId: string, target: string | undefin
   const moved = (sectionId === 'app' || sectionId === 'themes') && (entries as SettingsSearchEntry[])
     .find(entry => (entry.section === 'themes' || entry.section === 'shells') && entry.key === target);
   const section: SettingsSection = moved ? moved.section : sectionId as SettingsSection;
-  const key = target ?? settingsSectionKey(section);
+  const key = section === 'themes' && target === 'settings.app.layout.appearance' ? settingsSectionKey(section) : target ?? settingsSectionKey(section);
   if (key !== settingsSectionKey(section)
       && !(entries as SettingsSearchEntry[]).some(entry => entry.section === section && entry.key === key)) return null;
   return { section, result: { section, key, title: t(key), sectionTitle: t(settingsSectionKey(section)) } };

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { apiFetch, captureDesktopRequestScope } from '../lib/api';
 import { formatSize } from '../lib/attachment-files';
 import { newAppearance, type AppearanceProfile } from '../lib/appearance-schema';
-import { themeEndpoint, themeLibraryError, type ThemePage, type useThemeLibrary } from '../lib/theme-library';
+import { useDraftStatus, themeEndpoint, themeLibraryError, type ThemePage, type useThemeLibrary } from '../lib/theme-library';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { Loader } from './Loader';
@@ -44,6 +44,7 @@ export function ThemeLibrary({ library, sample, downloadsDisabled }: Props) {
   const catalog = view === 'catalog';
   const { kind } = library;
   const widgets = kind === 'widget';
+  const wallpapers = kind === 'wallpaper';
   const query = useInfiniteQuery({
     queryKey: [...library.scope, view, kind],
     enabled: view !== 'local',
@@ -58,13 +59,13 @@ export function ThemeLibrary({ library, sample, downloadsDisabled }: Props) {
   const first = query.data?.pages[0];
   // Older servers return a mixed page. Keep pagination offsets based on the raw page.
   const items = query.data?.pages.flatMap(page => page.items.filter(item =>
-    widgets ? item.preview.widget : !item.preview.widget && Boolean(item.preview.language) === (kind === 'shell')));
+    widgets ? item.preview.widget : !item.preview.widget && Boolean(item.preview.wallpaper) === wallpapers && Boolean(item.preview.language) === (kind === 'shell')));
   const error = library.error ?? query.error;
   const title = (key: string) => t('appearance.library.' + key);
-  const hint = widgets ? t('widgets.catalogHint') : title(kind === 'shell' ? 'shellCatalogHint' : 'catalogHint');
+  const hint = wallpapers ? t('desktopWallpaper.catalogHint') : widgets ? t('widgets.catalogHint') : title(kind === 'shell' ? 'shellCatalogHint' : 'catalogHint');
   const help = (action: string) => {
-    if (widgets && ['upload', 'update', 'publishUpdate'].includes(action)) {
-      return (action === 'publishUpdate' ? title('republishHelp') + ' ' : '') + t('widgets.shareHelp');
+    if ((widgets || wallpapers) && ['upload', 'update', 'publishUpdate'].includes(action)) {
+      return (action === 'publishUpdate' ? title('republishHelp') + ' ' : '') + t(wallpapers ? 'desktopWallpaper.shareHelp' : 'widgets.shareHelp');
     }
     if (pending?.kind === 'publishUpdate' && !('shell' in pending.theme && pending.theme.shell)) return title('publishAppearanceHelp');
     return title(action + 'Help');
@@ -81,7 +82,7 @@ export function ThemeLibrary({ library, sample, downloadsDisabled }: Props) {
       confirmDisabled={busy} onConfirm={() => library.submit()} onCancel={() => confirm(null)} />}
     {busy && !library.transfer && <Loader>{t('common.loading')}</Loader>}
     {error && <p role="alert" className={s.error}>
-      {widgets && query.error?.message === 'theme_invalid'
+      {(widgets || wallpapers) && query.error?.message === 'theme_invalid'
         ? title('errors.upgrade') : themeLibraryError(error, t)}
     </p>}
     {view !== 'local' && <>
@@ -104,7 +105,7 @@ export function ThemeLibrary({ library, sample, downloadsDisabled }: Props) {
           const published = theme.published === theme.version;
           const saved = library.installed(theme);
           const publish = theme.published ? 'republish' : 'publish';
-          return <VirtualRow key={theme.version} id={theme.version} revision={theme}>
+          return <VirtualRow key={theme.version} id={theme.version} revision={theme} observeHeight estimatedHeight="auto" className={s.galleryTile}>
             {() => <article className={s.card}>
               {theme.preview.cover
                 ? <div className={cover.cover} data-widget={widgets || undefined}><img src={theme.preview.cover} alt="" decoding="async" /></div>
@@ -212,6 +213,47 @@ export function ThemeActions({ label, children }: { label: string; children: () 
       {visited && children()}
     </div>
   </>;
+}
+
+export function PreviewIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+export function DraftActions({ profile, snapshot, disabled, hasEffectCode, onPreview, onApply }: {
+  profile: AppearanceProfile;
+  hasEffectCode?: boolean;
+  snapshot: string;
+  disabled: boolean;
+  onPreview: () => Promise<void>;
+  onApply: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const status = useDraftStatus(profile.id, snapshot);
+  const [pending, setPending] = useState(false);
+  if (status.isError) return <span className={s.error}>{t('appearance.draftInvalid')}</span>;
+  if (!status.data) return null;
+  const busy = pending || disabled || status.isFetching;
+  const start = async (action: () => Promise<void>) => {
+    setPending(true);
+    try { await action(); } finally { setPending(false); }
+  };
+  return <div className={s.draftChanges}>
+    <span>{t('appearance.draftChanged')}</span>
+    {hasEffectCode && !profile.effectSource && <ThemeCodeNotice />}
+    <div className={s.libraryInfo}>
+      <button type="button" className={a.cancelBtn} disabled={busy} title={t('appearance.preview')}
+        aria-label={t('appearance.preview') + ' · ' + profile.name} onClick={() => void start(onPreview)}>
+        <PreviewIcon />
+      </button>
+      <button type="button" className={a.saveBtn} disabled={busy} onClick={() => void start(onApply)}>
+        {t('appearance.applyDraft')}
+      </button>
+    </div>
+  </div>;
 }
 
 export function LibraryActions({ library, profile, disabled, editing }: {

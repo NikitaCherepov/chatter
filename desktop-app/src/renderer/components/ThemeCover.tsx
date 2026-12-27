@@ -1,7 +1,7 @@
 import { modeBackground } from '../lib/appearance-schema';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { coverOptions, warmThemeCovers } from '../lib/theme-thumbnail';
+import { coverOptions } from '../lib/theme-thumbnail';
 import { useTranslation } from 'react-i18next';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { getResolvedTheme, THEME_CHANGE_EVENT } from '../lib/theme';
@@ -14,19 +14,6 @@ const subscribeMode = (listener: () => void) => {
 
 function canLoadCovers() {
   return !!window.electronAPI?.interactiveCreate && !!window.electronAPI?.localAppearance;
-}
-
-export function useWarmThemeCovers(profiles: AppearanceProfile[], standard?: AppearanceProfile) {
-  const client = useQueryClient();
-  const mode = useSyncExternalStore(subscribeMode, getResolvedTheme);
-  useEffect(() => {
-    if (!canLoadCovers()) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void warmThemeCovers(client, standard ? [standard, ...profiles] : profiles, mode, controller.signal);
-    }, 0);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [client, profiles, standard, mode]);
 }
 
 type CoverProps = { profile: AppearanceProfile; children: ReactNode };
@@ -51,7 +38,7 @@ function CachedCover({ profile, children }: CoverProps) {
   const image = nearby && query.data;
   const [unavailable, setUnavailable] = useState('');
   const bg = modeBackground(profile, mode);
-  if (bg.type === 'video' && unavailable !== bg.image) return <div ref={root} className={s.cover}>
+  if (!profile.wallpaper && bg.type === 'video' && unavailable !== bg.image) return <div ref={root} className={s.cover}>
     {nearby && <video src={bg.image} muted playsInline preload="metadata" disablePictureInPicture
       style={{ objectPosition: bg.position }} aria-label={t('appearance.coverAlt', { name: profile.name })}
       onError={() => setUnavailable(bg.image)} />}

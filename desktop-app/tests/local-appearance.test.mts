@@ -33,9 +33,32 @@ try {
   assert.equal(cssStore.load().workspace.drafts.find(item => item.id === ivyDraft.id)?.hasEffectCode, true);
   assert.throws(() => parseAppearanceProfile({ ...decorated, effectAssets: ['../icon.png'] }));
   const { compileEffect } = require('../src/main/native-effect-frame.ts');
-  const wallpaper = await compileEffect('export function DesktopWallpaper(){return null}');
+  for (const kind of ['appearance', 'shell']) assert.match(store.documentation(kind).readme, /docs\/live-wallpapers\.md/);
+  const wallpaperDocs = fs.readFileSync(path.join(directory, 'docs/live-wallpapers.md'), 'utf8');
+  const sample = wallpaperDocs.match(/^    import React[\s\S]*?^    }$/m)?.[0];
+  assert(sample, 'the standalone wallpaper example is available in the generated workspace');
+  const manifest = JSON.parse(wallpaperDocs.match(/^    \{"id":"dusk".*\}$/m)![0]);
+  assert(parseAppearanceProfile({ ...manifest, effectSource: sample }).wallpaper);
+  const wallpaper = await compileEffect(sample);
   assert.deepEqual(wallpaper.layers, ['WindowOverlay', 'DesktopWallpaper']);
   assert.ok(wallpaper.desktop && wallpaper.shared);
+  {
+    const library = new LocalAppearanceStore(path.join(temporary, 'wallpaper-library'));
+    library.save(styled, true);
+    const profile = parseAppearanceProfile({ ...manifest, effectSource: sample });
+    const applied = library.save(profile, true);
+    assert.equal(applied.appearance.activeId, styled.id);
+    assert.equal(applied.workspace.wallpaperId, profile.id);
+    const select = (id?: string | null) => library.change({ action: 'wallpaper', id, revision: library.load().appearance.revision });
+    assert.throws(() => select(styled.id), /appearance_kind_mismatch/);
+    assert.equal(select(null).workspace.wallpaperId, null);
+    assert.equal(select().workspace.wallpaperId, undefined);
+    assert.equal(select(profile.id).appearance.activeId, styled.id);
+    assert.equal(new LocalAppearanceStore(library.directory).load().workspace.wallpaperId, profile.id);
+    const deleted = library.change({ action: 'delete', id: profile.id, revision: library.load().appearance.revision });
+    assert.equal(deleted.workspace.wallpaperId, null);
+    assert.equal(deleted.appearance.activeId, styled.id);
+  }
   assert.deepEqual((await compileEffect(decorated.effectSource)).layers, ['Foreground']);
   const fx = await compileEffect("import * as THREE from 'three'; import gsap from 'gsap'; import {motion} from 'framer-motion'; export function Background(){ return <motion.div>{gsap.version + THREE.REVISION}</motion.div> }");
   assert.deepEqual(fx.libraries.sort(), ['framer-motion', 'gsap', 'three']);

@@ -47,6 +47,14 @@ draft = { ...draft, shell: { ...draft.shell, files: { 'App.tsx': 'export default
 const syntax = await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly: true });
 assert.equal(syntax.error, 'appearance_build_failed');
 assert.equal(syntax.diagnostics[0].file, 'App.tsx');
+draft = { id: 'test', name: 'Shore', revision: 0, wallpaper: true, background: { type: 'image', image: 'assets/shore.webp' } };
+for (const checkOnly of [true, false]) {
+  let offered = false;
+  const result = await context.executeAppearanceWorkspace({ action: 'preview', kind: 'appearance', id: 'test', checkOnly },
+    (profile: any) => { offered = profile.wallpaper; });
+  assert.equal(result.wallpaper, true);
+  assert.equal(offered, !checkOnly);
+}
 draft = newAppearance('test');
 assert.match((await context.executeAppearanceWorkspace({ action: 'preview', kind: 'shell', id: 'test' })).message, /suggest_appearance/);
 const native = draft;

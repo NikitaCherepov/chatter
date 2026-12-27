@@ -13,6 +13,7 @@ export type DesktopClient = {
 };
 export type DesktopSurface = { display: ScreenDisplay; host: HTMLElement };
 export type DisplayLayer = 'DesktopOverlay' | 'DesktopWallpaper';
+type WallpaperSource = { client: DesktopClient; name: string; widget: boolean; standalone?: boolean; denied: boolean; selected: boolean };
 type EffectSurface = DesktopSurface & { layer: DisplayLayer };
 
 // A workspace owns the session. A client only owns its content inside a surface.
@@ -20,6 +21,23 @@ export class DesktopRuntime {
   readonly objects = new WorldObjects();
   readonly input: DesktopInput = {};
   private clients = new Map<DesktopClient, Set<DisplayLayer>>();
+  private backgrounds: WallpaperSource[] = [];
+  wallpaperSources = () => this.backgrounds;
+  updateWallpaper(client: DesktopClient, denied: boolean, selected: boolean) {
+    this.backgrounds = this.backgrounds.map(item => item.client === client ? { ...item, denied, selected } : item);
+    this.listeners.forEach(fn => fn());
+  }
+
+  // Only actual compiled exports are candidates. A theme has precedence over
+  // widgets, and a widget gaining focus must not steal ownership of the desktop.
+  offerWallpaper(source: WallpaperSource) {
+    this.backgrounds = [...this.backgrounds, source].sort((a,b) => Number(a.widget) - Number(b.widget));
+    this.listeners.forEach(fn => fn());
+    return () => {
+      this.backgrounds = this.backgrounds.filter(item => item.client !== source.client);
+      this.listeners.forEach(fn => fn());
+    };
+  }
   private listeners = new Set<() => void>();
   private surfaces: EffectSurface[] = [];
   private planes = new Map<string, Plane>();
@@ -36,6 +54,15 @@ export class DesktopRuntime {
     return () => { this.listeners.delete(listener); };
   };
   snapshot = () => this.surfaces;
+  private missingWallpaper = false;
+  wallpaperUnavailable = () => this.missingWallpaper;
+  retryWallpaper = () => {
+    for (const [key, plane] of this.planes) {
+      const view = plane.host.ownerDocument.defaultView;
+      if (key.startsWith('wallpaper') && (!view || view.closed)) this.planes.delete(key);
+    }
+    this.reconcile();
+  };
 
   private pointer = (e: PointerEvent) => {
     if (!e.isTrusted || !e.isPrimary || e.button !== 0 || !this.input.attached?.size || this.input.drag) return;
@@ -60,11 +87,13 @@ export class DesktopRuntime {
     this.clients.set(client, requested);
     this.sync();
     if (this.state) this.send(client, requested, this.state);
-    return () => {
-      this.clients.delete(client);
-      client.setScreens();
-      this.sync();
-    };
+    return () => this.disconnect(client);
+  }
+
+  disconnect(client: DesktopClient) {
+    if (!this.clients.delete(client)) return;
+    client.setScreens();
+    this.sync();
   }
 
   private sync() {
@@ -264,7 +293,10 @@ export class DesktopRuntime {
     }
     this.interactive = projections;
     if (changed) this.placementObservers.forEach(fn => fn());
-    if (!same(this.surfaces, effects)) {
+    const unavailable = requested.has('DesktopWallpaper') &&
+      effects.filter(view => view.layer === 'DesktopWallpaper').length < this.displays.length;
+    if (this.missingWallpaper !== unavailable || !same(this.surfaces, effects)) {
+      this.missingWallpaper = unavailable;
       this.surfaces = effects;
       this.listeners.forEach(fn => fn());
     }

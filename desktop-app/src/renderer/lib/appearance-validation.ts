@@ -4,6 +4,10 @@ export async function validateAppearanceCode(profile: AppearanceProfile) {
   if (profile.effectSource && window.electronAPI?.localAppearance) {
     const result = await window.electronAPI.localAppearance({ action: 'compile-effect', source: profile.effectSource, files: profile.effectFiles });
     if (result?.error) throw Object.assign(new Error(result.error), { diagnostics: result.diagnostics });
+    if (profile.wallpaper && !result?.layers?.includes('DesktopWallpaper'))
+      throw Object.assign(new Error('appearance_build_failed'), {
+        diagnostics: [{ file: 'effects.tsx', message: 'Export DesktopWallpaper for a standalone wallpaper.' }],
+      });
   }
   if (!profile.shell || profile.shell.language === 'html') return;
   const compiler = await import('typescript');

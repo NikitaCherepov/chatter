@@ -1,24 +1,56 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { subscribePermissions, type ThemeAccess } from '../lib/theme-permissions';
 import type { ScreenDisplay } from '../../main/effect-desktop';
 import { APPEARANCE_STYLE_EVENT, getAppearancePreview } from '../lib/appearance-runtime';
 import type { DesktopClient, DisplayLayer } from '../lib/desktop-runtime';
-import { DesktopLayer } from './DesktopLayer';
+import { DesktopContext, DesktopLayer } from './DesktopLayer';
+
+// undefined follows the active extensions, null leaves Windows in charge.
+export const WallpaperChoice = createContext<string | null | undefined>(undefined);
 
 function subscribe(listener: () => void) {
   window.addEventListener(APPEARANCE_STYLE_EVENT, listener);
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
 
-export function EffectDisplays({ runtime, desktop, layers, access, children, widget }: {
+export function EffectDisplays({ runtime, desktop, layers, access, children, widget, name, id, standalone }: {
+  id: string; name: string; standalone?: boolean;
   runtime: DesktopClient; desktop: boolean; layers: string[]; widget?: boolean; access: ThemeAccess;
   children: (display: ScreenDisplay, layer: DisplayLayer) => ReactNode;
 }) {
   const allowed = useSyncExternalStore(subscribePermissions, () => access.allowed('desktop'));
-  const preview = useSyncExternalStore(subscribe, getAppearancePreview) && !widget;
+  const denied = useSyncExternalStore(subscribePermissions, () => access.denied('desktop'));
+  const preview = useSyncExternalStore(subscribe, getAppearancePreview) && !widget && !standalone;
+  const workspace = useContext(DesktopContext)!;
+  const choice = useContext(WallpaperChoice);
+  const offers = !preview && layers.includes('DesktopWallpaper');
+  useLayoutEffect(() => {
+    if (offers) return workspace.offerWallpaper({ client: runtime, name, widget: !!widget, standalone, denied, selected: false });
+  }, [workspace, runtime, offers, name, widget, standalone]);
+  const winner = useSyncExternalStore(workspace.subscribe, () =>
+    workspace.wallpaperSources().find(item => !item.denied && !item.standalone)?.client === runtime);
+  const selected = offers && (choice === undefined ? winner : !widget && choice === id);
+  useLayoutEffect(() => {
+    if (offers) workspace.updateWallpaper(runtime, denied, selected);
+  }, [workspace, runtime, offers, denied, selected, name, widget, standalone]);
+  const visible = useMemo(() => layers.filter(layer => layer === 'DesktopWallpaper' ? selected : !standalone),
+    [layers, selected, standalone]);
+  const needsDesktop = desktop && visible.some(layer => layer === 'DesktopWallpaper' || layer === 'DesktopOverlay');
+  // An independently selected background only needs monitor geometry. Window
+  // movements must not invalidate its simulation or expose unrelated surfaces.
+  const client = useMemo<DesktopClient>(() => {
+    if (!standalone) return runtime;
+    let signature = '';
+    return { controllerToken: runtime.controllerToken, setScreens(state) {
+      const next = state?.desktop ? JSON.stringify(state.displays) : '';
+      if (next === signature) return;
+      signature = next;
+      runtime.setScreens(state?.desktop ? { ...state, windows: [], slots: {}, widgets: {}, tracking: false } : undefined, false);
+    } };
+  }, [standalone, runtime]);
   useEffect(() => {
-    if (!preview && desktop && window.electronAPI?.platform === 'win32') void access.request('desktop');
-  }, [access, desktop, preview]);
+    if (!preview && needsDesktop && window.electronAPI?.platform === 'win32') void access.request('desktop');
+  }, [access, needsDesktop, preview]);
   if (preview) return null;
-  return <DesktopLayer client={runtime} desktop={desktop && allowed} layers={layers}>{children}</DesktopLayer>;
+  return <DesktopLayer client={client} desktop={needsDesktop && allowed} layers={visible}>{children}</DesktopLayer>;
 }

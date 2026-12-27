@@ -7,7 +7,7 @@ import { readAnimationPreferences } from '../lib/animation-preferences';
 import { animationOptions, APP_SETTING_KEYS } from '../lib/app-settings-fields';
 import type { ChatLayoutProfile } from '../lib/chat-layout-schema';
 import type { ChatLayouts } from '../lib/chat-layout-service';
-import { useVirtualRows, VirtualRowsContext } from './VirtualRows';
+import { ExtensionPanel } from './ExtensionHeader';
 import {ThemeEffectsControls} from './ThemeEffectsControls';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { useSettingsQueries } from '../lib/useSettingsQueries';
@@ -69,6 +69,7 @@ import { lazyView } from './LazyView';
 
 const ChatLayoutPanel = lazyView(() => import('./ChatLayoutPanel').then(m => m.ChatLayoutPanel));
 const WidgetsPanel = lazyView(() => import('./WidgetsPanel').then(m => m.WidgetsPanel));
+const WallpaperPanel = lazyView(() => import('./WallpaperPanel').then(m => m.default));
 const ThemePermissions = lazyView(() => import('./ThemePermissions').then(m => m.ThemePermissions));
 const AppearancePanel = lazyView(() => import('./AppearancePanel').then(m => m.AppearancePanel));
 const GlobalMemorySettings = lazyView(() => import('./GlobalMemorySettings').then(m => m.GlobalMemorySettings));
@@ -108,6 +109,7 @@ const CharacterCardImportDialog = lazyView(() => import('./CharacterCardImportDi
 const sectionPreloads: Partial<Record<Section, () => void>> = {
   chatLayout: ChatLayoutPanel.preload,
   widgets: WidgetsPanel.preload,
+  wallpapers: WallpaperPanel.preload,
   themes: AppearancePanel.preload,
   themePermissions: ThemePermissions.preload,
   shells: AppearancePanel.preload,
@@ -220,14 +222,6 @@ function WindowsStartupSetting() {
   );
 }
 
-function ThemesPanel({ children }: { children: React.ReactNode }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const viewport = useVirtualRows(scroller, 'themes', true);
-  return <div ref={scroller} className={s.panel}>
-    <VirtualRowsContext.Provider value={viewport}>{children}</VirtualRowsContext.Provider>
-  </div>;
-}
-
 type LocalVoicePackageAction = { modelId: DownloadableSpeechId } & (
   { action: 'install'; activeAtStart: string } | { action: 'cancel' | 'remove' }
 );
@@ -251,13 +245,14 @@ export function SettingsModal({
   const queryClient = useQueryClient();
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
-  const [section, setSection] = useState<Section>(initialAppearanceDraft ? (initialAppearanceDraft.shell ? 'shells' : 'themes')
+  const [section, setSection] = useState<Section>(initialAppearanceDraft ? (initialAppearanceDraft.wallpaper ? 'wallpapers' : initialAppearanceDraft.shell ? 'shells' : 'themes')
     : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
   const [importedProfile, setImportedProfile] = useState<AppearanceProfile>();
   const profileDraft = importedProfile ?? initialAppearanceDraft;
   const openImportedProfile = (profile: AppearanceProfile) => {
-    setImportedProfile(profile);
-    setSection(profile.shell ? 'shells' : 'themes');
+    setImportedProfile(profile.wallpaper ? undefined : profile);
+    setSection(profile.wallpaper ? 'wallpapers' : profile.shell ? 'shells' : 'themes');
+    if (profile.wallpaper) toast.info(t('settings.extensions.importedWallpaper'));
     selectTarget();
   };
   const { panelRef, selectTarget, unavailable } = useSettingsSearchTarget(section);
@@ -1852,18 +1847,7 @@ export function SettingsModal({
       caption={'v' + (window.electronAPI?.appVersion || '')} preloads={sectionPreloads} panelRef={panelRef}
       searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))}
       assistant={<SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
-      panelHeader={<>
-        {unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
-        {(section === 'themes' || section === 'chatLayout') && (
-          <header className={`${s.panelTitle} ${s.appearanceHeader}`}>
-            <span>{t('settings.app.layout.appearance')}</span>
-            <SegmentedControl label={t('settings.app.layout.appearance')} value={section}
-              options={[{ value: 'themes', label: t('settings.sections.themes') },
-                { value: 'chatLayout', label: t('chatLayout.title') }]}
-              onChange={value => selectSettingsSection(value === 'chatLayout' ? 'chatLayout' : 'themes')} />
-          </header>
-        )}
-      </>}
+      panelHeader={unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
       panel={<>
           {section === 'account' && (
             <div className={`${s.panel} ${a.accountPanel}`}>
@@ -2714,80 +2698,83 @@ export function SettingsModal({
           )}
 
           {section === 'widgets' && <WidgetsPanel key={widgetProjectId} initialProjectId={widgetProjectId} onArrange={onClose}/>}
+          {section === 'wallpapers' && <WallpaperPanel />}
           {section === 'chatLayout' && (
             <div className={s.panel}>
+              <div className={s.panelTitle}>{t('chatLayout.title')}</div>
               <ChatLayoutPanel layouts={chatLayouts} initialProfileId={layoutProfileId} onEdit={onEditLayout} />
             </div>
           )}
           {section === 'themePermissions' && <ThemePermissions scope={appScope} />}
           {section === 'themes' && (
-            <ThemesPanel>
-              <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
-                <h3>{t('settings.app.theme')}</h3>
-                <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
-                  {themeOptions.map(option => (
-                    <button type="button" key={option.value} aria-pressed={themePreference === option.value}
-                      onClick={() => handleThemeChange(option.value)}>
-                      <span className={appLayout.preview} data-mode={option.value} aria-hidden="true">
-                        <i /><i />
-                        {option.value === 'schedule' && <Icon name="calendar" size={16} />}
-                      </span>
-                      <span>{option.label}</span>
-                    </button>
-                  ))}
-                </div>
-                {themePreference === 'schedule' && (
-                  <>
-                    <div className={appLayout.themeHours}>
-                      {(['light', 'dark'] as const).map(mode => {
-                        const label = t(mode === 'light' ? 'settings.app.themeLightFrom' : 'settings.app.themeDarkFrom');
-                        return (
-                          <div key={mode} className={appLayout.themeTime} role="group" aria-label={label}>
-                            <span className={s.fieldLabel}>{label}</span>
-                            <TimePicker value={themeSchedule[mode]}
-                              hourLabel={t('settings.app.themeHour')}
-                              minuteLabel={t('settings.app.themeMinute')}
-                              onChange={value => {
-                                const next = { ...themeSchedule, [mode]: value };
-                                setThemeScheduleState(next);
-                                saveAppLocalSetting(mode === 'light' ? 'lightFrom' : 'darkFrom', value);
-                              }} />
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <p className={appLayout.hint}>{t('settings.app.themeScheduleHelp')}</p>
-                  </>
-                )}
-              </section>
-
-              <section className={settingsRows.group}>
-                <h3>{t('settings.app.animations.title')}</h3>
-                {(['modalAnimation', 'sendAnimation'] as const).map(field => (
-                  <div key={field} className={[settingsRows.row, appLayout.animationRow].join(' ')} data-settings-field={field}>
-                    <span className={settingsRows.label}>{t(APP_SETTING_KEYS[field])}</span>
-                    <SegmentedControl accent label={t(APP_SETTING_KEYS[field])} value={animations[field]}
-                      options={animationOptions(field, t)} onChange={value => {
-                        try { saveAppLocalSetting(field, value); }
-                        catch { toast.error(t('settings.toasts.saveSettingFailed')); }
-                      }} />
+            <ExtensionPanel section="themes">
+              <AppearancePanel initialDraft={profileDraft?.shell || profileDraft?.wallpaper ? undefined : profileDraft}
+                onImportOther={openImportedProfile} onShellPreview={onAppearancePreview}>
+                <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
+                  <h3>{t('settings.app.theme')}</h3>
+                  <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
+                    {themeOptions.map(option => (
+                      <button type="button" key={option.value} aria-pressed={themePreference === option.value}
+                        onClick={() => handleThemeChange(option.value)}>
+                        <span className={appLayout.preview} data-mode={option.value} aria-hidden="true">
+                          <i /><i />
+                          {option.value === 'schedule' && <Icon name="calendar" size={16} />}
+                        </span>
+                        <span>{option.label}</span>
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </section>
+                  {themePreference === 'schedule' && (
+                    <>
+                      <div className={appLayout.themeHours}>
+                        {(['light', 'dark'] as const).map(mode => {
+                          const label = t(mode === 'light' ? 'settings.app.themeLightFrom' : 'settings.app.themeDarkFrom');
+                          return (
+                            <div key={mode} className={appLayout.themeTime} role="group" aria-label={label}>
+                              <span className={s.fieldLabel}>{label}</span>
+                              <TimePicker value={themeSchedule[mode]}
+                                hourLabel={t('settings.app.themeHour')}
+                                minuteLabel={t('settings.app.themeMinute')}
+                                onChange={value => {
+                                  const next = { ...themeSchedule, [mode]: value };
+                                  setThemeScheduleState(next);
+                                  saveAppLocalSetting(mode === 'light' ? 'lightFrom' : 'darkFrom', value);
+                                }} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <p className={appLayout.hint}>{t('settings.app.themeScheduleHelp')}</p>
+                    </>
+                  )}
+                </section>
 
-              <ThemeEffectsControls visualOnly />
-              <AppearancePanel initialDraft={profileDraft?.shell ? undefined : profileDraft}
-                onImportOther={openImportedProfile} onShellPreview={onAppearancePreview} />
-            </ThemesPanel>
+                <section className={settingsRows.group}>
+                  <h3>{t('settings.app.animations.title')}</h3>
+                  {(['modalAnimation', 'sendAnimation'] as const).map(field => (
+                    <div key={field} className={[settingsRows.row, appLayout.animationRow].join(' ')} data-settings-field={field}>
+                      <span className={settingsRows.label}>{t(APP_SETTING_KEYS[field])}</span>
+                      <SegmentedControl accent label={t(APP_SETTING_KEYS[field])} value={animations[field]}
+                        options={animationOptions(field, t)} onChange={value => {
+                          try { saveAppLocalSetting(field, value); }
+                          catch { toast.error(t('settings.toasts.saveSettingFailed')); }
+                        }} />
+                    </div>
+                  ))}
+                </section>
+
+                <ThemeEffectsControls visualOnly />
+              </AppearancePanel>
+            </ExtensionPanel>
           )}
           {section === 'shells' && (
-            <ThemesPanel key="shells">
-              <div className={s.panelTitle}>{t('settings.sections.shells')}</div>
+            <ExtensionPanel section="shells">
               <AppearancePanel shells initialDraft={profileDraft?.shell ? profileDraft : undefined}
-                onImportOther={openImportedProfile} onShellPreview={onAppearancePreview} />
-              <ThemePackagesSetting />
-              <ThemeEffectsControls />
-            </ThemesPanel>
+                onImportOther={openImportedProfile} onShellPreview={onAppearancePreview}>
+                <ThemePackagesSetting />
+                <ThemeEffectsControls />
+              </AppearancePanel>
+            </ExtensionPanel>
           )}
           {section === 'app' && (
             <div className={s.panel}>

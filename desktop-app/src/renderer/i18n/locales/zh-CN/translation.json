@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "壁纸将保存至“本地”。你可以自行决定何时应用和更新。",
+    "shareHelp": "已保存的壁纸将连同代码和资源一起上传到服务器。草稿会保留在此设备上。",
+    "auto": "来自扩展",
+    "autoHelp": "优先使用当前主题的壁纸，其次使用第一个带壁纸的小组件。如果都没有，则保留 Windows 背景。",
+    "system": "Windows 背景",
+    "systemHelp": "关闭 Chatter 的所有壁纸。主题、小组件及其交互元素仍会正常运行。",
+    "sources": "共有 {{count}} 个可用的壁纸来源。自动选择将使用“{{name}}”。",
+    "source": "自动选择将使用“{{name}}”。",
+    "standalone": "我的壁纸",
+    "themes": "已安装主题中的壁纸",
+    "themesHelp": "仅使用桌面背景，保留 Chatter 的当前外观。",
+    "add": "添加壁纸",
+    "archive": "导入 ZIP",
+    "export": "下载 ZIP",
+    "help": "Chatter 运行时，所选背景会显示在所有屏幕的桌面图标后方。",
+    "live": "动态壁纸",
+    "preview": "预览",
+    "hide": "隐藏预览",
+    "proposal": "动态壁纸提案",
+    "proposalHelp": "仅更改桌面背景。预览只在 Chatter 内显示。",
+    "confirm": "要删除“{{name}}”及其草稿吗？",
+    "confirmText": "如果正在使用此壁纸，将恢复 Windows 背景。",
+    "wrongType": "此文件用于更改 Chatter 外观。请前往“主题”或“外壳”查找已导入的草稿。",
+    "missingExport": "请从 effects.tsx 导出 DesktopWallpaper。",
+    "mediaError": "无法打开壁纸。请检查文件格式和内容。",
+    "unsupported": "Windows 版 Chatter 支持桌面壁纸。",
+    "accessTitle": "允许使用桌面壁纸吗？",
+    "accessText": "“{{name}}”可以在 Windows 图标后方绘制内容并使用屏幕尺寸。",
+    "permission": "运行此代码需要桌面访问权限。可在“权限”中启用。",
+    "unavailable": "Windows 无法在桌面图标后方创建背景图层。请重新选择壁纸。",
+    "busy": "正在加载壁纸…",
+    "retry": "重新选择",
+    "invalid": "此壁纸不可用。请选择其他背景。"
+  },
   "toolActivity": {
     "labels": {
       "readPage": "读取网页",
@@ -317,11 +352,27 @@
         "ai": "AI 对话",
         "automation": "自动化",
         "access": "数据与访问",
+        "extensions": "扩展",
         "application": "应用"
       }
     },
     "title": "设置",
+    "extensions": {
+      "mixedWallpaperAccess": "用于单独运行壁纸。主题启用时，其壁纸会使用该主题的桌面权限。",
+      "themePreferences": "配色、动画和特效",
+      "shellPreferences": "程序库、特效和声音",
+      "themes": "更改颜色、字体、聊天背景和特效，保留熟悉的 Chatter 布局。",
+      "shells": "外壳会替换整个 Chatter 界面，可重新排列聊天列表、消息和工具。",
+      "widgets": "添加时钟、角色或其他交互式扩展。小组件可以在 Chatter 中和桌面上独立运行，不受主题影响。",
+      "wallpapers": "选择图片、视频或动画作为桌面背景。壁纸显示在应用窗口后方。",
+      "themePermissions": "设置各个主题、小组件和动态壁纸的访问权限。",
+      "importedWallpaper": "草稿已添加到动态壁纸。",
+      "activeWallpaper": "使用中",
+      "wallpaperAccess": "获取显示器尺寸，在 Windows 桌面图标后方绘制背景。"
+    },
     "sections": {
+      "themePermissions": "权限",
+      "wallpapers": "动态壁纸",
       "themes": "主题",
       "shells": "外壳",
       "browser": "浏览器",
@@ -2727,17 +2778,17 @@
       },
       "widgets": {
         "title": "灯光触手可及",
-        "body": "向机器人请求灯光开关、定时器或音乐播放器。在“设置”→“小组件”下添加。在此处试用开关，然后拖动圆点，将小组件移到顶部栏或消息框旁。",
+        "body": "向机器人请求灯光开关、定时器或音乐播放器。在“设置 → 扩展 → 小组件”下添加。在此处试用开关，然后拖动圆点，将小组件移到顶部栏或消息框旁。",
         "light": "灯光",
         "drag": "拖动圆点以移动小组件"
       },
       "themes": {
         "title": "用你自己的话描述主题",
-        "body": "让机器人创建一个使用像素字体的夜间城市主题。应用前先预览。在“外观”设置中查找更多主题。"
+        "body": "让机器人创建一个使用像素字体的夜间城市主题。应用前先预览。在“设置 → 扩展 → 主题”中查找更多主题。"
       },
       "shells": {
         "title": "如果你的聊天变成游戏会怎样？",
-        "body": "Shell 会改变整个界面。让机器人打造一个复古终端或供朋友使用的扑克桌。试试这里的示例，或在设置中探索 Shells。按 {{keyName}} + Alt + Backspace 返回聊天。"
+        "body": "Shell 会改变整个界面。让机器人打造一个复古终端或供朋友使用的扑克桌。试试这里的示例，或在以下位置查看“设置 → 扩展 → 外壳”。按 {{keyName}} + Alt + Backspace 返回聊天。"
       },
       "helper": {
         "title": "询问操作指引",
@@ -3297,9 +3348,9 @@
       "incompatible": "房间使用的游戏版本不同。请所有参与者在设置中检查外壳更新。如果版本相同，请开始新一局。",
       "resume": "打开草稿",
       "shellCatalogHint": "外壳将保存到此设备。你可以自行决定何时启用和更新。",
-      "local": "本机",
-      "mine": "我的备份",
-      "catalog": "共享",
+      "local": "本地",
+      "mine": "我的",
+      "catalog": "商店",
       "upload": "上传到服务器",
       "preparingArchive": "正在准备归档…",
       "savingLocal": "正在保存到设备…",
@@ -3323,8 +3374,8 @@
       "downloaded": "在此设备上",
       "anonymous": "作者",
       "usage": "已使用 {{used}}/{{limit}} · 每个 ZIP {{archive}}",
-      "noPublic": "尚无发布内容。请从“我的备份”分享你的作品。",
-      "noPrivate": "前往“在此设备上”，然后从卡片菜单选择“上传到服务器”。",
+      "noPublic": "商店暂时没有作品。你可以通过“我的”发布作品。",
+      "noPrivate": "在“本地”的卡片菜单中选择“上传到服务器”。",
       "uploadHelp": "保存包含代码和资源的私密副本？主题存储中的草稿和个人文件会保留在此设备上。",
       "updateHelp": "要用此已保存版本替换你的备份吗？已发布的版本和其他用户的副本将保持不变。",
       "publishHelp": "所有服务器用户都将看到你的名字，并可下载该主题（包括其代码和资源）。请先检查是否包含隐私数据。",
@@ -3334,14 +3385,14 @@
       "errors": {
         "theme_draft_invalid": "无法读取草稿。请在项目文件夹中修复它，或将你的副本设为独立副本后重新添加原始版本。",
         "theme_author_required": "发布前，请在账号设置中填写名称。名称会显示在共享目录中。",
-        "theme_quota": "主题、外壳和组件的空间不足。请释放空间或联系管理员提高共享配额。",
+        "theme_quota": "扩展空间不足。请释放空间或联系管理员提高共享配额。",
         "transfer_interrupted": "传输中断。请检查连接并重试。",
         "theme_oversize": "ZIP 文件超出服务器上传限制。",
-        "theme_public_limit": "你已有 10 个公开主题。请先取消发布一个。",
+        "theme_public_limit": "发布数量已达上限。请先取消发布一个项目。",
         "theme_changed": "备份已更改或被删除。请获取最新版本，或上传单独的副本。",
         "theme_missing": "此版本已不可用。请刷新列表。",
-        "theme_invalid": "无法验证此 ZIP。请检查项目文件，并将背景保存在主题内。",
-        "upgrade": "请更新 Chatter 服务器以使用主题库。本地主题仍可使用。"
+        "theme_invalid": "无法验证压缩包。请检查项目文件并将所有媒体文件包含在压缩包中。",
+        "upgrade": "请更新 Chatter 服务器以使用商店。本地扩展仍可使用。"
       }
     },
     "materialReducedNotice": "系统已启用“降低透明度”：当前填充为不透明（100%），模糊已关闭。你的设置已保留，禁用此模式后将恢复。",

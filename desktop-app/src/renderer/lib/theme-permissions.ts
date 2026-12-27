@@ -25,6 +25,11 @@ export async function themeCodeVersion(profile: Pick<AppearanceProfile, 'effectS
 export function permissionIdentity(scope: string, id: string, version: string): Identity {
   return { key: 'chatter_theme_permissions:' + JSON.stringify([scope, id]), version };
 }
+// Publishing only a theme's background does not grant desktop rights to the
+// rest of the theme. A dedicated wallpaper has no other execution mode.
+export function wallpaperPermissionId(profile: AppearanceProfile): string {
+  return profile.wallpaper ? profile.id : 'wallpaper:' + profile.id;
+}
 function read({ key, version }: Identity): Grants {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
@@ -82,6 +87,9 @@ export class ThemeAccess {
   prompt = (surface?: number) => surface === undefined || surface === this.owners.values().next().value ? this.pending : undefined;
   allowed(kind: ThemePermission) {
     return this.decisions.get(kind) === true;
+  }
+  denied(kind: ThemePermission) {
+    return this.decisions.get(kind) === false;
   }
   async request(kind: Request, canPrompt = true): Promise<boolean> {
     if (!this.owners.size) return false;

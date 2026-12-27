@@ -42,8 +42,11 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
   const section = (id: string, handler: NonNullable<RequestAdapter['request']>): RequestAdapter => ({ requests: () => settingsOperations(id, t), request: handler });
   const safe = (operationCurrent: () => boolean) => () => { if (!current() || !operationCurrent() || userId == null) throw new Error('settings_scope_changed'); };
   const themes = async (guard: () => void) => { guard(); const result = await fetchAppearance(undefined, false); guard(); return result; };
-  const summarizeThemes = (data: LocalAppearanceSnapshot) => ({ revision: data.appearance.revision, activeId: data.appearance.activeId,
-    profiles: data.appearance.profiles.map(({ id, name, revision }) => ({ id, name, revision })), workspace: data.workspace });
+  const summarizeThemes = ({ appearance, workspace }: LocalAppearanceSnapshot) => ({
+    revision: appearance.revision, activeId: appearance.activeId,
+    profiles: appearance.profiles.filter(p => !p.wallpaper).map(({ id, name, revision }) => ({ id, name, revision })),
+    workspace: { ...workspace, profiles: workspace.profiles.filter(p => !p.wallpaper), drafts: workspace.drafts.filter(p => !p.wallpaper) },
+  });
   const decode = (value: string) => Uint8Array.from(atob(value), character => character.charCodeAt(0));
   return {
     ...Object.fromEntries(Object.entries({...createCoreSettingsRequests(context),...createAutomationSettingsRequests(context),...createConnectionSettingsRequests(context),...createImportSettingsRequests(context)}).map(([id,handler])=>[id,section(id,handler)])),
@@ -202,6 +205,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
       if (operation === 'readDraft' || operation === 'previewDraft') {
         if (!draftExists) throw new Error('appearance_not_found');
         const draft = operation === 'previewDraft' ? await readLocalDraft(id) : parseAppearanceProfile(await localAppearance('read-draft', { id })); guard();
+        if (operation === 'previewDraft' && draft.wallpaper) throw new Error('ui_wallpaper_preview_only');
         return { result: { profile: draft }, afterReply: operation === 'previewDraft' ? () => { if (current()) previewAppearance(draft, id); } : undefined };
       }
       if (operation === 'exportTheme') {
@@ -212,6 +216,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
       }
       if (operation !== 'activateTheme' && !profile) throw new Error('appearance_not_found');
       if (operation === 'activateTheme' && id !== null && !profile) throw new Error('appearance_not_found');
+      if (operation === 'activateTheme' && profile?.wallpaper) throw new Error('ui_wallpaper_preview_only');
       const action = operation === 'activateTheme' ? 'activate' : operation === 'deleteTheme' ? 'delete' : operation === 'rollbackTheme' ? 'rollback' : null;
       if (!action) throw new Error('settings_bad_request');
       if (observedThemeRevision === null) throw new Error('settings_read_required');

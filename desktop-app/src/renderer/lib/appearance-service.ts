@@ -10,8 +10,10 @@ import {
 import { carryDraftPermissions } from './theme-permissions';
 import { validateAppearanceCode } from './appearance-validation';
 import { previewAppearance, queueShellReturnHint } from './appearance-runtime';
+import { THEME_ARCHIVE_BYTES } from './appearance-project';
 import type { AppearanceWorkspace, LocalAppearanceSnapshot, LibraryUpdate } from '../../main/local-appearance';
 export type AppearanceCommand =
+  | { action: 'wallpaper'; id?: string | null; revision: number }
   | { action: 'save'; profile: AppearanceProfile; apply: boolean; keepShell?: boolean; libraryUpdate?: LibraryUpdate }
   | { action: 'activate'; id: string | null; revision: number; keepShell?: boolean }
   | { action: 'delete' | 'rollback'; id: string; revision: number };
@@ -34,10 +36,30 @@ export async function localAppearance(
     throw new Error(message);
   }
 }
+export async function uploadAppearanceImage(file: File): Promise<{ image: string }> {
+  if (file.size > 8 * 1024 * 1024) throw Error('appearance_image_invalid');
+  const base64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(new Error('appearance_image_invalid'));
+    reader.readAsDataURL(file);
+  });
+  return localAppearance('image', { base64 });
+}
+export async function exportProfile(profile: AppearanceProfile) {
+  const bytes = await localAppearance('export-bundle', { id: profile.id });
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = profile.id + '.zip';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 export const draftStatusKey = ['appearance-draft'] as const;
 export function useDraftTimes() {
   return useQuery({
     queryKey: [...draftStatusKey, 'times'],
+    staleTime: Infinity, // AppearanceController invalidates this when the workspace changes.
     queryFn: async () => (await localAppearance('draft-times')).times as Record<string, number>,
     networkMode: 'always',
     retry: false,
@@ -115,9 +137,9 @@ export async function fetchAppearance(
 export async function updateAppearance(
   command: AppearanceCommand,
 ): Promise<LocalAppearanceSnapshot> {
-  if (command.action === 'save' && command.apply) await validateAppearanceCode(command.profile);
+  if (command.action === 'save' && (command.apply || command.profile.wallpaper)) await validateAppearanceCode(command.profile);
   const snapshot: LocalAppearanceSnapshot = await localAppearance('change', { command });
-  if ((command.action === 'activate' && !command.keepShell) || (command.action === 'save' && command.apply && !command.keepShell)
+  if ((command.action === 'activate' && !command.keepShell) || (command.action === 'save' && command.apply && !command.keepShell && !command.profile.wallpaper)
       || (command.action === 'rollback' && command.id === snapshot.appearance.activeId)) {
     queueShellReturnHint(snapshot.appearance);
   }
@@ -143,8 +165,8 @@ export function summarizeLocalAppearance(workspace: AppearanceWorkspace, kind?: 
   const activeShellId = profiles.some(item => item.id === activeId && item.shell) ? activeId : null;
   const activeAppearanceId = activeShellId ? workspace.baseId ?? null : activeId;
   const selected = (item: { shell?: boolean }) => item.shell === (kind === 'shell');
-  const describe = ({ id, name }: { id: string; name?: string }) => ({ id, name, kind });
-  return { ...paths, kind, activeAppearanceId, activeShellId,
+  const describe = ({ id, name, wallpaper }: { id: string; name?: string; wallpaper?: true }) => ({ id, name, kind, ...(wallpaper && { wallpaper }) });
+  return { ...paths, kind, activeAppearanceId, activeShellId, wallpaperId: workspace.wallpaperId,
     activeId: kind === 'shell' ? activeShellId : activeAppearanceId,
     profiles: profiles.filter(selected).map(describe),
     drafts: drafts.filter(selected).slice(0, 128).map(describe),
@@ -173,15 +195,16 @@ export async function executeAppearanceWorkspace(
     };
     return { error: error.data?.error ?? error.message, diagnostics: error.diagnostics ?? error.data?.diagnostics };
   }
-  if (payload.checkOnly === true) return { status: 'valid', kind, id: profile.id, name: profile.name };
+  const project = { kind, id: profile.id, name: profile.name, ...(profile.wallpaper && { wallpaper: true }) };
+  if (payload.checkOnly === true) return { status: 'valid', ...project };
   if (!onProposal) throw new Error('appearance_desktop_not_ready');
   onProposal(profile);
   return {
     status: 'proposed',
-    kind,
-    id: profile.id,
-    name: profile.name,
-    message: 'Sent for user preview and explicit application. Files remain a draft.',
+    ...project,
+    message: profile.wallpaper
+      ? 'Sent for user preview and approval as a live desktop wallpaper. The chat theme stays unchanged.'
+      : 'Sent for user preview and explicit application. Files remain a draft.',
   };
 }
 export function useAppearance() {
@@ -191,7 +214,9 @@ export function useAppearance() {
   const query = useQuery({
     queryKey: key,
     queryFn: () => fetchAppearance(user?.ui_settings?.appearance, Boolean(user)),
-    staleTime: 60_000,
+    // The local workspace has a live watcher and mutations supply a fresh snapshot.
+    // Mounting a settings section must not rescan every saved project.
+    staleTime: Infinity,
   });
   useEffect(() => {
     if (user && query.data && !query.data.workspace.migrationComplete) void query.refetch({ cancelRefetch: false });
@@ -230,9 +255,18 @@ export function useAppearance() {
     baseId,
     change: mutation.mutateAsync,
     saving: mutation.isPending,
+    importBundle: async (file: File): Promise<AppearanceProfile> => {
+      if (file.size > THEME_ARCHIVE_BYTES) throw new Error('appearance_archive_limit');
+      const profile = await localAppearance('import-bundle', { data: new Uint8Array(await file.arrayBuffer()) });
+      await client.invalidateQueries({ queryKey: key });
+      return profile;
+    },
     manage: async (action: string, payload: Record<string, unknown> = {}) => {
       const result = await localAppearance(action, payload);
-      await client.invalidateQueries({ queryKey: key });
+      if (['prepare', 'import-bundle', 'choose-directory', 'write-draft'].includes(action)) {
+        await client.invalidateQueries({ queryKey: key });
+        void client.invalidateQueries({ queryKey: draftStatusKey });
+      }
       return result;
     },
     previewDraft: previewLocalDraft,

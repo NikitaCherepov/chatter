@@ -13,9 +13,11 @@ export const themeLimits = {
   archive: THEME_ARCHIVE_BYTES,
 };
 const pageSize = 24;
+type ProjectKind = 'theme' | 'widget' | 'wallpaper';
 
 // Only inspect the project. Never execute it, fetch dependencies or expose its source in listings.
-async function inspectBundle(data: Buffer, widget: boolean) {
+async function inspectBundle(data: Buffer, kind: ProjectKind) {
+  const widget = kind === 'widget';
   let total = 0, assets = 0, assetBytes = 0, textBytes = 0;
   const videos = new Set<string>();
   let videoBytes = 0;
@@ -71,6 +73,7 @@ async function inspectBundle(data: Buffer, widget: boolean) {
   }
   const profile = parseAppearanceProfile(manifest);
   const { name, light, dark, geometry, materials, shell, background, fonts } = profile;
+  if (Boolean(profile.wallpaper) !== (kind === 'wallpaper')) throw Error();
   const video = videos.size > 0;
   if (widget && (!shell || video)) throw Error();
   const usedVideos = new Set<string>();
@@ -100,14 +103,18 @@ async function inspectBundle(data: Buffer, widget: boolean) {
   }
   return { name, preview: JSON.stringify({ light, dark, geometry, materials, cover, language: shell?.language, dependencies,
     ...(profile.effectSource && { hasEffectCode: true }),
+    ...(profile.wallpaper && { wallpaper: true }),
     ...(widget && { widget: true }), ...(video && { video: true }),
     background: { ...background, type: background.image ? 'solid' : background.type, image: '' } }) };
 }
 
-type Entry = { id: string; version: string; published: string | null; widget: number | null };
+// Flags are stored in the version's preview. Existing entries have neither flag for ordinary themes and shells.
+const projectKind = `CASE WHEN json_extract(v.preview, '$.wallpaper') = 1 THEN 'wallpaper'
+  WHEN json_extract(v.preview, '$.widget') = 1 THEN 'widget' ELSE 'theme' END`;
+type Entry = { id: string; version: string; published: string | null; kind: ProjectKind };
 function ownerEntry(user: number, version: string) {
   const row = db.prepare(`SELECT id, current_version AS version, public_version AS published,
-      json_extract(v.preview, '$.widget') AS widget
+      ${projectKind} AS kind
     FROM theme_library JOIN theme_versions v ON v.version = current_version WHERE user_id = ? AND current_version = ?`).get(user, version) as Entry | undefined;
   if (!row) throw Error('theme_changed');
   return row;
@@ -119,21 +126,21 @@ function usage(user: number) {
     .get(user) as { bytes: number; publications: number };
 }
 
-export function listThemes(user: number, catalog: boolean, offset: number, kind?: 'shell' | 'appearance' | 'widget') {
+export function listThemes(user: number, catalog: boolean, offset: number, kind?: 'shell' | 'appearance' | 'widget' | 'wallpaper') {
   // Filter the selected version before pagination: the public copy may differ from the private one.
-  // Older desktops request the mixed gallery and would treat widgets as shells.
-  const filter = kind === 'widget' ? "AND json_extract(v.preview, '$.widget') = 1"
-    : "AND json_extract(v.preview, '$.widget') IS NULL" +
-      (kind ? ` AND json_extract(v.preview, '$.language') IS ${kind === 'shell' ? 'NOT ' : ''}NULL` : '');
+  // A mixed request only includes ordinary themes and shells.
+  const project = kind === 'widget' || kind === 'wallpaper' ? kind : 'theme';
+  const filter = kind === 'shell' || kind === 'appearance'
+    ? ` AND json_extract(v.preview, '$.language') IS ${kind === 'shell' ? 'NOT ' : ''}NULL` : '';
   const rows = db.prepare(`SELECT l.id, v.version, v.name, v.bytes, v.preview,
       l.user_id = ? AS mine, l.public_version AS published, u.name AS author,
       ${catalog ? 'l.published_at' : 'v.saved_at'} AS updated
     FROM theme_library l JOIN theme_versions v ON v.version = l.${catalog ? 'public_version' : 'current_version'}
     JOIN users u ON u.id = l.user_id
     WHERE ${catalog ? "l.public_version IS NOT NULL AND u.status = 'approved'" : 'l.user_id = ?'}
-    ${filter}
+    AND ${projectKind} = ?${filter}
     ORDER BY updated DESC, l.id LIMIT ? OFFSET ?`)
-    .all(user, ...(catalog ? [] : [user]), pageSize + 1, offset) as any[];
+    .all(user, ...(catalog ? [] : [user]), project, pageSize + 1, offset) as any[];
   return { items: rows.slice(0, pageSize).map(row => ({ ...row, mine: Boolean(row.mine), preview: JSON.parse(row.preview) })),
     more: rows.length > pageSize, usage: usage(user), limits: themeLimits };
 }
@@ -142,11 +149,12 @@ export function listThemes(user: number, catalog: boolean, offset: number, kind?
 export function themeVersions(user: number, ids: string[]) {
   if (!ids.length || ids.length > 64 || ids.some(id => !/^[a-f0-9-]{36}$/i.test(id))) throw Error('theme_invalid');
   return db.prepare(`SELECT l.id, v.version, l.public_version AS published, json_extract(v.preview, '$.language') AS language,
-      json_extract(v.preview, '$.hasEffectCode') AS hasEffectCode
+      json_extract(v.preview, '$.hasEffectCode') AS hasEffectCode, json_extract(v.preview, '$.wallpaper') AS wallpaper
     FROM theme_library l JOIN users u ON u.id = l.user_id
     JOIN theme_versions v ON v.version = CASE WHEN l.user_id = ? THEN l.current_version
       WHEN u.status = 'approved' THEN l.public_version END
-    WHERE l.id IN (SELECT value FROM json_each(?))`).all(user, JSON.stringify(ids));
+    WHERE l.id IN (SELECT value FROM json_each(?))`).all(user, JSON.stringify(ids))
+    .map(({ wallpaper, ...entry }: any) => wallpaper ? { ...entry, wallpaper } : entry);
 }
 
 export function downloadTheme(user: number, version: string) {
@@ -165,14 +173,14 @@ function prune(id: string) {
     UNION SELECT public_version FROM theme_library WHERE id = ? AND public_version IS NOT NULL)`).run(id, id, id);
 }
 
-export async function uploadTheme(user: number, data: Buffer, previous?: string, publication?: string, widget = false) {
+export async function uploadTheme(user: number, data: Buffer, previous?: string, publication?: string, kind: ProjectKind = 'theme') {
   if (!Buffer.isBuffer(data) || !data.length) throw Error('theme_invalid');
   if (data.length > themeLimits.archive) throw Error('theme_oversize');
   let meta: Awaited<ReturnType<typeof inspectBundle>>;
-  try { meta = await inspectBundle(data, widget); } catch { throw Error('theme_invalid'); }
+  try { meta = await inspectBundle(data, kind); } catch { throw Error('theme_invalid'); }
   return db.transaction(() => {
     const old = previous && ownerEntry(user, previous);
-    if (old && Boolean(old.widget) !== widget) throw Error('theme_changed');
+    if (old && old.kind !== kind) throw Error('theme_changed');
     // A card can refresh an existing publication only. Recheck both versions inside the write lock.
     if (publication !== undefined && (!old || !old.published || old.published !== publication))
       throw Error('theme_changed');

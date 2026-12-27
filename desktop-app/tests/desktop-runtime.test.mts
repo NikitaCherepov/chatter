@@ -26,6 +26,24 @@ test('message transforms are scoped to their chat surface even with identical bu
   assert.deepEqual(calls, [[2, 8, { x: 10 }], [1], [2, 8, null]]);
 });
 
+test('switching a wallpaper theme off and back leaves only live automatic sources', () => {
+  const runtime = new DesktopRuntime();
+  const offer = (name, widget = false) => {
+    const client = { controllerToken: name, setScreens() {} };
+    const release = runtime.offerWallpaper({ client, name, widget, denied: false, selected: false });
+    runtime.updateWallpaper(client, false, true);
+    return release;
+  };
+  const sources = () => runtime.wallpaperSources().map(item => item.name);
+  offer('tram', true);
+  const disable = offer('shore');
+  assert.deepEqual(sources(), ['shore', 'tram']);
+  disable();
+  assert.deepEqual(sources(), ['tram']);
+  offer('shore');
+  assert.deepEqual(sources(), ['shore', 'tram']);
+});
+
 test('a passive wallpaper keeps its controller alive without hiding local objects', () => {
   const { effectRuntime } = createRequire(import.meta.url)('../src/renderer/lib/native-effect-runtime');
   const runtime = effectRuntime({}, {});
@@ -92,17 +110,29 @@ test('desktop clients share a lazy session and only authorized clients see deskt
   a.detach();
   assert.deepEqual(calls.at(-1), [token, 'desktop', ['b']]);
   assert.equal(closed, 1);
-  b.detach();
+  // With no other overlay client, changing just the wallpaper must preserve the input document.
+  const overlay = runtime.snapshot()[0].host;
+  const withWallpaper = ['DesktopOverlay', 'DesktopWallpaper'];
+  runtime.connect(b.client, true, withWallpaper);
+  assert.deepEqual(layers(), withWallpaper);
+  runtime.connect(b.client, true, ['DesktopOverlay']);
   await Promise.resolve();
-  assert.equal(closed, 2);
+  assert.deepEqual(layers(), ['DesktopOverlay']);
+  assert.equal(runtime.snapshot()[0].host, overlay);
+  const detach = runtime.connect(b.client, true, withWallpaper);
+  assert.deepEqual(layers(), withWallpaper);
+  assert.equal(runtime.snapshot()[0].host, overlay);
+  detach();
+  await Promise.resolve();
+  assert.equal(closed, 4);
   assert.equal(subscriptions, 1);
   receive(frame); // Last desktop frame still in transit after switching to workspace only.
-  assert.equal(opened, 2);
+  assert.equal(opened, 4);
   local.detach();
   assert.equal(subscriptions, 0);
   assert.deepEqual(calls.at(-1), [token, 'stop']);
   receive(frame);
-  assert.equal(opened, 2);
+  assert.equal(opened, 4);
 });
 
 test('a down delivered to Chatter hits the attached display zone once without a prior hover', () => {

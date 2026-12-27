@@ -9,7 +9,6 @@ import {
   appearanceMotionValues,
   type AppearanceMotion,
   parseAppearanceProfile,
-  parseAppearanceSettings,
   type AppearanceProfile,
   type AppearanceSettings,
 } from './appearance-schema';
@@ -144,16 +143,18 @@ export function configureAppearance(
   resolveImage: (url: string) => string,
   baseId?: string | null,
 ) {
-  try {
-    settings = parseAppearanceSettings(value);
-  } catch {
-    settings = DEFAULT_APPEARANCE;
-  }
-  nativeProfile = settings.profiles.find(p => p.id === baseId && !p.shell) ?? null;
+  // The local store and fetchAppearance already validate these immutable
+  // snapshots. Preserve the running theme when only the library changes.
+  const before = currentAppearance();
+  const base = nativeProfile;
+  settings = value;
+  nativeProfile = settings.profiles.find(p => p.id === baseId && !p.shell && !p.wallpaper) ?? null;
+  if (base === nativeProfile && before === currentAppearance() && resolveImage === imageUrl) return;
   imageUrl = resolveImage;
   refreshAppearance();
 }
 export function previewAppearance(value: AppearanceProfile | null, draft?: string) {
+  if (value?.wallpaper) throw Error('appearance_kind_mismatch');
   preview = value ? { profile: parseAppearanceProfile(value), draft } : null;
   refreshAppearance();
   for (const fn of subscribers) fn();

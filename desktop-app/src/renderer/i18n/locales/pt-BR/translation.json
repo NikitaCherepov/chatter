@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "Os papéis de parede ficam em “Locais”. Você decide quando usá-los e atualizá-los.",
+    "shareHelp": "O papel de parede salvo será enviado ao servidor com seu código e recursos. Os rascunhos ficarão neste dispositivo.",
+    "auto": "Das extensões",
+    "autoHelp": "Usa o papel de parede do tema atual ou o do primeiro widget que tiver um. Se nenhum estiver disponível, mantém o fundo do Windows.",
+    "system": "Fundo do Windows",
+    "systemHelp": "Desativa todos os papéis de parede do Chatter. Os temas, widgets e seus elementos interativos continuarão funcionando.",
+    "sources": "Há {{count}} fontes de papel de parede disponíveis. A seleção automática usa “{{name}}”.",
+    "source": "A seleção automática usa “{{name}}”.",
+    "standalone": "Meus papéis de parede",
+    "themes": "Papéis de parede dos temas instalados",
+    "themesHelp": "Use apenas o fundo da área de trabalho e mantenha a aparência atual do Chatter.",
+    "add": "Adicionar papel de parede",
+    "archive": "Importar ZIP",
+    "export": "Baixar ZIP",
+    "help": "O fundo escolhido aparece atrás dos ícones em todas as telas enquanto o Chatter estiver em execução.",
+    "live": "Papel de parede animado",
+    "preview": "Prévia",
+    "hide": "Ocultar prévia",
+    "proposal": "Sugestão de papel de parede animado",
+    "proposalHelp": "Apenas o fundo da área de trabalho mudará. A prévia fica dentro do Chatter.",
+    "confirm": "Excluir “{{name}}” e seu rascunho?",
+    "confirmText": "Se este papel de parede estiver ativo, o fundo do Windows será restaurado.",
+    "wrongType": "Este arquivo altera a aparência do Chatter. O rascunho importado está em Temas ou Interfaces.",
+    "missingExport": "Exporte DesktopWallpaper de effects.tsx.",
+    "mediaError": "Não foi possível abrir o papel de parede. Confira o formato e o conteúdo do arquivo.",
+    "unsupported": "Os papéis de parede estão disponíveis no Chatter para Windows.",
+    "accessTitle": "Permitir papel de parede?",
+    "accessText": "“{{name}}” pode desenhar atrás dos ícones do Windows e usar as dimensões das telas.",
+    "permission": "Esse código exige acesso à área de trabalho. Você pode ativá-lo em Permissões.",
+    "unavailable": "O Windows não conseguiu criar uma camada de fundo atrás dos ícones da área de trabalho. Selecione o papel de parede novamente.",
+    "busy": "Carregando papel de parede…",
+    "retry": "Selecionar novamente",
+    "invalid": "Este papel de parede está indisponível. Escolha outro fundo."
+  },
   "toolActivity": {
     "labels": {
       "readPage": "Leitura da página",
@@ -317,11 +352,27 @@
         "ai": "Conversas com IA",
         "automation": "Automação",
         "access": "Dados e acesso",
+        "extensions": "Extensões",
         "application": "Aplicativo"
       }
     },
     "title": "Configurações",
+    "extensions": {
+      "mixedWallpaperAccess": "Para usar o papel de parede separadamente. Enquanto o tema estiver ativo, o papel de parede usará a permissão de acesso à área de trabalho do tema.",
+      "themePreferences": "Cores, animações e efeitos",
+      "shellPreferences": "Bibliotecas, efeitos e som",
+      "themes": "Altere cores, fontes, o fundo da conversa e efeitos mantendo o layout habitual do Chatter.",
+      "shells": "Uma interface substitui por completo a do Chatter e pode reorganizar as conversas, as mensagens e as ferramentas.",
+      "widgets": "Adicione um relógio, um personagem ou outra extensão interativa. Os widgets funcionam no Chatter e na área de trabalho com qualquer tema.",
+      "wallpapers": "Escolha uma imagem, um vídeo ou uma animação como fundo da área de trabalho, atrás das janelas dos aplicativos.",
+      "themePermissions": "Escolha o que cada tema, widget e papel de parede animado pode acessar.",
+      "importedWallpaper": "Rascunho adicionado aos papéis de parede animados.",
+      "activeWallpaper": "Ativo",
+      "wallpaperAccess": "Ler as dimensões dos monitores e desenhar o fundo atrás dos ícones do Windows."
+    },
     "sections": {
+      "themePermissions": "Permissões",
+      "wallpapers": "Papéis de parede animados",
       "themes": "Temas",
       "shells": "Interfaces",
       "browser": "Navegador",
@@ -2727,17 +2778,17 @@
       },
       "widgets": {
         "title": "Luzes na ponta dos dedos",
-        "body": "Peça ao bot um interruptor de luz, temporizador ou reprodutor de música. Adicione-o em Configurações → Widgets. Experimente o interruptor aqui e arraste os pontos para mover o widget para o cabeçalho ou para ao lado da caixa de mensagem.",
+        "body": "Peça ao bot um interruptor de luz, temporizador ou reprodutor de música. Adicione-o em Configurações → Extensões → Widgets. Experimente o interruptor aqui e arraste os pontos para mover o widget para o cabeçalho ou para ao lado da caixa de mensagem.",
         "light": "Luz",
         "drag": "Arraste o widget pelos pontos"
       },
       "themes": {
         "title": "Um tema com suas palavras",
-        "body": "Peça ao bot para criar um tema de cidade à noite com fonte pixelada. Visualize antes de aplicar. Encontre mais temas em Configurações de Aparência."
+        "body": "Peça ao bot para criar um tema de cidade à noite com fonte pixelada. Visualize antes de aplicar. Encontre mais temas em Configurações → Extensões → Temas."
       },
       "shells": {
         "title": "E se o seu chat virasse um jogo?",
-        "body": "Um shell muda toda a interface. Peça ao bot para criar um terminal retrô ou uma mesa de pôquer para os amigos. Experimente os exemplos aqui ou explore Shells nas configurações. Pressione {{keyName}} + Alt + Backspace para voltar ao chat."
+        "body": "Um shell muda toda a interface. Peça ao bot para criar um terminal retrô ou uma mesa de pôquer para os amigos. Experimente os exemplos aqui ou explore Configurações → Extensões → Interfaces. Pressione {{keyName}} + Alt + Backspace para voltar ao chat."
       },
       "helper": {
         "title": "Peça orientações",
@@ -3297,9 +3348,9 @@
       "incompatible": "A sala usa outra versão do jogo. Todos devem verificar nas configurações se há atualizações da interface. Se as versões forem iguais, iniciem uma nova partida.",
       "resume": "Abrir rascunho",
       "shellCatalogHint": "A interface será salva no dispositivo. Você decide quando ativá-la e atualizá-la.",
-      "local": "No dispositivo",
-      "mine": "Meus backups",
-      "catalog": "Compartilhados",
+      "local": "Locais",
+      "mine": "Meus projetos",
+      "catalog": "Loja",
       "upload": "Enviar para o servidor",
       "preparingArchive": "Preparando arquivo…",
       "savingLocal": "Salvando no dispositivo…",
@@ -3323,8 +3374,8 @@
       "downloaded": "Neste dispositivo",
       "anonymous": "Autor",
       "usage": "{{used}} de {{limit}} usados · {{archive}} por ZIP",
-      "noPublic": "Nenhuma publicação ainda. Compartilhe seu trabalho em Meus backups.",
-      "noPrivate": "Acesse Neste dispositivo e escolha Enviar para o servidor no menu do cartão.",
+      "noPublic": "A loja está vazia. Publique seu trabalho em “Meus projetos”.",
+      "noPrivate": "Em “Locais”, escolha “Enviar para o servidor” no menu do cartão.",
       "uploadHelp": "Salvar uma cópia privada com o código e os recursos? Rascunhos e arquivos pessoais do armazenamento de temas ficam neste dispositivo.",
       "updateHelp": "Substituir seu backup por esta versão salva? A publicação e as cópias de outros usuários permanecem inalteradas.",
       "publishHelp": "Todos os usuários do servidor verão seu nome e poderão baixar o tema, incluindo o código e os recursos. Verifique se há dados privados antes.",
@@ -3334,14 +3385,14 @@
       "errors": {
         "theme_draft_invalid": "Não foi possível ler o rascunho. Corrija-o na pasta do projeto ou torne sua cópia independente e adicione o original novamente.",
         "theme_author_required": "Para publicar, defina seu nome nas configurações da conta. Ele aparecerá no catálogo.",
-        "theme_quota": "Não há espaço para temas, interfaces e widgets. Libere espaço ou peça ao administrador para aumentar a cota compartilhada.",
+        "theme_quota": "Não há espaço para extensões. Libere espaço ou peça ao administrador para aumentar a cota compartilhada.",
         "transfer_interrupted": "Transferência interrompida. Verifique a conexão e tente novamente.",
         "theme_oversize": "O ZIP excede o limite de upload do servidor.",
-        "theme_public_limit": "Você já tem 10 temas públicos. Despublique um primeiro.",
+        "theme_public_limit": "O limite de publicações foi atingido. Retire um projeto da loja antes de publicar outro.",
         "theme_changed": "O backup foi alterado ou excluído. Obtenha a versão mais recente ou envie uma cópia separada.",
         "theme_missing": "Esta versão não está mais disponível. Atualize a lista.",
-        "theme_invalid": "Não foi possível validar este ZIP. Verifique os arquivos do projeto e salve o plano de fundo dentro do tema.",
-        "upgrade": "Atualize seu servidor Chatter para usar a biblioteca de temas. Os temas locais continuam disponíveis."
+        "theme_invalid": "Não foi possível verificar o arquivo. Confira os arquivos do projeto e inclua todas as mídias.",
+        "upgrade": "Atualize o servidor do Chatter para usar a loja. As extensões locais continuam disponíveis."
       }
     },
     "materialReducedNotice": "A transparência reduzida está ativada pelo sistema: o preenchimento está atualmente opaco (100%) e o desfoque está desligado. Sua configuração é preservada e retorna quando este modo for desativado.",

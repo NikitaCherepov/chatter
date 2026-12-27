@@ -1,3 +1,4 @@
+import { DESKTOP_LAYERS, EXTENSION_CHOICES, WALLPAPER_GUIDE } from './extension-documentation';
 import {THEME_NOTIFICATIONS_GUIDE} from './theme-notifications-documentation';
 import {DESKTOP_SESSIONS_GUIDE} from './theme-desktop-sessions-documentation';
 import {CHANNELS_GUIDE, CUSTOM_TOOLS_GUIDE, CUSTOM_TOOL_GUIDANCE} from './theme-custom-tools-documentation';
@@ -31,14 +32,20 @@ For images, use files the user provided for this task or search the web for exis
 
 Resolve paths from state.directory and state.draftsDirectory. Use IDs in state.profiles and state.drafts only to avoid collisions or locate an explicitly requested project. Check the exact new draft path before writing. For an edit, read only the requested project's files and preserve unrelated work. Never scan .saved.`;
 
-const APPEARANCE_GUIDE = `# Chatter app themes · Settings → Appearance → Themes
+const APPEARANCE_GUIDE = `# Chatter themes and live wallpapers · Settings → Extensions
 
-Style the standard Chatter interface with theme.json and optional styles.css. Colors, wallpaper, fonts, density, corners and motion are part of an appearance. For custom screens, games or interactive controls use get_shell_docs.
+${EXTENSION_CHOICES}
+
+For a standalone desktop wallpaper, follow docs/live-wallpapers.md in state.directory. Use wallpaper:true in theme.json. For a combined theme and wallpaper, omit this flag and export DesktopWallpaper alongside the theme's effects. See docs/native-effects.md for the effects SDK.
+
+${DESKTOP_LAYERS}
 
 ${WORKSPACE_FILES}
 
+## Style the existing Chatter interface
+
 1. For a new theme choose an unused ID and copy template.json to .drafts/<id>/theme.json. For an edit keep the requested theme's ID and revision. If the user asks for the current theme, state.activeAppearanceId identifies it (null means standard), even under an active shell.
-2. Set id to the folder name and give the theme a name. Start with light and dark palettes. Each has background, text and accent in #RRGGBB. Keep text readable. For optional settings and allowed ranges read docs/appearance.json. For wallpaper use background.type "image" and background.image with an HTTPS URL or a file in assets/ (PNG, JPEG, WebP or GIF up to 8 MiB). For a silent looping wallpaper set background.type "video" and background.image "assets/city.mp4" (local MP4 or WebM up to 1 GiB, prefer H.264 or VP9). Use position and dim as for images. Keep the file in the project, never inline it in JSON or CSS. ZIP transfers are limited to 256 MiB and uploads also share the account storage quota with shells. Keep unrelated settings intact.
+2. Set id to the folder name and give the theme a name. Start with light and dark palettes. Each has background, text and accent in #RRGGBB. Keep text readable. For optional settings and allowed ranges read docs/appearance.json. For a chat background use background.type "image" and background.image with an HTTPS URL or a file in assets/ (PNG, JPEG, WebP or GIF up to 8 MiB). For a silent looping chat video set background.type "video" and background.image "assets/city.mp4" (local MP4 or WebM up to 1 GiB, prefer H.264 or VP9). Use position and dim as for images. Keep the file in the project, never inline it in JSON or CSS. ZIP transfers are limited to 256 MiB. Themes, shells, widgets and wallpapers share the account storage quota. Keep unrelated settings intact.
 3. Keep the shell field absent. No component, scripts, SDK imports or packages are needed. Leave .saved and .state.json to Chatter.
 4. Check the sample chat with inspect_ui({action:"open",surface:"shell",id,dark:false}) and dark:true. Check reasoning, work log, streaming and final text. Close each session. See docs/testing-ui.md.
 5. Validate with suggest_appearance({id,checkOnly:true}), then offer suggest_appearance({id}). The user chooses whether to save or apply. Publishing is a separate manual action.
@@ -120,9 +127,9 @@ Example:
     .chat-item.active .chat-title { font-weight: 700; }
 `;
 
-const SHELL_START = `# Chatter shells · Settings → Shells
+const SHELL_START = `# Chatter shells · Settings → Extensions → Shells
 
-A shell replaces the workspace with a custom UI, such as a bar, a game or an interactive dashboard. For a palette or wallpaper in the native UI use get_theme_docs. state.activeShellId identifies the active shell. state.activeAppearanceId is the native theme remembered underneath.
+A shell replaces the workspace with a custom UI, such as a bar, a game or an interactive dashboard. For the chat background or desktop wallpaper use get_theme_docs. state.activeShellId identifies the active shell. state.activeAppearanceId is the native theme remembered underneath.
 
 ## Start here
 
@@ -207,7 +214,7 @@ Backgrounds use assets/image.png (PNG/JPEG/WebP/GIF ≤8 MiB) or external HTTPS.
 // Keep the root handbook for people opening the directory and older servers with a single tool pair.
 export const THEME_README = `# Local Chatter themes and shells
 
-Native styling uses template.json and docs/appearance.md. For custom interfaces read docs/shells.md for the full SDK index.
+Native styling uses template.json and docs/appearance.md. For custom interfaces read docs/shells.md for the full SDK index. For an independent desktop background see docs/live-wallpapers.md. For standalone interactive objects use get_widget_docs. Manage access in Settings → Extensions → Permissions.
 On servers without suggest_shell, use suggest_appearance for both.
 
 ${SHELL_START}
@@ -220,6 +227,7 @@ ${SHELL_LIMITS}`;
 
 export const THEME_GUIDES: Record<string, string> = {
   'appearance.md': APPEARANCE_GUIDE,
+  'live-wallpapers.md': WALLPAPER_GUIDE,
   'shared-sdk.md': `# Shared hooks for native themes, shells and widgets
 
 Import named hooks from '@chatter/ui'. In effects.tsx these hooks are also globals.
@@ -253,11 +261,13 @@ These are the supported @chatter/ui exports in effects.tsx. The applied main win
 
 Use tools only for requested behavior. A native theme's first service request, including a catalog read, asks for tool access for this controller session. Declining gives runtime_access_denied and leaves drawing enabled. Normal server checks and confirmations still apply. The default scope is the main chat. Pass {scope:'account'} for account operations. Never poll a command or repeat it on render. No raw Electron, settings, message or microphone bridge is available to effects.
 `,
-  'native-effects.md': `# Ordinary themes · visual effects
+  'native-effects.md': `# Visual effects for themes and widgets
+
+${DESKTOP_LAYERS}
 
 For shared hooks, activity, playback, persistence and invoking tools from Runtime see docs/shared-sdk.md.
 
-Merge these optional fields into a copy of template.json. Use existing project files or add your own assets first. Leave shell absent. The preview, reduced motion and visual effects setting also apply here.
+For an ordinary theme, merge these optional fields into a copy of template.json. Use existing project files or add your own assets first. Leave shell absent. For a standalone effect widget, keep the widget manifest from get_widget_docs and skip to effects.tsx. The preview, reduced motion and visual effects setting also apply here.
 
 {
   "effects": [
@@ -370,10 +380,10 @@ In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor
       const origin = area ? { x: area.x + Math.max(0, area.width - width - 24), y: area.y + Math.max(0, area.height - height - 24) } : undefined
 
 - publish keeps the last snapshot. When a particle system empties, publish one final empty frame before skipping idle updates. If desktop access is off, leave room for the entire effect inside the window, including below the emitter.
-- Export DesktopOverlay or DesktopWallpaper only for requested desktop effects. Either opts into shared mode. On Windows an applied theme or active widget requests desktop access unless permission is saved for this account, project and code version. The user can revoke access in Theme and widget permissions. Preview and refusal leave in-app drawing available. The tray can pause and resume the current session. A wallpaper alone keeps SharedRuntime running while in-app SpatialObject and WorldView stay local. For desktop projections and window-control requests, export DesktopOverlay.
-- For SpatialObject and WorldView, export the same view as WindowOverlay and DesktopOverlay and let the SDK choose the projection. Keep one simulation clock in SharedRuntime with useFrame and publish its state. Each view draws that state. Only raw drawings such as independent canvases need to select a rendering path with world.status().desktop.
-- With permission DesktopOverlay renders once per monitor over its workArea, including over Chatter. scene.view.id is the display id there. Keep each view transparent, clip to its own viewport and pass through input. useInteraction accepts at most 8 regions up to 256 × 256 CSS px there. Never cover native controls. The main controller can keep animating while hidden. Normal visibility rules still apply to privileged hooks.
-- For live wallpaper behind desktop icons, export function DesktopWallpaper() from effects.tsx. It is an optional passive view on each full display (including the taskbar area), with the same desktop permission and shared controller. Use useScene() for width, height and view.x/y in screen coordinates. For a panorama draw at global x = view.x + localX, y = view.y + localY. Do not use interaction hooks here. Use DesktopOverlay with small hit targets for foreground objects. A wallpaper can be opaque. Never put an opaque wallpaper in DesktopOverlay. Only available on Windows with a compatible desktop host. It disappears when disabled and does not change Windows settings. Also provide Background for the chat or for preview. Keep expensive scenery static, animate small details, respect reducedMotion.
+- Export DesktopOverlay or DesktopWallpaper only for requested desktop effects. Either opts into shared mode. On Windows an applied theme or active widget requests desktop access unless permission is saved for this account, project and code version. The user can revoke access in Settings → Extensions → Permissions. Preview and refusal leave in-app drawing available. The tray can pause and resume the current session. A wallpaper alone keeps SharedRuntime running while in-app SpatialObject and WorldView stay local. For desktop projections and window-control requests, export DesktopOverlay.
+- For SpatialObject, export the same view as WindowOverlay and DesktopOverlay and let the SDK choose the projection. Keep one simulation clock in SharedRuntime with useFrame and publish its state. Each view draws that state. Only raw drawings such as independent canvases need to select a rendering path with world.status().desktop.
+- With permission DesktopOverlay renders once per monitor over its workArea, including over Chatter and other apps. Use a clipping owner for desktop scenes as shown below. scene.view.id is the display id there. Keep each view transparent, clip to its own viewport and pass through input. useInteraction accepts at most 8 regions up to 256 × 256 CSS px there. Never cover native controls. The main controller can keep animating while hidden. Normal visibility rules still apply to privileged hooks.
+- DesktopWallpaper paints behind icons on each full display. See docs/live-wallpapers.md for a standalone project, per-monitor coordinates and source selection. A theme can pair this passive layer with Background for the chat. Each serves a separate purpose.
 - Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles or text. Handle disappearances, minimization, overlaps and changes of monitor. Each desktop widget has its own logical windowId, rectangle and anchors, even when multiple widgets share a single monitor surface. Use the widget's peer for channels. Moving a desktop widget between monitors preserves its running instance. Changing placement can remount it. Disabling desktop effects leaves the user's desktop widgets running.
 
 ## One view across Chatter and displays
@@ -404,6 +414,7 @@ Use the same component for a theme, an effects widget, or a named overlay of a d
     }
     export function WindowOverlay() {
       const id = useShared<{id:number}>()?.id
+      // Leave depth and elevation on auto so higher windows can cover the marker.
       return id == null ? null : <SpatialObject ref={actor} id="marker" anchor={id}
         position={{ x: 8, y: -30 }} width={30} height={30} anchorLoss="hold" draggable
         onInteraction={e => { if (e.type === 'click') actor.current?.resetPosition() }}>
@@ -428,7 +439,7 @@ Use the same component for a theme, an effects widget, or a named overlay of a d
 - onCollision={hit => ...} signals a newly crossed edge, including motion of the obstacle. Optional collisions={{ kind: 'window' }} filters by kind. properties and excludeSelf also work. Contacts use rectangular bounds and skip self-published objects by default. Local views without the controller only see local anchors. The handler decides whether to stop, bounce or ignore. No automatic gravity or movement.
 - draggable manages the offset. onInteraction(event) runs in the owning view and receives type, x, y, dx, dy and position in world units. Avoid adding the same delta again. Changing the React key remounts an object. Simulation and persistent data still belong in the controller.
 
-WorldView projects a screen rectangle into a WindowOverlay or DesktopOverlay. Export the same component on both to draw the part intersecting each display, with a fallback inside Chatter when desktop drawing is unavailable. Omit DesktopOverlay for in-app drawing only. Child React state belongs to that projection. Keep object state in SharedRuntime. Set interaction to an event name to receive down, drag, up, cancel, click, enter and leave via useEvent in the controller. Position and total deltas are in world units. The usual hit area limits apply. Keep the view mounted during a gesture. Use AttachedWindow separately for window-local clipping behind other apps.
+WorldView projects a screen rectangle into a WindowOverlay or DesktopOverlay. Export the same component on both to draw the part intersecting each display, with a fallback inside Chatter when desktop drawing is unavailable. Omit DesktopOverlay for in-app drawing only. Child React state belongs to that projection. Keep object state in SharedRuntime. Set interaction to an event name to receive down, drag, up, cancel, click, enter and leave via useEvent in the controller. Position and total deltas are in world units. The usual hit area limits apply. Keep the view mounted during a gesture. WorldView alone in DesktopOverlay has no window clipping. For portable objects prefer SpatialObject. This example stays inside Chatter.
 
     import React from 'react'
     import { WorldView, useEvent, useShared, publish } from '@chatter/ui'
@@ -448,7 +459,7 @@ WorldView projects a screen rectangle into a WindowOverlay or DesktopOverlay. Ex
         <div style={{ width:'100%', height:'100%', background:'teal', borderRadius:'50%' }} />
       </WorldView>
     }
-    export { View as WindowOverlay, View as DesktopOverlay }
+    export { View as WindowOverlay }
 
 ## Public objects across themes and widgets
 
@@ -480,7 +491,7 @@ A widget card has one entry, App.tsx. Import defineWidget from @chatter/ui and e
 
 ## Controlling an external window on Windows
 
-Only implement these actions when requested. In SharedRuntime, use the temporary id of a kind === 'external' entry from world.windows(). The applied theme or active widget needs DesktopOverlay, active desktop tracking and separate window control permission. Keep Chatter visible for a new prompt. In the tray, only an existing grant works. Never retry a denial. Both permissions can be revoked in Theme and widget permissions. Preview and inspect_ui cannot control windows.
+Only implement these actions when requested. In SharedRuntime, use the temporary id of a kind === 'external' entry from world.windows(). The applied theme or active widget needs DesktopOverlay, active desktop tracking and separate window control permission. Keep Chatter visible for a new prompt. In the tray, only an existing grant works. Never retry a denial. Both permissions can be revoked in Settings → Extensions → Permissions. Preview and inspect_ui cannot control windows.
 
 - await world.moveWindow(id, {x,y}) requests the top left of the visible frame in global screen DIPs. Negative coordinates are valid. Chatter keeps part of the title bar reachable. Maximized windows cannot move.
 - await world.minimizeWindow(id) requests minimization, including for a maximized window with a minimize button. System surfaces, tool windows and disabled windows are not supported.
@@ -513,13 +524,34 @@ For a drag handle inside AttachedWindow in DesktopOverlay, keep the same windowI
 
 ## Attaching a decoration to a window
 
+For an interactive desktop scene behind app windows, wrap its canvas or SVG. Use the work area coordinates of the current display. Call useInteraction in a child of the wrapper so manually defined hit areas inherit its clipping. This example gives each display a small independent lamp.
+
+    import React from 'react'
+    import { AttachedWindow, useInteraction } from '@chatter/ui'
+
+    function Lamp() {
+      const [lit, setLit] = React.useState(false)
+      useInteraction(() => ({ x: 24, y: 30, width: 32, height: 32 }), e => {
+        if (e.type === 'click') setLit(v => !v)
+      })
+      return <svg width={80} height={80}>
+        <circle cx={40} cy={46} r={16} fill={lit ? '#ffb62e' : '#334155'} />
+      </svg>
+    }
+
+    export function DesktopOverlay() {
+      return <AttachedWindow windowId="desktop"><Lamp /></AttachedWindow>
+    }
+
+This keeps the scene on the exposed desktop. Test by moving an unrelated small window across it and then maximizing that window. Covered objects should disappear and covered controls should stop receiving clicks. For a passive background behind icons use DesktopWallpaper instead.
+
 AttachedWindow takes a temporary windowId from world.windows() and x,y in screen DIPs relative to that window's top left. Child units are DIPs. Keep the offsets local while the window moves. A missing windowId passes children through in layer coordinates.
 
 For animated decorations in DesktopOverlay, supply width and height covering the entire drawing from x,y, including overflow and motion. The host can skip painting it on other displays while keeping it mounted. These dimensions do not resize the children. For example, a border extending 40 DIPs on every side of a w by h window uses <AttachedWindow windowId={id} x={-40} y={-40} width={w+80} height={h+80}>. Omit the dimensions if the extent is unknown.
 
 - For items on a message or composer, use WindowOverlay and the owning windowId. Only the matching window draws the attachment. Windows handles clipping and movement. For scrolling content prefer Attached in ContentOverlay.
-- For items extending outside a window, render AttachedWindow in DesktopOverlay. Negative offsets are fine. The host tracks motion separately from publish(), hides missing or minimized owners and masks higher window rectangles, including partial overlap. Nonrectangular and transparent windows are approximate. A drag or free flight can use an unbound layer.
-- Pass a descendant ref to useInteraction for automatic hit testing. For manual rectangles return windowId alongside the viewport coordinates. Keep the hook mounted through a gesture. Draw in one layer at a time.
+- For items extending outside a window, render AttachedWindow in DesktopOverlay. Negative offsets are fine. The host tracks motion separately from publish(), hides missing or minimized owners and masks higher window rectangles, including partial overlap. Nonrectangular and transparent windows are approximate. For a drag or free flight use SpatialObject with depth="auto".
+- Pass a descendant ref to useInteraction for automatic hit testing. For manual rectangles inside AttachedWindow use viewport coordinates. Keep the hook mounted through a gesture. Draw in one layer at a time.
 
     export function SharedRuntime() {
       const anchors = useWorld();
@@ -706,7 +738,7 @@ Export Runtime to enable the global emit and useEvent functions. Use publish for
 
 ## Pointer interaction and navigation
 
-Use useInteraction(ref, handler) on a small DOM or SVG element, or useInteraction(() => rect, handler) for canvas drawings. Return a local {x,y,width,height} in viewport CSS pixels or null while absent. Chatter handles scrolling. Each layer supports up to 64 targets, each up to 512 by 512 CSS pixels. Keep these areas clear of text and controls. Native buttons and inputs take priority. Wheel scrolling passes through.
+Use useInteraction(ref, handler) on a small DOM or SVG element, or useInteraction(() => rect, handler) for canvas drawings. Return a local {x,y,width,height} in viewport CSS pixels or null while absent. Chatter handles scrolling. In-app layers support up to 64 targets of 512 × 512 CSS pixels each. DesktopOverlay supports 8 targets of 256 × 256 each. DesktopWallpaper is passive. Keep these areas clear of text and controls. Native buttons and inputs take priority. Wheel scrolling passes through.
 
 The handler receives {type,x,y,dx,dy,buttons}. Track enter and leave for hover. On down remember your starting position. During drag, dx and dy are total CSS pixel offsets from down. Release on up or cancel. A short press produces click after up. Use refs for transient movement.
 
@@ -784,7 +816,7 @@ Use local background-image with background-size cover/contain/auto/100% 100%, ba
 Decorative ::before and ::after work on .message-assistant, .message-user, .reasoning, .work-log, .composer, .sidebar, .chat-header, .model-select, .context-usage, .new-chat, .avatar, .tool-call, .tools-panel, .settings-header, .settings-nav and .settings-item. They are absolute, empty and ignore clicks. Width and height up to 256px, top/right/bottom/left -48..96px.
 Use up to 16 @keyframes definitions, each with 2..24 increasing integer percentages (from and to allowed). Supported paint properties are color, background-color, border-color, box-shadow, text-shadow. For decorations and outgoing message arrivals also use opacity 0..1 and transform with translateX/translateY up to ±32px, rotate in degrees or scale 0.5..1.5. CSS animation syntax is name duration [easing] [infinite or 1..9] [alternate], 150ms..60s. No arbitrary CSS or JavaScript.
 `,
-  'shells.md': [SHELL_START, SHELL_SHORTCUTS, REUSE_GUIDE, SHELL_INDEX, SHELL_LIMITS].join('\n\n'),
+  'shells.md': [EXTENSION_CHOICES, SHELL_START, SHELL_SHORTCUTS, REUSE_GUIDE, SHELL_INDEX, SHELL_LIMITS].join('\n\n'),
   'packages.md': THEME_PACKAGES_GUIDE,
   'testing-ui.md': UI_TESTING_GUIDE,
  'ui-components.md': `# Optional Chatter UI components

@@ -1,4 +1,39 @@
 {
+  "desktopWallpaper": {
+    "catalogHint": "Duvar kâğıtları Yerel sekmesine kaydedilir. Ne zaman uygulayıp güncelleyeceğinize siz karar verirsiniz.",
+    "shareHelp": "Kaydedilen duvar kâğıdı, kodu ve kaynaklarıyla sunucuya yüklenir. Taslaklar bu cihazda kalır.",
+    "auto": "Eklentilerden",
+    "autoHelp": "Önce geçerli temanın, ardından duvar kâğıdı olan ilk widget’ın arka planı kullanılır. İkisi de yoksa Windows arka planı korunur.",
+    "system": "Windows arka planı",
+    "systemHelp": "Tüm Chatter duvar kâğıtlarını devre dışı bırak. Temalar, widget’lar ve etkileşimli öğeleri çalışmaya devam eder.",
+    "sources": "{{count}} duvar kâğıdı kaynağı mevcut. Otomatik seçimde “{{name}}” kullanılır.",
+    "source": "Otomatik seçimde “{{name}}” kullanılır.",
+    "standalone": "Duvar kâğıtlarım",
+    "themes": "Yüklü temaların duvar kâğıtları",
+    "themesHelp": "Yalnızca masaüstü arka planını kullanın ve Chatter’ın mevcut görünümünü koruyun.",
+    "add": "Duvar kâğıdı ekle",
+    "archive": "ZIP içe aktar",
+    "export": "ZIP indir",
+    "help": "Chatter çalışırken seçilen arka plan tüm ekranlarda simgelerin arkasında görünür.",
+    "live": "Canlı duvar kâğıdı",
+    "preview": "Önizle",
+    "hide": "Önizlemeyi gizle",
+    "proposal": "Canlı duvar kâğıdı önerisi",
+    "proposalHelp": "Yalnızca masaüstü arka planı değişecek. Önizleme Chatter içinde kalır.",
+    "confirm": "“{{name}}” ve taslağı silinsin mi?",
+    "confirmText": "Bu duvar kâğıdı etkinse Windows arka planına dönülür.",
+    "wrongType": "Bu dosya Chatter’ın görünümünü değiştirir. İçe aktarılan taslağı Temalar veya Arayüzler bölümünde bulabilirsiniz.",
+    "missingExport": "DesktopWallpaper öğesini effects.tsx dosyasından dışa aktarın.",
+    "mediaError": "Duvar kâğıdı açılamadı. Dosya biçimini ve içeriğini kontrol edin.",
+    "unsupported": "Masaüstü duvar kâğıtları Windows için Chatter’da kullanılabilir.",
+    "accessTitle": "Masaüstü duvar kâğıdına izin verilsin mi?",
+    "accessText": "“{{name}}” Windows simgelerinin arkasında çizim yapabilir ve ekran boyutlarını kullanabilir.",
+    "permission": "Bu kodu çalıştırmak için masaüstü erişimi gerekir. İzinler bölümünden etkinleştirebilirsiniz.",
+    "unavailable": "Windows, masaüstü simgelerinin arkasında bir arka plan katmanı oluşturamadı. Duvar kâğıdını yeniden seçin.",
+    "busy": "Duvar kâğıdı yükleniyor…",
+    "retry": "Yeniden seç",
+    "invalid": "Bu duvar kâğıdı kullanılamıyor. Başka bir arka plan seçin."
+  },
   "toolActivity": {
     "labels": {
       "readPage": "Sayfa okuma",
@@ -797,11 +832,27 @@
         "ai": "Yapay zekâ sohbetleri",
         "automation": "Otomasyon",
         "access": "Veri ve erişim",
+        "extensions": "Eklentiler",
         "application": "Uygulama"
       }
     },
     "title": "Ayarlar",
+    "extensions": {
+      "mixedWallpaperAccess": "Duvar kâğıdını ayrı çalıştırmak için kullanılır. Tema etkinken duvar kâğıdı temanın masaüstü iznini kullanır.",
+      "themePreferences": "Renkler, animasyonlar ve efektler",
+      "shellPreferences": "Kitaplıklar, efektler ve ses",
+      "themes": "Chatter’ın alıştığınız düzenini koruyarak renkleri, yazı tiplerini, sohbet arka planını ve efektleri değiştirin.",
+      "shells": "Yeni bir arayüz Chatter arayüzünün tamamını değiştirir. Sohbetler, mesajlar ve araçlar farklı yerlerde gösterilebilir.",
+      "widgets": "Saat, karakter veya başka bir etkileşimli eklenti ekleyin. Widget’lar temadan bağımsız olarak Chatter’da ve masaüstünde çalışır.",
+      "wallpapers": "Masaüstünde uygulama pencerelerinin arkasında görünecek bir resim, video veya animasyon seçin.",
+      "themePermissions": "Her temanın, widget’ın ve canlı duvar kâğıdının nelere erişebileceğini belirleyin.",
+      "importedWallpaper": "Taslak canlı duvar kâğıtlarına eklendi.",
+      "activeWallpaper": "Etkin",
+      "wallpaperAccess": "Monitör boyutlarını okuyup Windows simgelerinin arkasına duvar kâğıdı çizer."
+    },
     "sections": {
+      "themePermissions": "İzinler",
+      "wallpapers": "Canlı duvar kâğıtları",
       "themes": "Temalar",
       "shells": "Arayüzler",
       "browser": "Tarayıcı",
@@ -2736,17 +2787,17 @@
       },
       "widgets": {
         "title": "Işıklar parmaklarınızın ucunda",
-        "body": "Bottan bir ışık anahtarı, zamanlayıcı veya müzik çalar isteyin. Ayarlar → Widget'lar bölümünden ekleyin. Anahtarı burada deneyin, ardından widget'ı üst bilgiye veya ileti kutusunun yanına taşımak için noktaları sürükleyin.",
+        "body": "Bottan bir ışık anahtarı, zamanlayıcı veya müzik çalar isteyin. Ayarlar → Eklentiler → Widget'lar bölümünden ekleyin. Anahtarı burada deneyin, ardından widget'ı üst bilgiye veya ileti kutusunun yanına taşımak için noktaları sürükleyin.",
         "light": "Işık",
         "drag": "Widget'ı noktalarından sürükleyin"
       },
       "themes": {
         "title": "Kendi sözcüklerinizle bir tema",
-        "body": "Bottan piksel yazı tipli bir gece şehri teması oluşturmasını isteyin. Uygulamadan önce önizleyin. Daha fazla temayı Görünüm ayarlarında bulabilirsiniz."
+        "body": "Bottan piksel yazı tipli bir gece şehri teması oluşturmasını isteyin. Uygulamadan önce önizleyin. Daha fazla temayı Ayarlar → Eklentiler → Temalar bölümünde bulabilirsiniz."
       },
       "shells": {
         "title": "Sohbetiniz bir oyuna dönüşse ne olurdu?",
-        "body": "Bir kabuk tüm arayüzü değiştirir. Bottan retro bir terminal veya arkadaşlarınız için bir poker masası oluşturmasını isteyin. Buradaki örnekleri deneyin veya ayarlarda Shells bölümünü keşfedin. Sohbete dönmek için {{keyName}} + Alt + Backspace tuşlarına basın."
+        "body": "Bir kabuk tüm arayüzü değiştirir. Bottan retro bir terminal veya arkadaşlarınız için bir poker masası oluşturmasını isteyin. Buradaki örnekleri deneyin veya Ayarlar → Eklentiler → Arayüzler bölümünü keşfedin. Sohbete dönmek için {{keyName}} + Alt + Backspace tuşlarına basın."
       },
       "helper": {
         "title": "Yol tarifi isteyin",
@@ -3306,9 +3357,9 @@
       "incompatible": "Oda farklı bir oyun sürümü kullanıyor. Herkes ayarlardan arayüz güncellemelerini kontrol etsin. Sürümler aynıysa yeni bir oyun başlatın.",
       "resume": "Taslağı aç",
       "shellCatalogHint": "Arayüz bu cihaza kaydedilir. Ne zaman etkinleştireceğinize ve güncelleyeceğinize siz karar verirsiniz.",
-      "local": "Cihazda",
-      "mine": "Yedeklerim",
-      "catalog": "Paylaşılan",
+      "local": "Yerel",
+      "mine": "Projelerim",
+      "catalog": "Mağaza",
       "upload": "Sunucuya yükle",
       "preparingArchive": "Arşiv hazırlanıyor…",
       "savingLocal": "Cihaza kaydediliyor…",
@@ -3332,8 +3383,8 @@
       "downloaded": "Bu cihazda",
       "anonymous": "Yazar",
       "usage": "{{used}} / {{limit}} kullanıldı · ZIP başına {{archive}}",
-      "noPublic": "Henüz yayın yok. Çalışmalarınızı Yedeklerim bölümünden paylaşın.",
-      "noPrivate": "Bu cihazda bölümüne gidin ve kart menüsünden Sunucuya yükle'yi seçin.",
+      "noPublic": "Mağaza henüz boş. Projelerim sekmesinden çalışmanızı yayımlayabilirsiniz.",
+      "noPrivate": "Yerel sekmesindeki kart menüsünden Sunucuya yükle’yi seçin.",
       "uploadHelp": "Kodu ve varlıklarıyla özel bir kopya kaydedilsin mi? Tema depolamasındaki taslaklar ve kişisel dosyalar bu cihazda kalır.",
       "updateHelp": "Yedeğiniz bu kayıtlı sürümle değiştirilsin mi? Yayın ve diğer kullanıcıların kopyaları değişmeden kalır.",
       "publishHelp": "Tüm sunucu kullanıcıları adınızı görecek ve kodu ile varlıkları dahil temayı indirebilecek. Önce özel verileri kontrol edin.",
@@ -3343,14 +3394,14 @@
       "errors": {
         "theme_draft_invalid": "Taslak okunamadı. Proje klasöründe onarın veya kopyanızı bağımsız yapıp orijinali yeniden ekleyin.",
         "theme_author_required": "Yayınlamak için hesap ayarlarında bir ad belirleyin. Bu ad katalogda görünecektir.",
-        "theme_quota": "Temalar, kabuklar ve widget’lar için alan yetersiz. Yer açın veya yöneticiden ortak kotayı artırmasını isteyin.",
+        "theme_quota": "Uzantılar için alan yetersiz. Yer açın veya yöneticiden ortak kotayı artırmasını isteyin.",
         "transfer_interrupted": "Aktarım kesildi. Bağlantıyı kontrol edip tekrar deneyin.",
         "theme_oversize": "ZIP, sunucu yükleme sınırını aşıyor.",
-        "theme_public_limit": "Zaten 10 genel temanız var. Önce birini yayından kaldırın.",
+        "theme_public_limit": "Yayımlama sınırına ulaştınız. Önce bir projeyi yayından kaldırın.",
         "theme_changed": "Yedek değişti veya silindi. En son sürümü alın veya ayrı bir kopya yükleyin.",
         "theme_missing": "Bu sürüm artık kullanılamıyor. Listeyi yenileyin.",
-        "theme_invalid": "Bu ZIP doğrulanamadı. Proje dosyalarını kontrol edin ve arka planı temanın içine kaydedin.",
-        "upgrade": "Tema kitaplığını kullanmak için Chatter sunucunuzu güncelleyin. Yerel temalar kullanılabilir olmaya devam eder."
+        "theme_invalid": "Arşiv doğrulanamadı. Proje dosyalarını kontrol edin ve tüm medyayı arşive ekleyin.",
+        "upgrade": "Mağazayı kullanmak için Chatter sunucunuzu güncelleyin. Yerel uzantılar kullanılabilir durumda kalır."
       }
     },
     "materialReducedNotice": "Sistemde azaltılmış saydamlık etkin: dolgu şu anda opak (%100) ve bulanıklık kapalı. Ayarınız korunur ve bu mod devre dışı bırakıldığında geri gelir.",

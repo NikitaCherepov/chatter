@@ -53,10 +53,10 @@ function workspaceTools(kind: 'appearance' | 'shell', guide: string, proposal: s
 }
 
 export const [getThemeDocsTool, suggestAppearanceTool] = workspaceTools('appearance',
-  'Read the native Chatter appearance guide. Design new themes from scratch using only the built-in template.json. Do not inspect or reuse user projects unless explicitly requested. Edit theme.json and optional scoped styles.css to restyle the existing chat, composer, messages and sidebar. Bundle portable WOFF2, WOFF or TTF fonts in assets/ via theme.json fonts. Check the draft with inspect_ui (surface "shell"). For custom interfaces use get_shell_docs.',
-  'Validate or propose a native appearance draft (theme.json and optional styles.css).',
+  'Read the native Chatter theme and live wallpaper guide. Use a theme for the existing chat UI, including chat backgrounds and effects.tsx. For a standalone Windows desktop background use wallpaper:true and docs/live-wallpapers.md. Use get_shell_docs for a replacement UI or get_widget_docs for independent interactive objects. Start with the documented template. Do not inspect or reuse user projects unless explicitly requested. Bundle portable WOFF2, WOFF or TTF fonts in assets/ via theme.json fonts. Preview themes and standalone wallpapers with inspect_ui (surface "shell"). Verify desktop integration separately.',
+  'Validate or propose a local Chatter theme or standalone live wallpaper draft.',
 );
 export const [getShellDocsTool, suggestShellTool] = workspaceTools('shell',
-  'Read the Chatter shell SDK guide, built-in imports and library policy. Design new shells from scratch using only templates/component/ or templates/html/. Do not inspect or reuse user projects unless explicitly requested. Use for custom React/TSX or HTML interfaces, interactive workspaces and games. For native styling use get_theme_docs.',
+  'Read the Chatter shell SDK guide, built-in imports and library policy. Use shells to replace the workspace with a custom React/TSX or HTML interface. Use get_theme_docs for native styling or desktop wallpaper and get_widget_docs for independent interactive add-ons. Start new shells from templates/component/ or templates/html/. Do not inspect or reuse user projects unless explicitly requested.',
   'Validate or propose a custom desktop shell draft (TSX or HTML). Preparing allowed browser libraries may take a few minutes.',
 );

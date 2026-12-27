@@ -1,4 +1,4 @@
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { queryOptions } from '@tanstack/react-query';
 import type { AppearanceProfile } from '../../main/appearance-schema';
 import type { InteractiveStatus } from '../../main/interactive-types';
 import { thumbnailDemoState } from '../../main/theme-thumbnail-demo';
@@ -47,36 +47,13 @@ export function coverOptions(profile: AppearanceProfile, mode: ThemeThumbnailMod
   });
 }
 
-export async function warmThemeCovers(client: QueryClient, profiles: AppearanceProfile[], mode: ThemeThumbnailMode, signal: AbortSignal) {
-  const missing: { profile: AppearanceProfile; key: string }[] = [];
-  const needsCover = (profile: AppearanceProfile) => {
-    const state = client.getQueryState(coverKey(profile, mode));
-    return !state?.data && state?.fetchStatus !== 'fetching';
-  };
-  // Warm disk hits before creating any background renderers. Mounted cards
-  // can independently read or capture while this scan is in progress.
-  for (let i = 0; i < profiles.length && !signal.aborted; i += 4) {
-    await Promise.allSettled(profiles.slice(i, i + 4).map(async profile => {
-      if (!needsCover(profile)) return;
-      const { key, image } = await lookup(profile, mode);
-      if (signal.aborted || !needsCover(profile)) return;
-      if (image) client.setQueryData(coverKey(profile, mode), image);
-      else missing.push({ profile, key });
-    }));
-  }
-  // Submit just one background capture at a time so visible requests can go next.
-  for (const { profile, key } of missing) {
-    if (signal.aborted) return;
-    if (!needsCover(profile)) continue;
-    await client.prefetchQuery({
-      ...coverOptions(profile, mode),
-      queryFn: ({ signal: querySignal }) => enqueueCapture(profile, mode, key, querySignal),
-    });
-  }
-}
-
 async function capture(profile: AppearanceProfile, mode: ThemeThumbnailMode, key: string): Promise<string> {
   const api = window.electronAPI;
+  if (profile.wallpaper) {
+    const captured = await api.localAppearance({ action: 'capture-thumbnail', profile, mode });
+    if (!captured) throw Error('Wallpaper thumbnail unavailable');
+    return captured;
+  }
   let id: string | undefined;
   let settle: (status: InteractiveStatus) => void = () => {};
   const initial = new Map<string, InteractiveStatus>();

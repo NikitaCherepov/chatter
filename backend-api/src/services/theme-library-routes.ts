@@ -20,7 +20,8 @@ export function registerThemeLibraryRoutes(app: ReturnType<typeof express>, acco
     const offset = Number(req.query.offset ?? 0);
     if (!Number.isSafeInteger(offset) || offset < 0) throw Error('theme_invalid');
     const kind = req.query.kind;
-    if (kind !== undefined && kind !== 'shell' && kind !== 'appearance' && kind !== 'widget') throw Error('theme_invalid');
+    if (kind !== undefined && kind !== 'shell' && kind !== 'appearance' && kind !== 'widget' && kind !== 'wallpaper')
+      throw Error('theme_invalid');
     res.json(listThemes(user, req.query.scope === 'catalog', offset, kind));
   }));
   app.get(base + '/versions', route((user, req, res) => {
@@ -40,10 +41,10 @@ export function registerThemeLibraryRoutes(app: ReturnType<typeof express>, acco
       res.status(large ? 413 : 400).json({ error: large ? 'theme_oversize' : 'theme_invalid' });
     });
   };
-  // A distinct upload path prevents older servers from saving widgets as shells.
-  for (const prefix of [base, base + '/widgets']) {
+  // Distinct upload paths prevent older servers from treating other projects as themes.
+  for (const [prefix, kind] of [[base, 'theme'], [base + '/widgets', 'widget'], [base + '/wallpapers', 'wallpaper']] as const) {
     const save = route(async (user, req, res) => res.json(
-      await uploadTheme(user, req.body, req.params.version, req.params.publication, prefix !== base),
+      await uploadTheme(user, req.body, req.params.version, req.params.publication, kind),
     ));
     app.post(prefix, upload, save);
     app.put(prefix + '/:version', upload, save);
