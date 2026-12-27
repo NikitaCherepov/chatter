@@ -9,7 +9,7 @@ export type Goal = Point | Surface;
 export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly';
   anchor?: Surface; edge?: Side; normal?: Point };
 export type TravelOptions = Body & SurfaceFilter & {
-  movement?: 'platformer' | 'crawl' | 'fly'; edge?: Side; speed?: number;
+  movement?: 'platformer' | 'crawl' | 'fly' | 'direct'; edge?: Side; speed?: number; arcHeight?: number;
   maxJumpHeight?: number; maxJumpDistance?: number; gravity?: number;
   walkSpeed?: number; wallJump?: boolean; allowIntermediateSurfaces?: boolean;
   cost?: (leg: Leg) => number;
@@ -95,17 +95,24 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
   if (![gravity, height, range, walkSpeed, w, h].every(n => Number.isFinite(n) && n > 0)
     || !Number.isFinite(start.x) || !Number.isFinite(start.y)) return;
   const areas = space.displays().map(d => d.workArea);
-  const anchors = space.candidates(options);
+  const direct = options.movement === 'direct';
+  const anchors = direct ? [] : space.candidates(options);
   const target = 'rect' in goal ? space.candidates({ kind: goal.kind, excludeSelf: options.excludeSelf })
     .find(a => same(a, goal)) : undefined;
   if ('rect' in goal && !target) return;
   const live = target && anchors.find(a => same(a, target));
-  if (target && !live) anchors.push(target);
-  if (options.movement === 'fly' || options.movement === 'crawl') {
+  if (target && !live && !direct) anchors.push(target);
+  if (direct || options.movement === 'fly' || options.movement === 'crawl') {
     const width = size?.width ?? 0, bodyHeight = size?.height ?? 0;
     const graph = linearRoute(space, start, live ?? target ?? goal, anchors, options, width, bodyHeight);
     if (!graph) return;
-    if (Math.hypot(start.x - graph.end.x, start.y - graph.end.y) < epsilon) return [];
+    if (!(direct && options.arcHeight) && Math.hypot(start.x - graph.end.x, start.y - graph.end.y) < epsilon) return [];
+    if (direct) {
+      const step = graph.connect(start, graph.end);
+      if (!step || !onScreens(step, areas, width, bodyHeight)) return;
+      const price = cost(step);
+      return Number.isFinite(price) && price >= 0 ? [step] : undefined;
+    }
     if (!options.cost) {
       const straight = graph.connect(start, graph.end);
       if (straight && onScreens(straight, areas, width, bodyHeight)) return [straight];

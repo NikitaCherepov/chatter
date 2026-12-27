@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { effectWorld } = require('../src/interactive/effect-world');
 const { travel } = require('../src/interactive/spatial-travel');
+const { positionAt } = require('../src/interactive/trajectory');
 const { autoWindow } = require('../src/interactive/spatial-plane');
 const platform = (id: number, x: number, y: number, width = 60, height = 1) =>
   ({ id, kind: 'ledge', rect: { x, y, width, height } });
@@ -101,6 +102,61 @@ test('fly detours around an obstacle with room for its body and respects gaps be
   assert.deepEqual(legs.map((l:any)=>l.to), [{x:90,y:100},{x:210,y:100},b]);
   const monitors = [0, 200].map((x, id) => ({id,workArea:{x,y:0,width:150,height:400}}));
   assert(!scene([],monitors).planRoute({x:40,y:100},b,options));
+});
+
+const direct = { movement: 'direct', arcHeight: 40, speed: 500, size: opts.size };
+
+test('direct travel crosses a message in one arc above the sloping line between endpoints', () => {
+  const bubble = { ...platform(1, 150, 140, 100, 200), kind: 'message-user' };
+  const to = { x: 400, y: 100 };
+  const legs = scene([bubble]).planRoute(from, to, direct);
+  assert.equal(legs.length, 1);
+  assert.deepEqual(legs[0].to, to);
+  assert.equal(legs[0].duration, 1);
+  assert.deepEqual(positionAt(from, legs[0], .5), { x: 200, y: 210 });
+  assert.equal(scene([]).planRoute(from, to, { ...direct, cost: () => -1 }), undefined);
+  const [hop] = scene([]).planRoute(from, from, direct);
+  assert.deepEqual(positionAt(from, hop, hop.duration / 2), { x: 0, y: 360 });
+});
+
+test('direct travel follows scrolling without restarting the arc and stops on a missing message', () => {
+  for (const removed of [false, true]) {
+    const goal = { ...platform(1, 490, 400, 20, 50), kind: 'message-assistant' };
+    const anchors = [goal];
+    const { world, resolveGoal } = effectWorld(() => anchors, () => () => {}, [], async () => {});
+    let tick: Function | undefined, result: string | undefined, last = from, steps = 0;
+    const owner = { ...world, resolveGoal, animate(step: Function) { tick = step; return () => { tick = undefined; }; } };
+    travel(owner, from, goal, { ...direct, onStep: () => steps++ },
+      (p: typeof from) => { last = p; }, (value: string) => { result = value; });
+    tick!(.25, false);
+    anchors[0] = { ...goal, rect: { ...goal.rect, y: 320 } };
+    tick!(.25, false);
+    assert.deepEqual(last, { x: 250, y: 320 });
+    if (removed) anchors.pop();
+    else anchors[0].rect = { ...goal.rect, x: -10 }; // destination crosses the takeoff point
+    tick!(.25, false);
+    if (!removed) {
+      assert.deepEqual(last, { x: 0, y: 370 });
+      anchors[0].rect = { ...goal.rect, y: 240 };
+      tick!(.25, false);
+    }
+    assert.equal(result, removed ? 'unreachable' : 'arrived');
+    assert.deepEqual(last, removed ? { x: 250, y: 320 } : { x: 500, y: 240 });
+    assert.equal(steps, 1);
+    assert(!tick);
+  }
+});
+
+test('a flight rechecks work areas when a stationary destination leaves the desktop', () => {
+  const workArea = { x: 0, y: 0, width: 900, height: 800 };
+  const world = scene([], [{ id: 1, workArea }]);
+  let tick: Function, result: string | undefined;
+  travel({ ...world, animate(step: Function) { tick = step; return () => {}; } },
+    {x: 30, y: 300}, {x: 530, y: 300}, direct, () => {}, (value: string) => { result = value; });
+  tick!(.25, false);
+  workArea.width = 210;
+  tick!(.75, false);
+  assert.equal(result, 'unreachable');
 });
 
 test('a flight can leave an enclosing window and land on a dialog over a message', () => {

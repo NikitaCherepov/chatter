@@ -12,6 +12,18 @@ try {
     store = new WidgetStore(root, state);
   assert.equal(store.load('account-a').instances.length, 0);
   assert.equal(store.load('account-a').projects.length, 2);
+  {
+    const guide = fs.readFileSync(path.join(root, 'WIDGETS.md'), 'utf8');
+    const manifest = JSON.parse(guide.match(/^    (\{"id":"marker".+\})$/m)![1]);
+    const folder = path.join(root, '.drafts', manifest.id);
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, manifest.shell.entry), 'export function WindowOverlay(){return null}');
+    fs.writeFileSync(path.join(folder, 'theme.json'), JSON.stringify(manifest));
+    assert.equal(store.preview(manifest.id).profile.id, manifest.id);
+    fs.writeFileSync(path.join(folder, 'theme.json'), JSON.stringify({ ...manifest, light: null }));
+    assert.throws(() => store.preview(manifest.id), /appearance_invalid/);
+    fs.rmSync(folder, { recursive: true });
+  }
   const card = "import { defineWidget } from '@chatter/ui'; export default defineWidget({ controller() { return {} }, view() { return null } });";
   const { compileEffect } = require('../src/main/native-effect-frame.ts');
   const { widgetEffectProfile } = require('../src/main/widget-effects.ts');

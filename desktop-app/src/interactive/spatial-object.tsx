@@ -127,10 +127,12 @@ export function spatialObject({
       if (!hidden && !gesture.held) last.current = { bounds, windowId: scene.desktop && windows.length ? plane : undefined };
       if (lost && !unavailable && !gesture.held && anchorLoss !== 'hold') place(point);
     });
-    // A new declarative anchor after a landing (e.g. another chat) supersedes
-    // the old support. A drop on the desktop remains independent of the chat.
+    // Publishing the support just reached acknowledges the landing. Reapplying
+    // a declarative offset here would snap the body sideways on the last frame.
+    // A different anchor still supersedes the landing (e.g. another chat).
     React.useLayoutEffect(() => {
-      if (placed.current?.support == null || journey.current || gesture.held) return;
+      const landed = placed.current?.support;
+      if (landed == null || landed === anchorId || journey.current || gesture.held) return;
       placed.current = undefined;
       gesture.delta = zero;
       redraw();

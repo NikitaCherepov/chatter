@@ -190,11 +190,10 @@ export default defineWidget({
 
 const builtinDraftFiles = ['App.tsx', 'README.md', 'styles.css', 'theme.json', 'widget.json'];
 
-function widgetManifest(id: string, name: string) {
+function widgetManifest(id: string, name: string, entry = 'App.tsx') {
   return {
-    ...newAppearance(id),
-    name,
-    shell: { version: 1, scope: 'workspace', language: 'tsx', entry: 'App.tsx' } as const,
+    id, name,
+    shell: { version: 1, scope: 'workspace', language: 'tsx', entry } as const,
   };
 }
 
@@ -207,7 +206,8 @@ export class WidgetStore {
     readonly directory: string,
     stateDirectory: string,
   ) {
-    this.projects = new LocalAppearanceStore(directory);
+    const { light, dark, typography, geometry, background, motion } = newAppearance();
+    this.projects = new LocalAppearanceStore(directory, { light, dark, typography, geometry, background, motion });
     this.preferences = new ThemeStorage(stateDirectory);
     this.writeDocs();
     for (const widget of builtinWidgets) {
@@ -220,6 +220,7 @@ export class WidgetStore {
       if (this.projects.wasDeleted(id)) continue;
       const profile = widgetManifest(id, name);
       this.projects.writeDraft({
+        ...newAppearance(id),
         ...profile,
         readme: '# ' + name + '\n\nChatter widget using @chatter/ui. See ../../WIDGETS.md.',
         shell: {
@@ -507,13 +508,22 @@ export class WidgetStore {
     return widgetStorageId(scope, instanceId);
   }
   private writeDocs() {
+    fs.writeFileSync(path.join(this.directory, 'template.json'), JSON.stringify(widgetManifest('my-widget', 'Widget'), null, 2) + '\n');
     fs.writeFileSync(
       path.join(this.directory, 'WIDGETS.md'),
       `# Chatter widgets
 
 Before creating a widget, ask the user how they want to use it and wait for their answer unless they have already specified the intended use or explicitly left the choice to you. Ask one short question in their language. Offer relevant options in everyday terms, such as a playful desktop object, a compact Chatter card, or a full workspace pane. Allow a combination or another idea. Leave SDK details and pixel sizes to the implementation.
 
-Create the project in .drafts/<id>. For a free-moving object without a card, use shell.language "tsx" and shell.entry "effects.tsx". Start with the SpatialObject example in the nativeEffects file returned by get_widget_docs. Use read_file with the returned local paths (nativeEffects and declarations). Relative documentation links resolve under workspace.directory.
+Create .drafts/<id>/theme.json and the entry file beside it. Match id to the folder. This is the complete minimal manifest for a free-moving object without a card. Omitted theme styling uses Chatter defaults.
+
+    ${JSON.stringify(widgetManifest('marker', 'Marker', 'effects.tsx'))}
+
+Choose the relevant example in nativeEffects. Read that file and declarations using the local paths returned by get_widget_docs. Relative documentation links resolve under workspace.directory.
+
+- Moving object: SpatialObject with draggable handles capture. Use onInteraction for clicks and ref.current?.travelTo(anchor, {movement:'direct', arcHeight:40, speed:700}) for a single hop over other objects. Pass the live message anchor. The SDK tracks it while scrolling and keeps the landing attached. No per-frame publishing or gesture offsets needed.
+- Flexible strands, webs and fabric: world.createNetwork() in SharedRuntime handles constraints, impulses and damping. For a mesh that springs back use {shapeMemory:0.03, damping:10, iterations:2} in local coordinates. Pin fixed edges with net.pin(). Keep the grip clear of toolbar buttons, which have priority over useInteraction. See "Flexible links, ropes and nets".
+- Window decorations: AttachedWindow tracks the owner including minimization and occlusion. For particles flowing out of a window use one SharedRuntime, publish the positions and draw via fromScreen in each view. Allow enough space below the emitter when drawing only inside Chatter.
 
 For a card or pane set shell.language to "tsx" and shell.entry to "App.tsx". Import defineWidget from @chatter/ui and export the call directly with both controller and view. A plain card component export, an HTML entry or a card combined with effects.tsx fails validation. To repair an existing project, edit its draft, preview the result and let the user apply it. The saved source and instance layouts remain on disk.
 

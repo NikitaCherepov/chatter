@@ -155,7 +155,7 @@ if (require('../src/main/local-appearance.ts').LocalAppearanceStore.libraryTypes
   const diagnostics = checkEffects({
     'effects.tsx': "export {WindowOverlay} from './layers/Glow'",
     'layers/Glow.tsx': `import React from 'react'; import { SpatialObject, useAnchors } from '@chatter/ui';
-      export function WindowOverlay(){return <SpatialObject anchor={useAnchors()[0]} width="oops" height={36}/>}`,
+      export function WindowOverlay(){return <SpatialObject anchor={useAnchors().at(-1)} width="oops" height={36}/>}`,
   });
   assert.deepEqual(diagnostics.map(({file, line}: any) => [file, line]), [['layers/Glow.tsx', 2]]);
   assert.match(diagnostics[0].message, /number/);

@@ -198,7 +198,7 @@ export function copyAppearanceWorkspace(store: LocalAppearanceStore, selected: s
 /** Files are confined to a local workspace. Published snapshots are immutable. */
 export class LocalAppearanceStore {
   readonly assetHost: string;
-  constructor(readonly directory: string) {
+  constructor(readonly directory: string, private readonly appearanceDefaults?: Partial<AppearanceProfile>) {
     fs.mkdirSync(directory, { recursive: true });
     const marker = ['.workspace.json', '.scope.json'].find(name => fs.existsSync(this.location(name)));
     this.assetHost = marker ? JSON.parse(this.read(marker)).key
@@ -600,7 +600,7 @@ export class LocalAppearanceStore {
       });
       manifest.shell = { ...shell, files, ...(Object.keys(assets).length?{assets}:{}) };
     }
-    const profile = issues.check(() => parseAppearanceProfile(manifest));
+    const profile = issues.check(() => this.parseProject(manifest));
     // Valid shells go through the normal preview compiler. For rejected drafts only,
     // inspect the same in-memory files before returning the manifest errors.
     const entry = manifest.shell?.entry;
@@ -898,8 +898,12 @@ export class LocalAppearanceStore {
     // Revision is managed by the application; editing files never needs a revision bump.
     return { ...profile, revision: current ? this.readProject(current.current).revision : 0 };
   }
+  private parseProject(value: AppearanceProfile) {
+    // Widget drafts may omit theme styling. Validate all explicit fields as usual.
+    return parseAppearanceProfile(this.appearanceDefaults && value?.shell ? { ...this.appearanceDefaults, ...value } : value);
+  }
   writeDraft(profile: AppearanceProfile): LocalAppearanceSnapshot {
-    profile = parseAppearanceProfile(profile);
+    profile = this.parseProject(profile);
     const staging = '.editing/' + randomUUID();
     this.writeProject(staging, profile);
     this.readProject(staging);
@@ -1257,8 +1261,8 @@ export class LocalAppearanceStore {
   }
   static compilerOptions(modules: string) {
     return {
-      target: 'ES2020', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react',
-      noEmit: true, allowJs: true, skipLibCheck: true, lib: ['ES2020', 'DOM'],
+      target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react',
+      noEmit: true, allowJs: true, skipLibCheck: true, lib: ['ES2022', 'DOM'],
       paths: { '@/*': ['./*'], three: [modules + '/@types/three/build/three.module.d.ts'],
         '*': [modules + '/*', modules + '/@types/*'] },
     };
@@ -1536,8 +1540,8 @@ declare module '@chatter/ui' {
     gravity:number; duration:number; anchor?:SurfaceAnchor;
   };
   export type RouteOptions = SurfaceFilter & {
-    size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer'|'crawl'|'fly';
-    edge?:SurfaceHit['edge']; speed?:number;
+    size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer'|'crawl'|'fly'|'direct';
+    edge?:SurfaceHit['edge']; speed?:number; arcHeight?:number;
     gravity?:number; walkSpeed?:number; maxJumpHeight?:number; maxJumpDistance?:number;
     wallJump?:boolean; allowIntermediateSurfaces?:boolean; cost?:(step:RouteStep)=>number;
   };
@@ -1612,7 +1616,7 @@ declare module '@chatter/ui' {
     query(query: WorldQuery & {kind:'object'}): (WorldAnchor & {objectId:string; owner:string; self:boolean; collidable:boolean})[];
     query(query?: WorldQuery): (WorldAnchor | WorldWindowHit)[];
     attach(anchor: SurfaceAnchor, position?: Partial<WorldPoint>): WorldPin;
-    createNetwork(options?:{gravity?:WorldPoint; damping?:number; iterations?:number}):LinkNetwork;
+    createNetwork(options?:{gravity?:WorldPoint; damping?:number; iterations?:number; shapeMemory?:number}):LinkNetwork;
     /** Bottom-center positions, screen units and seconds. Stops at first contact. */
     trajectory(probe:TrajectoryProbe): {point:WorldPoint; velocity:WorldPoint; duration:number; hit?:SurfaceHit};
     canReach(from:WorldPoint, to:TravelGoal, options?:RouteOptions):boolean;

@@ -2,10 +2,10 @@ import type { Point } from '../renderer/lib/native-effect-scene';
 
 type Pin = Point | { readonly current: Point | null };
 type Particle = Point & { mass: number };
-type State = { previous: Point; pin?: Pin; held: boolean };
+type State = { previous: Point; rest?: Point; pin?: Pin; held: boolean };
 type LinkOptions = { length?: number; stiffness?: number; breakRatio?: number };
 type Link = Required<LinkOptions> & { a: Particle; b: Particle; broken: boolean };
-type Options = { gravity?: Point; damping?: number; iterations?: number };
+type Options = { gravity?: Point; damping?: number; iterations?: number; shapeMemory?: number };
 const tick = 1 / 120;
 const read = (pin: Pin) => 'current' in pin ? pin.current : pin;
 const valid = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -13,8 +13,9 @@ const positive = (n: number) => Number.isFinite(n) && n > 0;
 
 // A controller owns the simulation. No timers, DOM nodes or per-display state.
 // Only positions and link indices need to cross a projection boundary.
-export function createNetwork({ gravity = { x: 0, y: 980 }, damping = 2, iterations = 8 }: Options = {}) {
+export function createNetwork({ gravity = { x: 0, y: 980 }, damping = 2, iterations = 8, shapeMemory = 0 }: Options = {}) {
   if (!valid(gravity) || !Number.isFinite(damping) || damping < 0 ||
+    !Number.isFinite(shapeMemory) || shapeMemory < 0 || shapeMemory > 1 ||
     !Number.isInteger(iterations) || iterations < 1 || iterations > 64) throw new RangeError('Invalid network options');
   const points: Particle[] = [], links: Link[] = [];
   const states = new Map<Particle, State>();
@@ -29,7 +30,7 @@ export function createNetwork({ gravity = { x: 0, y: 980 }, damping = 2, iterati
     if (!valid(at) || !positive(mass)) throw new RangeError('Invalid point or mass');
     const p = { x: at.x, y: at.y, mass };
     points.push(p);
-    states.set(p, { previous: { x: p.x, y: p.y }, held: false });
+    states.set(p, { previous: { x: p.x, y: p.y }, held: false, rest: shapeMemory ? { x: p.x, y: p.y } : undefined });
     return p;
   }
   function follow(p: Particle, s: State) {
@@ -98,11 +99,16 @@ export function createNetwork({ gravity = { x: 0, y: 980 }, damping = 2, iterati
     remainder += Math.min(dt, .1);
     while (remainder + 1e-10 >= tick) {
       remainder -= tick;
-      for (const [p, { held, previous }] of states) {
+      for (const [p, { held, previous, rest }] of states) {
         if (held) continue;
         const x = p.x, y = p.y;
         p.x += (x - previous.x) * drag + gravity.x * tick * tick;
         p.y += (y - previous.y) * drag + gravity.y * tick * tick;
+        // A spring to the rest pose, once per fixed tick regardless of solver iterations.
+        if (rest) {
+          p.x += (rest.x - x) * shapeMemory;
+          p.y += (rest.y - y) * shapeMemory;
+        }
         previous.x = x;
         previous.y = y;
       }

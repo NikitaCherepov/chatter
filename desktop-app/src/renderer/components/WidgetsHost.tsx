@@ -829,6 +829,7 @@ function WidgetWindow({
         ref={projection ? undefined : box}
         data-desktop-widget={screenView ? instance.id : undefined}
         data-widget-pane={pane || undefined}
+        data-widget-detachable={!pane && canMoveToDesktop && instance.placement === "floating" || undefined}
         className={`${s.window} ${docked ? s.docked : ""} ${inline ? s.inline : ""}`}
         id={"widget-surface-" + instance.id}
         data-widget-instance={instance.id}

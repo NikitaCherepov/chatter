@@ -6,6 +6,21 @@ const { effectWorld } = createRequire(import.meta.url)('../src/interactive/effec
 const world = effectWorld(() => [], () => () => {}, [], async () => {}).world;
 const network: typeof createNetwork = world.createNetwork;
 
+test('shape memory restores the initial pose after a grab, independently of render rate', () => {
+  for (const fps of [30, 60, 144]) {
+    const net = network({ gravity: { x: 0, y: 0 }, damping: 10, shapeMemory: 0.03 });
+    const point = net.point({ x: 20, y: 60 });
+    net.link(net.pin({ x: 20, y: 0 }), point);
+    net.bind(point, { x: 80, y: 0 });
+    net.step(1 / fps);
+    assert.equal(point.x, 80);
+    net.bind(point, null);
+    for (let i = 0; i < fps * 2; i++) net.step(1 / fps);
+    assert.ok(Math.hypot(point.x - 20, point.y - 60) < 0.1);
+  }
+  for (const shapeMemory of [-1, 1.1, NaN]) assert.throws(() => network({ shapeMemory }), RangeError);
+});
+
 test('a pinned chain sags, carries weight and swings independently of render rate', () => {
   function simulate(fps: number, mass: number) {
     const web = network();

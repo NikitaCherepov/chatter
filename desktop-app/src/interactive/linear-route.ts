@@ -44,6 +44,8 @@ function crosses(b: Border, a: Point, z: Point) {
 export function linearRoute(space: SurfaceSearch, start: Point, goal: Goal, anchors: Surface[],
   options: TravelOptions, w: number, h: number) {
   const crawl = options.movement === 'crawl';
+  const arc = options.movement === 'direct' ? options.arcHeight ?? 0 : 0;
+  if (!Number.isFinite(arc) || arc < 0) return;
   const speed = options.speed ?? options.walkSpeed ?? 300;
   if (!Number.isFinite(speed) || speed <= 0) return;
   const target = 'rect' in goal ? goal : undefined;
@@ -95,11 +97,13 @@ export function linearRoute(space: SurfaceSearch, start: Point, goal: Goal, anch
   const walls = borders.filter(b => !b.inside && (!crawl || b.anchor.kind !== 'window'));
   function connect(from: Point, to: Point): Leg | undefined {
     const dx = to.x - from.x, dy = to.y - from.y;
-    if ((!dx && !dy) || (crawl && dx && dy)) return;
+    if ((!dx && !dy && !arc) || (crawl && dx && dy)) return;
     if (walls.some(b => crosses(b, from, to))) return;
-    const duration = Math.hypot(dx, dy) / speed;
-    const leg: Leg = { type: crawl ? 'crawl' : 'fly', from, to, duration, gravity: 0,
-      velocity: { x: dx / duration, y: dy / duration } };
+    const duration = Math.max(Math.hypot(dx, dy), 2 * arc) / speed;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    // At half-time the body is arc units above the straight segment.
+    const leg: Leg = { type: crawl ? 'crawl' : 'fly', from, to, duration, gravity: arc ? 8 * arc / (duration * duration) : 0,
+      velocity: { x: dx / duration, y: (dy - 4 * arc) / duration } };
     if (!crawl) {
       if (target && to.x === end.x && to.y === end.y) leg.anchor = target;
       return leg;
