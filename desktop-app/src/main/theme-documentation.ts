@@ -526,6 +526,31 @@ In Runtime (or its WindowOverlay frame), world queries read getWorld() in window
 - world.at(x,y,key?), world.near(x,y,radius,key?) and world.intersect(rect,key?) return arrays. world.nearest({x,y},key?) returns one anchor or undefined. Distance is to the closest point of rect. Overlapping anchors can include containers and covered elements. Results do not imply click order.
 - world.nearestSurface({ x, y, direction: 'down', maxDistance: 500, size: { width: 80, height: 100 }, excludeSelf: true }) casts straight from the middle of the leading edge (feet for down). Returns { anchor, point, distance, normal, edge } or undefined. Directions down (default), up, left and right. Omit size for a point. Only visible collidable surfaces with room for the footprint qualify. The search checks foreground windows and available work areas, ignoring shared display seams. Use kind ('window', 'display', 'message-assistant', 'object', etc.) or properties to narrow candidates. Coordinates and size are screen units. Pass a window hit's anchor.windowId to attach once you reach it. Use the controller to plan motion. This query does not move the object or choose a route.
 - To land near a drop, pass searchRadius: 100 for up to 100 units of sideways adjustment along the edge and sameDisplay: true to keep the footprint on the original monitor. The result minimizes straight-line distance from the probe, including the adjustment. A positive radius skips known button anchors on that surface. Use avoid: [rect] for additional blocked screen rectangles. Omit searchRadius for a single straight ray. sameDisplay needs display geometry.
+
+### Movement and particles in the shared controller
+
+Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOverlay ref from an event or effect. Do not start a copy on each display. For the simplest trip, get a live anchor and await the result.
+
+    const goal = world.query({ kind: 'object', properties: { aquarium: true }, excludeSelf: true })[0]
+    if (goal && actor.current) {
+      const result = await actor.current.travelTo(goal, {
+        movement: 'platformer', maxJumpHeight: 320, maxJumpDistance: 480,
+        wallJump: true, onStep: step => setAnimation(step.type)
+      })
+      if (result === 'arrived') setAnimation('fish')
+    }
+
+- Coordinates are in screen units. A route point is the center of the feet, while SpatialObject position remains the top left. An anchor from world.query or nearestSurface targets the nearest free place to its top center (bottom for a display). The object follows its support after arrival. A plain {x,y} is an exact point. Provide width and height in position for immediate travel or wait for layout.
+- travelTo owns placement during movement. It runs on the shared frame clock and checks the route again after each landing. A grab, another trip, stopTravel(), resetPosition(), unmount or an aborted signal cancels the trip. Results are 'arrived', 'unreachable' (including a vanished goal), 'cancelled' and 'unavailable' (no controller or no usable body). Reduced motion jumps to the planned destination. The author chooses the goal, animation and response to each outcome.
+- world.canReach(from, goal, options) checks a direct move, including a run-up and optional wall rebound. world.planRoute(from, goal, options) returns steps or undefined. An empty array means already there. Each step has type ('walk', 'jump', 'wallJump'), from, to, duration in seconds, initial velocity, gravity and optional anchor. Supply size: {width,height} when planning by hand. travelTo gets size from the object.
+- Platforms are one-way ledges. The planner accounts for the footprint, visible edges, display gaps and other landing surfaces on descent. Defaults are gravity 1800, walkSpeed 300, maxJumpHeight 220 and maxJumpDistance 420 on level ground. wallJump permits a rebound at an exposed vertical face midway in height. allowIntermediateSurfaces defaults to true. Use kind, properties or excludeSelf to filter supports. cost(step) can replace duration with a nonnegative score, or Infinity to forbid a step. Keep callbacks synchronous and cheap. This is a bounded movement model, not an exhaustive physics simulation.
+- For rain, a thrown object or a bounce use world.trajectory directly. It solves the first visible face crossing, including sides and ceilings, during duration seconds. Supply velocity in screen units per second and gravity in units per second squared (zero for straight motion). Optional size uses bottom center. bounce in [0,1] reflects the normal component, default 0. The returned point is the updated position, velocity is after impact, duration is time consumed and hit is the optional SurfaceHit. A resting contact can consume zero time. Stop or bound any loop over the remaining time. Filter surfaces for large particle counts.
+
+    const step = world.trajectory({ x: drop.x, y: drop.y, velocity: drop.velocity,
+      gravity: 1200, duration: dt, kind: 'window', bounce: 0.35 })
+    Object.assign(drop, step.point, { velocity: step.velocity })
+    if (step.hit) splash(step.hit.point)
+
 - await world.waitFor(key, {kind, active, expanded, timeout, signal}) resolves on the first match, including an existing one. All options are optional. The timeout defaults to 3000 ms (target_timeout). Cancel with AbortSignal. Use a specific kind to wait for the desired view.
 
 The applied main-window Runtime also has a catalog. ui.tree() returns nested JSON with children. ui.listTargets() is flat. ui.getTarget('settings.voice') returns a node or undefined. Nodes have target, localized label, parent, available, actions, visible, active, optional expanded and anchors. Use target for logic. A destination can exist before it is visible. A closed tool can still have a visible tool-button. Its open view has kind tool-content. Settings use settings-button, settings (dialog), settings-close (close button), settings-item and settings-content. Groups and chat landmarks are for positioning only. No chat names, settings values or arbitrary clicks. Detached windows and release previews have geometry only. inspect_ui gives Runtime the non-admin catalog with sample data. Settings open with the real navigation and one sample form. Tool destinations are recorded without rendering the tool. See docs/testing-ui.md.

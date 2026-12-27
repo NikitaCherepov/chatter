@@ -2,6 +2,8 @@ import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
 import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { surfaceSearch } from './surface-search';
+import { planRoute, type Goal, type TravelOptions } from './route-planner';
+import { trajectories } from './trajectory';
 
 export type WorldAnchor = Anchor & { surface: number; windowId?: number; owner?: string; objectId?: string;
   self?: boolean; visible?: boolean; collidable?: boolean };
@@ -137,9 +139,15 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       },
     };
   }
-  const { nearestSurface, contacts } = surfaceSearch(query, windows, displays);
+  const space = surfaceSearch(query, windows, displays);
+  const { trajectory, invalidate } = trajectories(space);
+  const { nearestSurface, contacts } = space;
   const world = {
     find, waitFor, query, attach, windows, displays, nearestSurface,
+    trajectory,
+    planRoute: (from: Point, to: Goal, options?: TravelOptions) => planRoute(space, from, to, options),
+    canReach: (from: Point, to: Goal, options?: TravelOptions) =>
+      !!planRoute(space, from, to, { ...options, allowIntermediateSurfaces: false }),
     regions(widget: WorldAnchor | undefined, regionId?: string) {
       if (!widget?.peer || widget.kind !== 'widget') return [];
       return read().filter(a => a.kind === 'widget-region' && a.peer === widget.peer
@@ -193,5 +201,5 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       return roots;
     },
   };
-  return { world, ui, contacts, surfaceState, updateTargets(next: EffectTarget[]) { catalog = next; } };
+  return { world, ui, contacts, surfaceState, invalidate, updateTargets(next: EffectTarget[]) { catalog = next; } };
 }

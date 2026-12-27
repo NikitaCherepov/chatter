@@ -1523,7 +1523,24 @@ declare module '@chatter/ui' {
   export type SurfaceHit<T extends SurfaceAnchor = SurfaceAnchor> = {
     anchor:T; point:WorldPoint; distance:number; normal:WorldPoint; edge:'top'|'bottom'|'left'|'right';
   };
+  export type TravelGoal = WorldPoint | SurfaceAnchor;
+  export type RouteStep = {
+    type:'walk'|'jump'|'wallJump'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
+    gravity:number; duration:number; anchor?:SurfaceAnchor;
+  };
+  export type RouteOptions = SurfaceFilter & {
+    size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer';
+    gravity?:number; walkSpeed?:number; maxJumpHeight?:number; maxJumpDistance?:number;
+    wallJump?:boolean; allowIntermediateSurfaces?:boolean; cost?:(step:RouteStep)=>number;
+  };
+  export type TravelOptions = Omit<RouteOptions,'size'> & {signal?:AbortSignal; onStep?:(step:RouteStep)=>void};
+  export type TravelResult = 'arrived'|'unreachable'|'cancelled'|'unavailable';
+  export type TrajectoryProbe = SurfaceFilter & WorldPoint & {
+    velocity:WorldPoint; gravity?:number; duration:number; bounce?:number; size?:Pick<WorldRect,'width'|'height'>;
+  };
   export type SpatialHandle = {
+    travelTo(goal:TravelGoal, options?:TravelOptions):Promise<TravelResult>;
+    stopTravel():void;
     attach(windowId:number):boolean;
     detach():void;
     bringToFront():void;
@@ -1565,6 +1582,10 @@ declare module '@chatter/ui' {
     query(query: WorldQuery & {kind:'object'}): (WorldAnchor & {objectId:string; owner:string; self:boolean; collidable:boolean})[];
     query(query?: WorldQuery): (WorldAnchor | WorldWindowHit)[];
     attach(anchor: SurfaceAnchor, position?: Partial<WorldPoint>): WorldPin;
+    /** Bottom-center positions, screen units and seconds. Stops at first contact. */
+    trajectory(probe:TrajectoryProbe): {point:WorldPoint; velocity:WorldPoint; duration:number; hit?:SurfaceHit};
+    canReach(from:WorldPoint, to:TravelGoal, options?:RouteOptions):boolean;
+    planRoute(from:WorldPoint, to:TravelGoal, options?:RouteOptions):RouteStep[]|undefined;
     find(target:string, kind?:string): WorldAnchor | undefined;
     waitFor(target:string, options?:{kind?:string; active?:boolean; expanded?:boolean; timeout?:number; signal?:AbortSignal}): Promise<WorldAnchor>;
     regions(widget:WorldAnchor | undefined, regionId?:string): WorldAnchor[];

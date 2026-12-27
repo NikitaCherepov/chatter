@@ -4,10 +4,14 @@ import type { Interaction, Proximity } from '../renderer/lib/native-effect-inter
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window-attachment';
 import { surfaceSearch, type SurfaceHit } from './surface-search';
-import type { Query } from './effect-world';
+import type { Query, WorldAnchor } from './effect-world';
 import type { layerEvents } from './layer-events';
+import type { Goal } from './route-planner';
+import { travel, type MotionControl, type Travel, type TravelResult } from './spatial-travel';
 
 type SpatialHandle = {
+  travelTo(goal: Goal, options?: Travel): Promise<TravelResult>;
+  stopTravel(): void;
   attach(windowId: number): boolean;
   detach(): void;
   bringToFront(): void;
@@ -30,7 +34,7 @@ type Props = React.PropsWithChildren<{
 }>;
 type Placement = Point & { windowId?: number; raised: boolean; hidden: boolean };
 type Gesture = { origin: Point; delta: Point; held: boolean; hover: boolean; moved: boolean };
-type Binding = { id: number; offset: Point };
+type Binding = { id?: number; support?: number; offset: Point };
 const add = (a: Point, b: Point) => ({ x: a.x + b.x, y: a.y + b.y });
 const sub = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y });
 const zero: NonNullable<Props['position']> = { x: 0, y: 0 };
@@ -46,11 +50,11 @@ export function spatialObject({
   useInteraction(target: React.RefObject<Element | null>, handler: (event: Interaction) => void,
     proximity?: number, onProximity?: (event: Proximity) => void, passive?: boolean): void;
   toScreen(p: Point): Point; fromScreen(p: Point): Point;
-  control?: {
+  control?: MotionControl & {
     windows(): ScreenView[];
     displays(): ScreenDisplay[];
     contacts: ReturnType<typeof surfaceSearch>['contacts'];
-    getWorld(): unknown;
+    getWorld(): WorldAnchor[];
     windowAt(x: number, y: number): ScreenView | undefined;
     useAnchor(id?: number): { windowId?: number; rect: Point } | undefined;
   };
@@ -66,6 +70,8 @@ export function spatialObject({
     const [, redraw] = React.useReducer(n => n + 1, 0);
     const gesture = React.useRef<Gesture>({ origin: zero, delta: zero, held: false, hover: false, moved: false }).current;
     const placed = React.useRef<Binding | null | undefined>(undefined);
+    const journey = React.useRef<(() => void) | undefined>(undefined);
+    React.useLayoutEffect(() => () => journey.current?.(), [channel]);
     const front = React.useRef(false);
     const lastPosition = React.useRef(zero);
     const [size, setSize] = React.useState({ width: 0, height: 0 });
@@ -74,21 +80,23 @@ export function spatialObject({
     const binding = placed.current;
     const explicit = typeof anchor === 'object' && anchor?.kind === 'window' ? anchor : undefined;
     const anchorId = typeof anchor === 'number' ? anchor : explicit ? undefined : anchor?.id;
-    const current = control?.useAnchor(binding === undefined ? anchorId : undefined);
+    const current = control?.useAnchor(binding === undefined ? anchorId : binding?.support);
     const localAnchor = !control && anchorId != null ? scene.anchors.find(a => a.id === anchorId) : undefined;
     const target = localAnchor ? { rect: toScreen(localAnchor.rect), windowId: undefined }
       : anchorId != null && control ? current : typeof anchor === 'object' ? anchor : null;
-    const windowId = binding === undefined ? explicit?.windowId ?? target?.windowId : binding?.id;
+    const windowId = binding === undefined ? explicit?.windowId ?? target?.windowId : current?.windowId ?? binding?.id;
     const win = windowId == null ? undefined : control?.windows().find(w => w.id === windowId);
-    const base = binding && win ? add(win.rect, binding.offset) : binding === undefined && target ? (explicit && win ? win.rect : target.rect) : zero;
+    const support = binding?.support != null ? current : win;
+    const base = binding && support ? add(support.rect, binding.offset) : binding === undefined && target ? (explicit && win ? win.rect : target.rect) : zero;
     const origin = add(base, position);
-    const lost = !!binding && !win;
+    const lost = !!binding && !support;
     const point = gesture.held ? add(gesture.origin, gesture.delta) : lost ? lastPosition.current : add(origin, gesture.delta);
-    const raised = front.current || depth === 'topmost' || elevation === 'floating' ||
+    const moving = !!journey.current;
+    const raised = moving || front.current || depth === 'topmost' || elevation === 'floating' ||
       (elevation !== 'attached' && (gesture.held || gesture.hover));
-    const lifting = gesture.held && elevation !== 'attached';
+    const lifting = moving || (gesture.held && elevation !== 'attached');
     const local = !!win && depth !== 'desktop' && !lifting;
-    const hidden = !gesture.held && ((binding === undefined && anchorId != null && !target)
+    const hidden = !moving && !gesture.held && ((binding === undefined && anchorId != null && !target)
       || (windowId != null && !lost && (!win || !win.visible)) || (depth === 'window' && !win && !!control));
     // A free object starts on its Chatter surface if inside it. Once dropped
     // on bare desktop it stays behind windows, even as they move across it.
@@ -116,15 +124,50 @@ export function spatialObject({
     }
     const bounds = { x: point.x, y: point.y, width: position.width ?? size.width, height: position.height ?? size.height };
     React.useImperativeHandle(owner ? ref : null, () => ({
+      travelTo(goal, options = {}) {
+        journey.current?.();
+        if (!control || gesture.held || hidden || !bounds.width || !bounds.height) return Promise.resolve('unavailable' as const);
+        const footprint = { width: bounds.width, height: bounds.height };
+        const feet = { x: point.x + footprint.width / 2, y: point.y + footprint.height };
+        return new Promise<TravelResult>((resolve, reject) => {
+          if (options.signal?.aborted) return resolve('cancelled');
+          journey.current = travel(control, feet, goal, { ...options, size: footprint }, (p, arrived) => {
+            const next = { x: p.x - footprint.width / 2, y: p.y - footprint.height };
+            const anchor = arrived && 'rect' in goal ? goal : undefined;
+            if (anchor && anchor.kind !== 'display' && anchor.kind !== 'window') {
+              const at = control.getWorld().find(a => a.kind === anchor.kind && (anchor.kind === 'object'
+                ? a.owner === anchor.owner && a.objectId === anchor.objectId : a.id === anchor.id));
+              if (at) {
+                placed.current = { support: at.id, offset: sub(sub(next, position), at.rect) };
+                gesture.delta = zero;
+                front.current = false;
+                redraw();
+                return;
+              }
+            }
+            const win = anchor?.kind === 'window' ? control.windows().find(w => w.id === anchor.id)
+              : arrived && !anchor && depth === 'auto' ? control.windowAt(p.x, p.y) : undefined;
+            place(next, win);
+          }, (result, error) => {
+            journey.current = undefined;
+            redraw();
+            if (error !== undefined) reject(error);
+            else resolve(result);
+          });
+        });
+      },
+      stopTravel() { journey.current?.(); },
       attach(id: number) {
         const recipient = control?.windows().find(w => w.id === id && w.visible && !w.minimized);
         if (!recipient) return false;
+        journey.current?.();
         place(point, recipient);
         return true;
       },
-      detach() { place(point); },
+      detach() { journey.current?.(); place(point); },
       bringToFront() { front.current = true; redraw(); },
       resetPosition() {
+        journey.current?.();
         gesture.held = front.current = false;
         gesture.delta = zero;
         placed.current = undefined;
@@ -146,6 +189,7 @@ export function spatialObject({
       const g = gesture;
       if (event.type === 'enter' || event.type === 'leave') g.hover = event.type === 'enter';
       if (draggable && event.type === 'down') {
+        journey.current?.();
         g.origin = add(origin, g.delta);
         g.held = true;
         g.moved = false;

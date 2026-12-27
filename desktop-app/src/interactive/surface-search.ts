@@ -4,7 +4,7 @@ import type { Point } from '../renderer/lib/native-effect-scene';
 import type { WorldAnchor, Query } from './effect-world';
 import { contains, intersects, type Box } from './spatial';
 
-type Surface = Pick<WorldAnchor, 'kind' | 'id' | 'rect' | 'windowId' | 'owner' | 'objectId'>;
+export type Surface = Pick<WorldAnchor, 'kind' | 'id' | 'rect' | 'windowId' | 'owner' | 'objectId'>;
 const directions = {
   down: { x: 0, y: 1, outer: 'top', inner: 'bottom' },
   up: { x: 0, y: -1, outer: 'bottom', inner: 'top' },
@@ -12,7 +12,8 @@ const directions = {
   right: { x: 1, y: 0, outer: 'left', inner: 'right' },
 } as const;
 type Direction = keyof typeof directions;
-type Options = Pick<Query, 'kind' | 'properties' | 'excludeSelf'>;
+export type SurfaceFilter = Pick<Query, 'kind' | 'properties' | 'excludeSelf'>;
+type Options = SurfaceFilter;
 type Probe = Options & Point & { direction?: Direction; maxDistance?: number; size?: Pick<Box, 'width' | 'height'>;
   searchRadius?: number; sameDisplay?: boolean; avoid?: Box[] };
 export type SurfaceHit = { anchor: Surface; point: Point; distance: number; normal: Point; edge: string };
@@ -46,6 +47,10 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
     if (!plane || plane.covers.some(r => intersects(strip, r) || (body && intersects(body, r)))) return false;
     return a.kind === 'display' || !visibleParts(strip, [plane.rect]).length;
   }
+  function controls() {
+    return query({ visible: true, excludeSelf: true })
+      .filter(a => a.kind.endsWith('-button') || ['settings-close', 'new-chat', 'model-select'].includes(a.kind));
+  }
   function nearestSurface({ x, y, direction = 'down', maxDistance = Infinity, size,
     searchRadius = 0, sameDisplay = false, avoid = [], ...options }: Probe) {
     const d = directions[direction];
@@ -60,8 +65,7 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
       return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
     });
     if (sameDisplay && !home) return;
-    const controls = searchRadius ? query({ visible: true, excludeSelf: true })
-      .filter(a => a.kind.endsWith('-button') || ['settings-close', 'new-chat', 'model-select'].includes(a.kind)) : [];
+    const buttons = searchRadius ? controls() : [];
     let best: SurfaceHit | undefined;
     for (const anchor of candidates(options)) {
       const r = anchor.rect, inside = anchor.kind === 'display';
@@ -73,7 +77,7 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
       const lo = Math.max(start(r, !horizontal) + half, across - searchRadius);
       const hi = Math.min(end(r, !horizontal) - half, across + searchRadius);
       if (lo > hi) continue;
-      const blockers = controls.filter(a => a.windowId === anchor.windowId && a.id !== anchor.id).map(a => a.rect).concat(avoid);
+      const blockers = buttons.filter(a => a.windowId === anchor.windowId && a.id !== anchor.id).map(a => a.rect).concat(avoid);
       // The nearest valid center is the projection onto the edge or a boundary
       // of a free interval. Test those exact coordinates, never scan pixels.
       const centers = new Set([Math.max(lo, Math.min(hi, across))]);
@@ -151,5 +155,6 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
       return hits;
     };
   }
-  return { nearestSurface, contacts };
+  return { nearestSurface, contacts, candidates, exposed, controls, displays, windows };
 }
+export type SurfaceSearch = ReturnType<typeof surfaceSearch>;

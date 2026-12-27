@@ -121,6 +121,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     surfaceUpdate?: Surface; surfaceRemoved?: number; targets?: EffectTarget[];
     screenUpdate?: typeof screens; worldObjects?: WorldAnchor[];
   }) {
+    map.invalidate();
     if (targets) map.updateTargets(targets);
     if (worldObjects) objects = worldObjects;
     if (!screenUpdate && !update && removed === undefined) {
@@ -150,7 +151,14 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     geometry = [...byId.values(), ...(screens?.widgets ?? [])];
     world = objects.length ? [...geometry, ...objects] : geometry;
   }
-  return { updateWorld, publish, windows, windowAt, useAnchor, contacts: map.contacts, getWorld, displays: map.world.displays };
+  function animate(step: (dt: number, reduced: boolean) => void) {
+    const tick = (scene: Scene, dt: number) => step(dt, scene.reducedMotion);
+    frames.add(tick);
+    requestFrame();
+    return () => { frames.delete(tick); };
+  }
+  return { updateWorld, publish, windows, windowAt, useAnchor, contacts: map.contacts, getWorld, displays: map.world.displays,
+    animate, planRoute: map.world.planRoute };
 }
 function useFrame(draw: (scene: Scene, dt: number) => void) {
   const ref = React.useRef(draw);

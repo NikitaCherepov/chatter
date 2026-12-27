@@ -271,6 +271,11 @@ try {
         console.log(pin.current, pin.reason, pin.status);
       }
       const { composerFocused, typing, lastActivityAt } = useActivity();
+      const drop = world.trajectory({ x: 40, y: 30, velocity: {x: 0, y: 10}, duration: .1, bounce: .6 });
+      if (message && !world.canReach(drop.point, message)) {
+        const steps = world.planRoute(drop.point, message, { cost: step => step.duration, wallJump: true });
+        if (steps) ref.current?.travelTo(message, { movement: 'platformer', onStep: s => console.log(s.type) });
+      }
       const win = world.nearestSurface({ x: 25, y: 80, kind: 'window' });
       // @ts-expect-error only cardinal directions are supported
       world.nearestSurface({ x: 0, y: 0, direction: 'diagonal' });
