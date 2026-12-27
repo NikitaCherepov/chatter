@@ -135,6 +135,32 @@ const program = await compileEffect(effect.effectSource, effect.effectFiles, tru
 assert.deepEqual(program.layers, ['ContentOverlay', 'WindowOverlay', 'DesktopOverlay']);
 assert.ok(program.shared && program.desktop);
 
+const projection = widgetEffectProfile(runtimeWidgetProfile({ id: 'glow', shell: {
+  entry: 'effects.tsx', language: 'tsx', files: {
+    'effects.tsx': "export { WindowOverlay, DesktopOverlay } from './layers/Glow'",
+    'layers/Glow.tsx': "import './glow.css'; export function WindowOverlay(){} export { WindowOverlay as DesktopOverlay }",
+    'layers/glow.css': '.glow { fill: orange }',
+    'unused.css': 'body { background: black }',
+  },
+} }));
+const glow = await compileEffect(projection.effectSource, projection.effectFiles, true);
+assert.match(glow.css, /\.glow\s*\{\s*fill:\s*orange/);
+assert.doesNotMatch(glow.css, /background/);
+await assert.rejects(compileEffect(projection.effectSource, { 'layers/Glow.tsx': projection.effectFiles['layers/Glow.tsx'] }, true),
+  /layers\/Glow\.tsx:1:.*File not found: \.\/glow\.css/);
+
+// The packaged checker sees nested sources and the same SDK as the editor.
+if (require('../src/main/local-appearance.ts').LocalAppearanceStore.libraryTypesDirectory()) {
+  const { checkEffects } = require('../src/main/widget-typecheck-worker.ts');
+  const diagnostics = checkEffects({
+    'effects.tsx': "export {WindowOverlay} from './layers/Glow'",
+    'layers/Glow.tsx': `import React from 'react'; import { SpatialObject, useAnchors } from '@chatter/ui';
+      export function WindowOverlay(){return <SpatialObject anchor={useAnchors()[0]} width="oops" height={36}/>}`,
+  });
+  assert.deepEqual(diagnostics.map(({file, line}: any) => [file, line]), [['layers/Glow.tsx', 2]]);
+  assert.match(diagnostics[0].message, /number/);
+}
+
 // Previews use the same storage engine, with a separate backing namespace.
 const previewStorage = new ThemeStorage(path.join(directory, 'preview'));
 const isolated = manager.prepare(a, project, 'test-a', undefined, previewStorage);

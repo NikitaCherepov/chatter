@@ -42,7 +42,7 @@ export function widgetEffectProfile(profile: WidgetProfile) {
   }
   const projected: AppearanceProfile = {
     ...profile, id: 'widget:' + profile.id, effectSource,
-    effectFiles: Object.fromEntries(Object.entries(files).filter(([file]) => isEffectModule(file))),
+    effectFiles: Object.fromEntries(Object.entries(files).filter(([file]) => isEffectModule(file, true))),
     artwork: shell.assets,
     effectAssets: Object.keys(shell.assets ?? {}).filter(file => /\.(png|jpe?g|gif|webp)$/i.test(file)),
   };

@@ -146,7 +146,7 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
     };
   }
   // Floating widgets are portalled outside the workspace. Observe just their positioning nodes.
-  const widgets = overlay === 'WindowOverlay' ? new MutationObserver(geometry) : undefined;
+  const widgets = overlay === 'WindowOverlay' && !host.closest('[data-widget-preview]') ? new MutationObserver(geometry) : undefined;
   function refreshWidgets() { rescan = true; geometry(); }
   if (widgets) {
     host.ownerDocument.addEventListener('chatter-widget-layout', refreshWidgets);

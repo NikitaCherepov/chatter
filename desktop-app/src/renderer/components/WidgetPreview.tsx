@@ -8,6 +8,7 @@ import { widgetPalette, widgetShellState } from '../lib/widget-shell-state';
 import { THEME_CHANGE_EVENT } from '../lib/theme';
 import { getWidgetPreview, openWidgetPreview, readWidgetPreview, subscribeWidgetPreview, widgetApplied, type WidgetPreviewTarget } from '../lib/widget-preview';
 import { WIDGET_PREVIEW_PRESETS, WIDGET_MIN_SIZE, DEFAULT_WIDGET_SIZE } from '../../main/widget-shape';
+import { overlayOnly } from '../../main/widget-effects';
 import type { WidgetDraftPreview } from '../../main/widgets';
 import { Button } from './UiPrimitives';
 import s from './WidgetPreview.module.scss';
@@ -31,6 +32,7 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
   const dialog = useRef<HTMLDialogElement>(null), frame = useRef<HTMLDivElement>(null);
   const [session] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<WidgetDraftPreview>();
+  const scene = !!draft && overlayOnly(draft.profile);
   const [error, setError] = useState(''), [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
   const [preset, setPreset] = useState<string>('full');
@@ -87,16 +89,16 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
     if (!draft || loading || error || failure || busy) return;
     setBusy(true); setError('');
     try {
-      await widgets.command('apply', { projectId: target.projectId, version: draft.version, initialLayout: placement === 'workspace' ? undefined : { ...size, shape } });
+      await widgets.command('apply', { projectId: target.projectId, version: draft.version, initialLayout: scene || placement === 'workspace' ? undefined : { ...size, shape } });
       widgetApplied(target); openWidgetPreview(null);
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
   }
-  return <dialog ref={dialog} className={s.dialog} data-placement={placement} data-native-overlay aria-label={t('widgets.preview.title')}
+  return <dialog ref={dialog} className={s.dialog} data-placement={placement} data-scene={scene || undefined} data-native-overlay aria-label={t('widgets.preview.title')}
     onCancel={event => { event.preventDefault(); if (!busy) openWidgetPreview(null); }}>
     <header className={s.header}><div><h2>{draft?.profile.name ?? t('widgets.preview.title')}</h2><p>{t('widgets.preview.help')}</p></div>
       <Button aria-label={t('common.close')} onClick={() => openWidgetPreview(null)} disabled={busy}>×</Button></header>
-    <div className={s.toolbar} role="group" aria-label={t('widgets.preview.sizes')}>
+    {!scene && <div className={s.toolbar} role="group" aria-label={t('widgets.preview.sizes')}>
       {sizes.map(item => <Button key={item.id} aria-pressed={preset === item.id} onClick={() => {
         setPreset(item.id);
         resize(item.width, item.height);
@@ -113,8 +115,8 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
             }} />
         </label>)}
       </div>
-    </div>
-    <div className={s.stage}><div ref={frame} className={s.frame} style={{ width: DEFAULT_WIDGET_SIZE.width, height: DEFAULT_WIDGET_SIZE.height }}>
+    </div>}
+    <div className={s.stage}><div ref={frame} className={s.frame} style={scene ? undefined : { width: DEFAULT_WIDGET_SIZE.width, height: DEFAULT_WIDGET_SIZE.height }}>
       {draft && !failure && <WidgetPreviewContent key={draft.version} widget={widget} profile={draft.profile}
         scope={target.scope} instanceId={instance.id} state={state} bridge={bridge} speechSource={localWidgetSpeechSource}
         preview={{ projectId: target.projectId, version: draft.version, session }} onFailure={setFailure} />}

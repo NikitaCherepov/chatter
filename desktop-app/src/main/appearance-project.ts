@@ -80,23 +80,24 @@ export function parseAppearanceProject(value: unknown, entryPath = 'entry'): App
 export const EFFECT_ENTRY = 'effects.tsx';
 export const EFFECT_MODULES = ['react', '@chatter/ui', 'three', 'gsap', 'framer-motion'] as const;
 
-export function isEffectModule(file: string) {
-  return isAppearanceFilePath(file) && /\.(?:[jt]sx?|json)$/.test(file) && !file.endsWith('.d.ts')
+export function isEffectModule(file: string, allowCss = false) {
+  return isAppearanceFilePath(file) && (/\.(?:[jt]sx?|json)$/.test(file) || (allowCss && file.endsWith('.css')))
+    && !file.endsWith('.d.ts')
     && !/^(?:theme|package|package-lock|tsconfig|widget)\.json$/i.test(file)
     && file.split('/').length <= 8 && !file.split('/').some(part =>
       ['node_modules', '__proto__', 'prototype', 'constructor'].includes(part));
 }
 
 // Keep the original entry field for single-file profiles. All modules share its budget.
-export function parseEffectProject(source: unknown, modules: unknown = {}): AppearanceProject {
+export function parseEffectProject(source: unknown, modules: unknown = {}, allowCss = false): AppearanceProject {
   if (typeof source !== 'string' || !source.trim())
     return invalidField('effectSource', typeof source, 'a non-empty effects.tsx file');
   if (!modules || typeof modules !== 'object' || Array.isArray(modules))
     return invalidField('effectFiles', typeof modules, 'a map of local effect modules');
   const paths = new Set([EFFECT_ENTRY]);
   for (const file of Object.keys(modules)) {
-    if (!isEffectModule(file) || paths.has(file.toLowerCase()))
-      return invalidField('effectFiles', file, 'a distinct local JS, JSX, TS, TSX or JSON module');
+    if (!isEffectModule(file, allowCss) || paths.has(file.toLowerCase()))
+      return invalidField('effectFiles', file, `a distinct local JS, JSX, TS, TSX${allowCss ? ', CSS' : ''} or JSON module`);
     paths.add(file.toLowerCase());
   }
   return parseAppearanceProject({ entry: EFFECT_ENTRY, files: { [EFFECT_ENTRY]: source, ...modules } });

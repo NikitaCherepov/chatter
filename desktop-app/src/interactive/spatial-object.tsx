@@ -23,6 +23,8 @@ type Props = React.PropsWithChildren<{
   ref?: React.Ref<SpatialHandle>;
   id?: string;
   position?: Point & { width?: number; height?: number };
+  width?: number;
+  height?: number;
   anchor?: number | { id?: number; kind?: string; windowId?: number; rect: Point } | null;
   anchorLoss?: 'hide' | 'hold';
   depth?: 'auto' | 'desktop' | 'window' | 'topmost';
@@ -66,23 +68,25 @@ export function spatialObject({
     initialPlane?: WindowPlane; absolute?: boolean }>>;
 }) {
   return function SpatialObject({ id = 'default', position = zero, anchor, anchorLoss = 'hide', ref, depth = 'auto', onCollision, collisions,
-    elevation = 'auto', draggable = false, onInteraction, proximity, onProximity, children }: Props) {
+    width = position.width, height = position.height, elevation = 'auto', draggable = false, onInteraction, proximity, onProximity, children }: Props) {
     const scene = useScene();
     const owner = controller || !events;
     const channel = 'chatter:spatial:' + id;
+    // Keep projection updates distinct from input, even on a shared controller port.
+    const poses = 'chatter:pose:' + id;
     const handle = React.useRef<HTMLDivElement>(null);
     const [remote, setRemote] = React.useState<Placement>();
     const [, redraw] = React.useReducer(n => n + 1, 0);
     const gesture = React.useRef<Gesture>({ origin: zero, delta: zero, held: false, hover: false, moved: false }).current;
-    const placed = React.useRef<Binding | null | undefined>(undefined);
+    const placed = React.useRef<Binding | undefined>(undefined);
     const journey = React.useRef<(() => void) | undefined>(undefined);
     React.useLayoutEffect(() => () => journey.current?.(), [channel]);
     const front = React.useRef(false);
     const last = React.useRef<Pose | undefined>(undefined);
     const destination = React.useRef<number | undefined>(undefined);
     const [size, setSize] = React.useState({ width: 0, height: 0 });
-    // undefined follows the initial anchor, null is a free drop, a binding
-    // follows the recipient window independently of its position on screen.
+    // A placement stores the actual top left, relative to its support or in
+    // screen coordinates. Author offsets apply only to declarative placement.
     const binding = placed.current;
     const explicit = typeof anchor === 'object' && anchor?.kind === 'window' ? anchor : undefined;
     const anchorId = typeof anchor === 'number' ? anchor : explicit ? undefined : anchor?.id;
@@ -94,15 +98,15 @@ export function spatialObject({
     const windows = control?.windows() ?? [];
     const win = windowId == null ? undefined : windows.find(w => w.id === windowId);
     const support = binding?.support != null ? current : win;
-    const base = binding && support ? add(support.rect, binding.offset) : binding === undefined && target ? (explicit && win ? win.rect : target.rect) : zero;
-    const origin = add(base, position);
-    const lost = !!binding && !support;
+    const origin = binding ? add(support?.rect ?? zero, binding.offset)
+      : add((explicit && win ? win.rect : target?.rect) ?? zero, position);
+    const lost = (binding?.support != null || binding?.id != null) && !support;
     const unavailable = (binding === undefined && anchorId != null && !target) ||
       (windowId != null && !lost && !win) || !!win && (!win.visible || win.minimized);
     const hold = unavailable && anchorLoss === 'hold' && !!last.current && depth !== 'window';
     const point = gesture.held ? add(gesture.origin, gesture.delta)
       : lost || hold ? last.current?.bounds ?? origin : add(origin, gesture.delta);
-    const bounds = { x: point.x, y: point.y, width: position.width ?? size.width, height: position.height ?? size.height };
+    const bounds = { x: point.x, y: point.y, width: width ?? size.width, height: height ?? size.height };
     const moving = !!journey.current;
     const raised = front.current || depth === 'topmost' || elevation === 'floating' ||
       (elevation !== 'attached' && (gesture.held || gesture.hover));
@@ -121,14 +125,22 @@ export function spatialObject({
     }), [offset.x, offset.y, plane, raised, hidden, absolute]);
     React.useLayoutEffect(() => {
       if (!hidden && !gesture.held) last.current = { bounds, windowId: scene.desktop && windows.length ? plane : undefined };
-      if (lost && !unavailable && !gesture.held) place(point);
+      if (lost && !unavailable && !gesture.held && anchorLoss !== 'hold') place(point);
     });
+    // A new declarative anchor after a landing (e.g. another chat) supersedes
+    // the old support. A drop on the desktop remains independent of the chat.
+    React.useLayoutEffect(() => {
+      if (placed.current?.support == null || journey.current || gesture.held) return;
+      placed.current = undefined;
+      gesture.delta = zero;
+      redraw();
+    }, [anchorId, explicit?.windowId, explicit?.id]);
 
     function place(next: Point, recipient?: ScreenView) {
       gesture.held = false;
       front.current = false;
-      placed.current = recipient ? { id: recipient.id, offset: sub(sub(next, position), recipient.rect) } : null;
-      gesture.delta = recipient ? zero : sub(next, position);
+      placed.current = recipient ? { id: recipient.id, offset: sub(next, recipient.rect) } : { offset: next };
+      gesture.delta = zero;
       redraw();
     }
     React.useImperativeHandle(owner ? ref : null, () => ({
@@ -139,6 +151,8 @@ export function spatialObject({
         const feet = { x: point.x + footprint.width / 2, y: point.y + footprint.height };
         return new Promise<TravelResult>((resolve, reject) => {
           if (options.signal?.aborted) return resolve('cancelled');
+          // Freeze takeoff before a simultaneous publish changes anchor/position.
+          place(point);
           destination.current = 'rect' in goal ? (goal.kind === 'window' ? goal.id : goal.windowId) : undefined;
           journey.current = travel(control, feet, goal, { ...options, size: footprint }, (p, arrived) => {
             const next = { x: p.x - footprint.width / 2, y: p.y - footprint.height };
@@ -146,7 +160,7 @@ export function spatialObject({
             if (anchor && anchor.kind !== 'display' && anchor.kind !== 'window') {
               const at = control.liveAnchor(anchor);
               if (at) {
-                placed.current = { id: at.windowId, support: at.id, offset: sub(sub(next, position), at.rect) };
+                placed.current = { id: at.windowId, support: at.id, offset: sub(next, at.rect) };
                 gesture.delta = zero;
                 front.current = false;
                 redraw();
@@ -233,9 +247,9 @@ export function spatialObject({
       if (plane == null || !scene.desktop || hidden) return pose;
       return { ...pose, initialPlane: windowPlane(windows, plane) ?? undefined };
     }
-    events?.useEvent(channel, (value, source) => {
+    events?.useEvent(owner ? channel : poses, (value, source) => {
       if (owner) {
-        if (value === null) void events.emit(channel, firstPose(), source);
+        if (value === null) void events.emit(poses, firstPose(), source);
         else if (value && typeof value === 'object' && 'proximity' in value) {
           const event = value.proximity as Proximity;
           if (event.type === 'leave' && nearSource.current !== source.surface) return;
@@ -253,7 +267,7 @@ export function spatialObject({
     React.useLayoutEffect(() => {
       if (!events || !owner) return;
       const active = scene.desktop && !hidden ? plane : undefined;
-      void events.emit(channel, active === sent.current ? pose : firstPose());
+      void events.emit(poses, active === sent.current ? pose : firstPose());
       sent.current = active;
     }, [channel, pose, owner, scene.desktop]);
     React.useLayoutEffect(() => {
@@ -280,7 +294,7 @@ export function spatialObject({
       scene.anchors.some(a => a.kind === 'settings');
     React.useLayoutEffect(() => visiting ? visitSettings() : undefined, [visiting]);
     const element = React.useRef<HTMLDivElement>(null);
-    const measure = !!(ref || onCollision) && (position.width == null || position.height == null);
+    const measure = !!(ref || onCollision) && (width == null || height == null);
     React.useLayoutEffect(() => {
       if (!measure || !shown || !element.current) return;
       const observer = new ResizeObserver(([entry]) => {
@@ -318,7 +332,7 @@ export function spatialObject({
         element.current = node;
         handle.current = interactive || radius ? node : null;
       }}
-        style={{ position: 'absolute', width: position.width ?? 'max-content', height: position.height,
+        style={{ position: 'absolute', width: width ?? 'max-content', height,
           transformOrigin: '0 0', transform: bound ? undefined :
             `translate3d(${pos.x}px,${pos.y}px,0) scale(${1 / (scene.view?.scale ?? 1)})` }}>
         {children}

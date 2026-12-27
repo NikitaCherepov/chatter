@@ -500,11 +500,16 @@ test('ordered theme events wait for the addressed layer, with bounded lifetime a
   runtime.connect(owner, 1, 'WindowOverlay');
   runtime.listen(owner, 'reply', true);
   runtime.ready(owner);
+  // Input raised by the controller's own WindowOverlay reaches SharedRuntime once.
+  runtime.emit(owner, { id: 9, name: 'reply', json: '1' });
+  assert.deepEqual(owner.received.slice(-2).map(m => m.layerEvent?.json ?? m.accepted), ['1', 1]);
   const close = runtime.mount(2, ['ContentOverlay'], 7);
   runtime.mount(3, ['ContentOverlay'], 8);
   runtime.connect(right, 3, 'ContentOverlay');
   runtime.listen(right, 'play', true);
   runtime.ready(right);
+  runtime.emit(owner, { id: 10, name: 'reply', json: '2', target: { chatId: 8 } });
+  assert.equal(owner.received.at(-1).accepted, 0);
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   const send = (id: number, chatId = 7) =>

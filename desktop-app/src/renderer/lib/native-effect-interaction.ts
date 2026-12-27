@@ -250,8 +250,9 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     if (active) { localInput.drag?.(e, { ...scene, view: scene.view ?? { id: 0, x: 0, y: 0, scale: 1 } }); return; }
     point = { x: e.clientX - scene.origin.x, y: e.clientY - scene.origin.y, dx: 0, dy: 0 };
     if (!zones.size || e.type === 'pointerup' || e.buttons && e.type === 'pointermove') return;
-    if ((e.target as Element).closest('button,a,input,textarea,select,[contenteditable=true],[role=button],[role=slider],[data-native-overlay]'))
-      return over(0);
+    // The preview dialog encloses the entire scene. Controls inside it still win.
+    const control = (e.target as Element).closest('button,a,input,textarea,select,[contenteditable=true],[role=button],[role=slider],[data-native-overlay]');
+    if (control && (!frame.dataset.widgetEffect?.startsWith('preview-') || root.contains(control))) return over(0);
     const hit = hitAt(e);
     if (hit && peers.size > 1) {
       for (const other of peers)

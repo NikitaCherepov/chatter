@@ -358,6 +358,8 @@ export class WidgetStore {
       const { profiles, ...workspace } = this.load(scope);
       return {
         readme: fs.readFileSync(path.join(this.directory, 'WIDGETS.md'), 'utf8'),
+        nativeEffects: path.join(this.directory, 'docs', 'native-effects.md'),
+        declarations: path.join(this.directory, 'chatter-ui.d.ts'),
         workspace,
       };
     }
@@ -511,7 +513,9 @@ export class WidgetStore {
 
 Before creating a widget, ask the user how they want to use it and wait for their answer unless they have already specified the intended use or explicitly left the choice to you. Ask one short question in their language. Offer relevant options in everyday terms, such as a playful desktop object, a compact Chatter card, or a full workspace pane. Allow a combination or another idea. Leave SDK details and pixel sizes to the implementation.
 
-Create the project in .drafts/<id>. Every card uses TSX and the same @chatter/ui definition. Set shell.language to "tsx" and shell.entry to "App.tsx". Import defineWidget from @chatter/ui and export the call directly with both controller and view. A plain component export, an HTML entry or a card combined with effects.tsx fails validation. To repair an existing project, edit its draft, preview the result and let the user apply it. The saved source and instance layouts remain on disk.
+Create the project in .drafts/<id>. For a free-moving object without a card, use shell.language "tsx" and shell.entry "effects.tsx". Start with the SpatialObject example in the nativeEffects file returned by get_widget_docs. Use read_file with the returned local paths (nativeEffects and declarations). Relative documentation links resolve under workspace.directory.
+
+For a card or pane set shell.language to "tsx" and shell.entry to "App.tsx". Import defineWidget from @chatter/ui and export the call directly with both controller and view. A plain card component export, an HTML entry or a card combined with effects.tsx fails validation. To repair an existing project, edit its draft, preview the result and let the user apply it. The saved source and instance layouts remain on disk.
 
 Chatter handles placement, size, dragging and removal. Widget code handles content, navigation and any expand/collapse action inside that content. Chatter scopes styles to the card. Widget code runs as trusted local application code.
 
@@ -546,6 +550,10 @@ Moving the card between Chatter and the desktop, resizing it, switching chats or
 - UI and chat hooks outside the shared SDK belong in view(). Run AI, tools and subscriptions in controller(). Check the tool catalog for permissions, available names and schemas. For work that must continue after Desktop exits, configure a server task once and read its result by task ID.
 
 ## Standalone spatial effects
+
+Keep one SpatialObject mounted with depth="auto", anchorLoss="hold" and a stable id. Use the same view in WindowOverlay and DesktopOverlay for desktop access. Set width and height in screen units. In the controller choose a visible external ledge with world.nearestWindowEdge({x,y,size:{width,height}}) and fly with ref.current?.travelTo(hit.anchor,{movement:'fly'}) when a hit exists. The SDK handles pointer capture, layers and tracking. Direct local CSS imports work in visual layers.
+
+Use inspect_ui({action:"open",surface:"widget",id:"my-widget",preset:"workspace"}) to inspect the effect in a sample chat. Open settings there to try a transition. A quick suggest_widget({id,screenshots:"full"}) also shows the demo. Desktop windows require a live test with permission. Keep the effects entry when testing.
 
 For standalone graphics use shell.entry "effects.tsx" and export SharedRuntime and the desired layers. A card can also export named layers directly from App.tsx alongside its default defineWidget. Its controller() is already the shared controller. Read its returned data from useShared()?.state in a layer. Keep controller logic out of view().
 
@@ -642,7 +650,7 @@ For a collection, use a flex column filling the assigned height, a nonshrinking 
 
 ## Preview and apply
 
-Call suggest_widget({id}) after creating or updating a draft. Use checkOnly:true for build diagnostics without showing a proposal. Only the user applies the draft. The installed widget continues using the last applied version. Open preview refreshes when draft files change; its size controls and resize handle let the user try the different rectangles.
+Run suggest_widget({id,checkOnly:true}) for build diagnostics before offering a draft. For standalone effects.tsx this also checks TypeScript against the bundled SDK. Request screenshots separately to check rendering. Call suggest_widget({id}) to offer the draft. Only the user applies it. Installed widgets keep their last applied version. Open previews refresh when draft files change. Cards have size controls and a resize handle.
 
 To inspect the rendered draft yourself, call suggest_widget({id, screenshots:"all"}). Use screenshots:"mini", "strip", "compact" or "full" for one size. Chatter renders a separate hidden instance using the actual DOM widget renderer, current theme and shared SDK; it captures the whole widget viewport. The user's window, zoom, manual preview and installed preferences are untouched. No terminal, localhost server or custom script is needed. Vision-capable models receive the images directly; their tool schema has no question parameter. For non-vision models, question specifies the task for the configured vision helper. wait_ms (0–5000, default 800) allows time for data/animations; a snapshot may still show loading. Build/runtime errors and cancellation return diagnostics. A screenshots request only inspects the draft: it never sends a proposal, even when checkOnly is omitted or false, and never applies it. Real SDK requests use the same workspace controllers and permissions as visible widgets. After checking, call suggest_widget({id}) to offer the draft to the user.
 

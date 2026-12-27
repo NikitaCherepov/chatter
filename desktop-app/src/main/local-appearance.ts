@@ -693,17 +693,8 @@ export class LocalAppearanceStore {
         directory + '/tsconfig.json',
         JSON.stringify(
           {
-            compilerOptions: {
-              target: 'ES2020',
-              module: 'ESNext',
-              moduleResolution: 'Bundler',
-              jsx: 'react',
-              noEmit: true,
-              allowJs: true,
-              paths: { '@/*': ['./*'], 'three':[path.relative(this.location(directory),this.location('types/node_modules/@types/three/build/three.module.d.ts')).split('\\').join('/')], '*':[path.relative(this.location(directory),this.location('types/node_modules')).split('\\').join('/')+'/*',path.relative(this.location(directory),this.location('types/node_modules/@types')).split('\\').join('/')+'/*'] },
-              skipLibCheck:true,
-              lib: ['ES2020', 'DOM'],
-            },
+            compilerOptions: LocalAppearanceStore.compilerOptions(
+              path.relative(this.location(directory), this.location('types/node_modules')).split(path.sep).join('/')),
             include: ['**/*.ts', '**/*.tsx', '**/*.jsx'],
           },
           null,
@@ -1264,8 +1255,16 @@ export class LocalAppearanceStore {
     this.writeSdkDeclarations('');
     this.refreshDraftDeclarations();
   }
-  private writeSdkDeclarations(directory: string) {
-    const files: Record<string, string> = {
+  static compilerOptions(modules: string) {
+    return {
+      target: 'ES2020', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react',
+      noEmit: true, allowJs: true, skipLibCheck: true, lib: ['ES2020', 'DOM'],
+      paths: { '@/*': ['./*'], three: [modules + '/@types/three/build/three.module.d.ts'],
+        '*': [modules + '/*', modules + '/@types/*'] },
+    };
+  }
+  static sdkDeclarations(): Record<string, string> {
+    return {
       'chatter.d.ts': appearanceDeclarations,
       'chatter-ui.d.ts': appearanceUIDeclarations,
       'runtime-sdk.d.ts': RUNTIME_SDK_TYPES,
@@ -1298,7 +1297,9 @@ export class LocalAppearanceStore {
       'theme-ai-types.d.ts': AI_CONTRACT_TYPES,
       'theme-effects-types.d.ts': EFFECTS_CONTRACT_TYPES,
     };
-    for (const [name, source] of Object.entries(files)) {
+  }
+  private writeSdkDeclarations(directory: string) {
+    for (const [name, source] of Object.entries(LocalAppearanceStore.sdkDeclarations())) {
       const file = path.posix.join(directory, name);
       const target = this.location(file);
       if (fs.existsSync(target) && fs.statSync(target).size === Buffer.byteLength(source)
@@ -1319,8 +1320,12 @@ export class LocalAppearanceStore {
       }
     }
   }
+  static libraryTypesDirectory() {
+    return [path.join(__dirname, '../theme-libraries'), path.join(__dirname, '../../dist/theme-libraries')]
+      .find(folder => fs.existsSync(path.join(folder, 'types.zip')));
+  }
   private installLibraryTypes(){
-    const source=[path.join(__dirname,'../theme-libraries'),path.join(__dirname,'../../dist/theme-libraries')].find(folder=>fs.existsSync(path.join(folder,'types.zip')));
+    const source = LocalAppearanceStore.libraryTypesDirectory();
     if(!source)return; // Source-only tests do not need optional build artifacts.
     const data=fs.readFileSync(path.join(source,'types.zip')),digest=createHash('sha256').update(data).digest('hex');
     if(!fs.existsSync(this.location('types/.version'))||this.read('types/.version')!==digest){
@@ -1575,6 +1580,7 @@ declare module '@chatter/ui' {
       |'surface-hidden'|'surface-closed'|'chat-changed'|'object-removed'|'removed';
   };
   export type SpatialObjectProps = {
+    width?:number; height?:number;
     proximity?:number;
     onProximity?:(event:ProximityEvent)=>void;
     id?:string; ref?:import('react').Ref<SpatialHandle>; children?:import('react').ReactNode;
@@ -1621,6 +1627,9 @@ declare module '@chatter/ui' {
     nearestSurface(probe:SurfaceProbe & {kind:'window'}): SurfaceHit<WorldWindowHit> | undefined;
     nearestSurface(probe:SurfaceProbe & {kind:'display'}): SurfaceHit<WorldDisplayHit> | undefined;
     nearestSurface(probe:SurfaceProbe): SurfaceHit | undefined;
+    /** Closest exposed edge in screen units. Defaults to external windows and their top edge. */
+    nearestWindowEdge(probe:WorldPoint & {windowKind?:WorldWindow['kind']; edge?:SurfaceHit['edge'];
+      size?:Pick<WorldRect,'width'|'height'>; maxDistance?:number}): SurfaceHit<WorldWindowHit> | undefined;
     intersect(rect:WorldRect, key?:string): WorldAnchor[];
     windows(): WorldWindow[];
     windowAt(x:number, y:number): WorldWindow | undefined;
@@ -1650,19 +1659,35 @@ declare module '@chatter/ui' {
     }):void;
     release(anchor:Pick<WorldAnchor,'surface'|'id'>):void;
   };
-  export function useMessageEvents(handler:(event:{
+  export type EffectMessageEvent = {
     kind:'message'; type:'arrival'|'streamStart'|'complete'; role:'user'|'assistant';
     duration:number; delay:number; anchor:Omit<WorldAnchor,'surface'>;
-  })=>void):void;
+  };
+  export function useMessageEvents(handler:(event:EffectMessageEvent)=>void):void;
+  export function useArrival(handler:(event:EffectMessageEvent & {progress:number})=>void):void;
   /** One independent scheduler per owning controller hook. Times in seconds. */
   export type BehaviorOptions = import('./behavior-sdk').BehaviorOptions;
   export type Behavior = ReturnType<typeof import('./behavior-sdk').createBehavior>['api'];
   export function useBehavior(options?: BehaviorOptions): Behavior;
   export type FrameScene = {
     width:number; height:number; surface:number; origin:WorldPoint; cursor:WorldPoint|null;
-    view?:WorldPoint & {id:number; scale:number}; visible:boolean; reducedMotion:boolean; intensity:number;
+    view?:WorldPoint & {id:number; scale:number}; desktop?:boolean; visible:boolean; reducedMotion:boolean; intensity:number;
     anchors:Omit<WorldAnchor,'surface'>[]; scrollTop:number; mode:'light'|'dark';
   };
+  export function useScene(): FrameScene;
+  export function getScene(): FrameScene;
+  export function useAnchors(kind?:string): FrameScene['anchors'];
+  export function Attached(props:import('react').PropsWithChildren<{anchor?:number|FrameScene['anchors'][number];
+    point?:WorldPoint; x?:number; y?:number; content?:boolean}>):import('react').ReactElement|null;
+  export function asset(file:string):string|undefined;
+  export function useCursor(): WorldPoint | null;
+  export function useInteraction(target:import('react').RefObject<Element|null> | (() => WorldRect|null),
+    handler:(event:WorldInteraction & {id:number})=>void, proximity?:number,
+    onProximity?:(event:ProximityEvent)=>void, passive?:boolean):void;
+  export function getInteraction(): (WorldInteraction & {id:number}) | null;
+  export function usePointer(handler:(event:WorldPoint & {kind:'pointer'; type:'down'|'up'|'click'|'move'|'leave';
+    vx:number; vy:number; button:number; anchor?:FrameScene['anchors'][number]})=>void):void;
+  export function useScroll(handler:(event:{kind:'scroll'; top:number; delta:number})=>void):void;
   /** Effect layers only. The optional minimum interval and accumulated dt are seconds. */
   export function useFrame(draw: (scene: FrameScene, dt:number) => void, interval?:number|((scene:FrameScene)=>number)): void;
   export function toScreen<T extends WorldPoint>(point:T): T;

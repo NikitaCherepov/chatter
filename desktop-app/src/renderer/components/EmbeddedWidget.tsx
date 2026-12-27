@@ -54,7 +54,7 @@ function WidgetReady({ onReady }: { onReady: () => void }) {
   return null;
 }
 
-class WidgetErrorBoundary extends React.Component<
+export class WidgetErrorBoundary extends React.Component<
   React.PropsWithChildren<{ fail: (error: unknown) => void }>,
   { failed: boolean }
 > {

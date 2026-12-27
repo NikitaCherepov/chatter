@@ -14,16 +14,17 @@ function subscribe(listener: () => void) {
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
 export function ChatVideoWallpaper({ overlay, chatId, widgetsOnly }: { overlay?: EffectOverlay; chatId?: number; widgetsOnly?: boolean } = {}) {
-  const profile = useSyncExternalStore(subscribe, visibleAppearance);
+  const appearance = useSyncExternalStore(subscribe, visibleAppearance);
   const mode = useSyncExternalStore(subscribe, getResolvedTheme);
   const widgets = useContext(WidgetEffects);
+  const profile = widgets[0]?.preview ? undefined : appearance;
   const bg = profile && !overlay && modeBackground(profile, mode);
   return <>
     {bg && bg.type === 'video' && <VideoWallpaper value={bg} />}
     {profile && !overlay && !!profile.effects?.length && <WallpaperEffects profile={profile} mode={mode} />}
     {!widgetsOnly && profile?.effectSource && <NativeEffectLayer profile={profile} mode={mode} overlay={overlay} chatId={chatId} />}
     {widgets.map(widget => <NativeEffectLayer key={widget.instanceId} widget={widget}
-      profile={widget.profile} mode={mode} overlay={overlay} chatId={chatId} />)}
+      profile={widget.profile} mode={widget.mode ?? mode} overlay={overlay} chatId={chatId} />)}
   </>;
 }
 

@@ -34,20 +34,22 @@ export function effectDocument(url: string) {
 }
 
 export async function compileEffect(source: string, files?: Record<string, string>, widget = false) {
-  const project = parseEffectProject(source, files);
+  const project = parseEffectProject(source, files, widget);
   try {
     const libraries = new Set<string>();
     const result = await build({
       bundle: true,
       // Never resolve imports against the user's filesystem or npm.
-      entryPoints: [project.entry],
+      entryPoints: [project.entry], outfile: 'effects.js',
       plugins: [{ name: 'effect-project', setup(builder) {
         builder.onResolve({ filter: /.*/ }, ({ path, kind, importer }) => {
           if (kind === 'entry-point') return { path: project.entry, namespace: 'effect' };
+          if (kind === 'import-rule') return { errors: [{ text: 'Import CSS from a script instead of using @import.' }] };
+          if (kind === 'url-token') {
+            if (/^(?:#|data:)/i.test(path)) return { path, external: true };
+            return { errors: [{ text: 'Effect CSS only supports fragment and data URLs. Use asset() in a component for project images.' }] };
+          }
           if (kind === 'import-statement' && isLocalAppearanceImport(path)) {
-            // A shared widget entry imports styles for its card. The DOM compiler
-            // validates and scopes them, and the isolated controller has no UI.
-            if (widget && path.endsWith('.css')) return { path, namespace: 'card-style' };
             try { return { path: resolveAppearanceImport(project, importer, path), namespace: 'effect' }; }
             catch (error) { return { errors: [{ text: (error as Error).message }] }; }
           }
@@ -56,10 +58,9 @@ export async function compileEffect(source: string, files?: Record<string, strin
           if (path !== '@chatter/ui' && path !== 'react') libraries.add(path);
           return { path, namespace: 'builtin' };
         });
-        builder.onLoad({ filter: /.*/, namespace: 'card-style' }, () => ({ contents: '', loader: 'empty' }));
         builder.onLoad({ filter: /.*/, namespace: 'effect' }, ({ path }) => ({
           contents: project.files[path],
-          loader: path.split('.').pop() as 'ts' | 'tsx' | 'js' | 'jsx' | 'json',
+          loader: path.split('.').pop() as 'ts' | 'tsx' | 'js' | 'jsx' | 'json' | 'css',
         }));
         builder.onLoad({ filter: /.*/, namespace: 'builtin' }, ({ path }) => ({
           contents: 'module.exports = ' + (path === '@chatter/ui' ? 'globalThis.__effectSdk'
@@ -69,7 +70,7 @@ export async function compileEffect(source: string, files?: Record<string, strin
       write: false, format: 'esm', platform: 'browser', metafile: true, logLevel: 'silent',
       jsx: 'transform', target: 'es2022',
     });
-    const output = Object.values(result.metafile.outputs)[0];
+    const output = result.metafile.outputs['effects.js'];
     if (output.imports.length) throw Error('effects.tsx: Use static imports from project files or bundled modules.');
     const desktop = output.exports.includes('DesktopOverlay');
     if (widget && !output.exports.some(name => ['SharedRuntime', 'Runtime', 'WindowOverlay', 'DesktopOverlay',
@@ -81,7 +82,9 @@ export async function compileEffect(source: string, files?: Record<string, strin
       output.exports.includes(name) || (name === 'Foreground' && output.exports.includes('default'))
         || (name === 'WindowOverlay' && runtime));
     if (!layers.length) throw Error('effects.tsx: export default function Effect(), Background, ContentOverlay, Foreground, WindowOverlay, SettingsOverlay, DesktopOverlay, Runtime or SharedRuntime.');
-    return { code: result.outputFiles[0].text, layers, libraries: [...libraries], runtime, shared, desktop };
+    const code = result.outputFiles.find(file => file.path.endsWith('.js'))!.text;
+    const css = result.outputFiles.find(file => file.path.endsWith('.css'))?.text;
+    return { code, css, layers, libraries: [...libraries], runtime, shared, desktop };
   } catch (error) {
     const diagnostic = (error as BuildFailure).errors?.[0];
     if (!diagnostic) throw error;

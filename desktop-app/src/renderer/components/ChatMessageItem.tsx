@@ -68,6 +68,7 @@ type MessageItemProps = {
   isOwnUser: boolean;
   userPersonaImageUrl?: string | null;
   isLastAssistant: boolean;
+  showAvatar?: boolean;
   isLiveAvatar: boolean;
   avatarState: SetDisplayStatePayload | null;
   chatId: number | null;
@@ -129,6 +130,7 @@ export const MessageItem = React.memo(function MessageItem({
   isOwnUser,
   userPersonaImageUrl,
   isLastAssistant,
+  showAvatar = true,
   isLiveAvatar,
   avatarState,
   chatId,
@@ -366,7 +368,7 @@ export const MessageItem = React.memo(function MessageItem({
       data-message-id={msg.id}
     >
       <div className={s.messageLayout} data-message-layout>
-        <MessageAvatar
+        {showAvatar && <MessageAvatar
           visible={msg.role === 'assistant' || Boolean(promptImageSrc)}
           imageUrl={promptImageSrc}
           pixelated={!promptImageSrc}
@@ -375,7 +377,7 @@ export const MessageItem = React.memo(function MessageItem({
           chatId={chatId}
           state={avatarState}
           alt={msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}
-        />
+        />}
         <div className={s.messageColumn}>
           {interruption && <div className={s.interruptedMessage} role="status">{interruption}</div>}
       <div className={s.metaRow}>

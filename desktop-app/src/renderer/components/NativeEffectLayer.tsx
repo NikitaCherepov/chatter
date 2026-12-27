@@ -23,12 +23,12 @@ import { getAppearancePreview, setAppearancePreviewError } from '../lib/appearan
 import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import s from './VideoWallpaper.module.scss';
 
-type Widget = {
+export type EffectWidget = {
   scope: string; instanceId: string; preview?: boolean; actions?: React.ContextType<typeof NativeEffectActions>;
   previewSdk?: WidgetPreviewSdk;
-  onReady?: () => void; onFailure?: (message: string) => void; request?: typeof localAppearance;
+  onReady?: (layer: string, layers: string[]) => void; onFailure?: (message: string) => void; request?: typeof localAppearance;
 };
-type Props = { widget?: Widget; profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay; chatId?: number };
+type Props = { widget?: EffectWidget; profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay; chatId?: number };
 type Channel = {
   port: MessagePort;
   interaction?: ReturnType<typeof effectInteraction>;
@@ -37,7 +37,7 @@ type Channel = {
   objects?: ReturnType<WorldObjects['connect']>;
   stopTargets?: () => void;
 };
-type Program = { version: string; sessions: WeakMap<object, ThemeAccess>; code: string; libraries: string[]; layers: string[]; runtime?: boolean; shared?: boolean; desktop?: boolean; images: Record<string, Blob> };
+type Program = { version: string; sessions: WeakMap<object, ThemeAccess>; code: string; css?: string; libraries: string[]; layers: string[]; runtime?: boolean; shared?: boolean; desktop?: boolean; images: Record<string, Blob> };
 type Prepared = {
   profile: AppearanceProfile;
   program?: Program;
@@ -86,7 +86,6 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   const surface = useMemo(() => ++nextSurface, [chatId]);
   const permission = useSyncExternalStore(owner ? subscribePermissions : idle, () => owner?.prompt(surface));
   useLayoutEffect(() => owner?.mount(surface), [owner, surface]);
-  const previewReady = useRef(new Set<string>());
   const marker = useRef<HTMLDivElement>(null);
   const channels = useRef(new Map<HTMLIFrameElement, Channel>());
   const retarget = useRef<((next: number, id?: number) => void) | undefined>(undefined);
@@ -139,9 +138,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     });
     return () => { live = false; };
   }, [profile, overlay, actions, widget?.instanceId]);
-  const layers = program?.layers.filter(layer => widget?.preview
-    ? layer === 'WindowOverlay' || layer === 'DesktopOverlay'
-    : overlay ? layer === overlay :
+  const layers = program?.layers.filter(layer => overlay
+    ? layer === overlay || (widget?.preview && overlay === 'WindowOverlay' && layer === 'DesktopOverlay') :
     layer === 'Background' || layer === 'Foreground' || layer === 'ContentOverlay') ?? [];
   const observing = !!runtime || layers.length > 0;
   // Reserve destinations before the frames load.
@@ -209,7 +207,6 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     };
   }, [program, overlay, observing, surface]);
   useLayoutEffect(() => () => {
-    previewReady.current.clear();
     channels.current.forEach(disconnect);
     channels.current.clear();
     Object.assign(scene.current, { visible: false, anchors: [], cursor: null });
@@ -249,10 +246,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
         if (layer === 'SettingsOverlay') frame.dataset.ready = '';
         runtime?.ready(port1);
         actions?.inspection?.ready(layer);
-        if (widget?.preview) {
-          previewReady.current.add(layer);
-          if (previewReady.current.size === layers.length) widget.onReady?.();
-        }
+        if (widget?.preview) widget.onReady?.(layer, program.layers);
       } else if (isController && typeof data?.visitingSettings === 'boolean') {
         frame.toggleAttribute('data-visiting-settings', data.visitingSettings);
       } else if (data?.worldObject) channel.objects?.update(data.worldObject);
@@ -285,8 +279,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
         channel.tools.register(data.registration);
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
     };
-    const { code, libraries, images } = program;
-    frame.contentWindow?.postMessage({ layer, controller, preview: widget?.preview, runtime: !!runtime, tools: !!sdkActions, targets, code, libraries, images, initial: scene.current }, '*', [port2]);
+    const { code, css, libraries, images } = program;
+    frame.contentWindow?.postMessage({ layer, controller, preview: widget?.preview, runtime: !!runtime, tools: !!sdkActions, targets, code, css, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);
   }
   const promptKey = permission && {

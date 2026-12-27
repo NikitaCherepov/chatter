@@ -322,6 +322,7 @@ For larger themes use the same local imports as shells and widgets. Example with
 Use static imports and re-exports with ./ or ../ inside the theme, or @/ from its root.
 Local .js, .jsx, .ts, .tsx and .json modules support extensionless paths and directory indexes.
 Only modules reachable from effects.tsx travel with the theme. Keep styles.css separate.
+In widgets you can also import './effect.css' from the script. Visual layers load that stylesheet in their own frame. Import each stylesheet from JS/TS directly. CSS url() accepts fragments and data URLs. For project images use asset() in a component.
 The entry and all modules share one budget of ${APPEARANCE_PROJECT_LIMITS.files} files and ${APPEARANCE_PROJECT_LIMITS.sourceLength} source characters.
 Bundled imports: ${EFFECT_MODULES.join(', ')}. See docs/shared-sdk.md for the supported hooks.
 External npm packages and dynamic imports are unsupported.
@@ -372,16 +373,31 @@ In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor
 
 Use the same component for a theme, an effects widget, or a named overlay of a defineWidget card. Start in WindowOverlay. For desktop use, export the same view as DesktopOverlay too. The SDK chooses the projection, shares placement within this instance, handles zoom, clipping, hover and mouse capture, and retains the grab offset. For a decoration local to SettingsOverlay, pass the id of a settings anchor from useAnchors(). Its lifetime is the open dialog. No custom pointer relay or second controller is needed.
 
-    import { SpatialObject, useShared, useWorld, publish } from '@chatter/ui'
+    import React from 'react'
+    import { SpatialObject, useShared, useWorld, publish, useEvent, type SpatialHandle } from '@chatter/ui'
+    const actor = React.createRef<SpatialHandle>()
     export function SharedRuntime() {
-      const last = useWorld().filter(a => a.kind === 'message-assistant').at(-1)
-      React.useEffect(() => publish({ id: last?.id }), [last?.id])
+      const anchors = useWorld()
+      const replies = anchors.filter(a => a.kind === 'message-assistant')
+      const home = replies[replies.length - 1]
+        ?? anchors.find(a => a.kind === 'composer')
+      const header = anchors.find(a => a.kind === 'settings-header')
+      React.useEffect(() => { if (home) publish({ id: home.id }) }, [home?.id])
+      const visitHome = () => { if (home) void actor.current?.travelTo(home, { movement: 'fly' }) }
+      useEvent('return', visitHome)
+      const wasOpen = React.useRef(false)
+      React.useEffect(() => {
+        if (header) void actor.current?.travelTo(header, { movement: 'fly' })
+        else if (wasOpen.current) visitHome()
+        wasOpen.current = !!header
+      }, [header?.id])
       return null
     }
     export function WindowOverlay() {
-      const id = useShared()?.id
-      return id == null ? null : <SpatialObject id="marker" anchor={id}
-        position={{ x: 8, y: -30 }} elevation="auto" draggable>
+      const id = useShared<{id:number}>()?.id
+      return id == null ? null : <SpatialObject ref={actor} id="marker" anchor={id}
+        position={{ x: 8, y: -30 }} width={30} height={30} anchorLoss="hold" draggable
+        onInteraction={e => { if (e.type === 'click') actor.current?.resetPosition() }}>
         <span style={{ fontSize: 24 }}>✦</span>
       </SpatialObject>
     }
@@ -392,8 +408,7 @@ Use the same component for a theme, an effects widget, or a named overlay of a d
 - For a mobile object use anchorLoss="hold" to keep its last valid screen position when its anchor disappears, including while a dialog closes. Rebind it or start another trip when ready. An object needs a valid first placement. Default "hide" hides missing explicit anchors. depth="window" always requires a window at rest.
 - To visit settings, keep the same WindowOverlay object. With no desktop access the extension's WindowOverlay frame can appear above the dialog during a visit. Keep unrelated background decoration in the regular background layer. SettingsOverlay is for separate dialog decorations.
 
-    const header = world.find('settings-header')
-    if (header) await actor.current?.travelTo(header, { movement: 'fly' })
+- Keep the object mounted through changes in useWorld(). A click can call the handle directly. To run controller logic instead, send emit('return') from the click handler. A trip owns the position through landing. Pass the destination anchor directly to travelTo. The SDK follows it and computes the offset. A later change of the declared anchor replaces a completed UI landing. resetPosition() returns to the current declared anchor and offset.
 
 - depth="auto" starts at the anchor or on the Chatter window when inside it, behind windows on bare desktop. A manual drop selects the top visible window at the pointer (including external apps and maximized windows), or bare desktop. Higher windows cover it. depth="desktop" stays behind windows. depth="window" requires a window anchor or attachment. depth="topmost" draws above windows. All modes respect desktop permission. An attached object follows movement, hides on minimize, and an auto drop detaches on window closure.
 - elevation="auto" lifts on hover or capture, picking a new support on drop. attached keeps the original attachment and occlusion during interaction. interactive lifts temporarily and retains the original attachment with the drag offset. floating ignores window occlusion.
@@ -534,6 +549,7 @@ In Runtime (or its WindowOverlay frame), world queries read getWorld() in window
 
 - world.find(key, kind?) returns the first matching anchor or undefined. A key is a stable target like 'tools.browser' or a kind like 'message-assistant'. Pass the kind as a second filter to distinguish a button from the open panel.
 - world.at(x,y,key?), world.near(x,y,radius,key?) and world.intersect(rect,key?) return arrays. world.nearest({x,y},key?) returns one anchor or undefined. Distance is to the closest point of rect. Overlapping anchors can include containers and covered elements. Results do not imply click order.
+- world.nearestWindowEdge({x, y, size:{width:30, height:30}}) searches in all directions for the closest exposed top edge of an external window with room for the object. Returns undefined if none fits. Optional edge, windowKind and maxDistance narrow the search. Use hit.point for a custom path. To follow the moving window and land near the middle of its available edge, use if (hit) await actor.current?.travelTo(hit.anchor, {movement:'fly', edge:hit.edge}). Always handle a lost destination.
 - world.nearestSurface({ x, y, direction: 'down', maxDistance: 500, size: { width: 80, height: 100 }, excludeSelf: true }) casts straight from the middle of the leading edge (feet for down). Returns { anchor, point, distance, normal, edge } or undefined. Directions down (default), up, left and right. Omit size for a point. Only visible collidable surfaces with room for the footprint qualify. The search checks foreground windows and available work areas, ignoring shared display seams. Use kind ('window', 'display', 'message-assistant', 'object', etc.) or properties to narrow candidates. Coordinates and size are screen units. Pass a window hit's anchor.windowId to attach once you reach it. Use the controller to plan motion. This query does not move the object or choose a route.
 - To land near a drop, pass searchRadius: 100 for up to 100 units of sideways adjustment along the edge and sameDisplay: true to keep the footprint on the original monitor. The result minimizes straight-line distance from the probe, including the adjustment. A positive radius skips known button anchors on that surface. Use avoid: [rect] for additional blocked screen rectangles. Omit searchRadius for a single straight ray. sameDisplay needs display geometry.
 
@@ -651,7 +667,7 @@ Only 'settings' and 'tools' support close. ui.close('settings') closes the dialo
 Export Runtime to enable the global emit and useEvent functions. Use publish for state a new view should receive. Use events for individual actions, including repeated identical payloads.
 
 - useEvent(name, (payload, source) => { ... }) subscribes for the lifetime of the component. Put it in the root of the receiving layer. source contains the sender's temporary surface and layer. Pass source as the third argument of emit to reply to that layer.
-- emit(name, payload) routes from the controller to other layers in the window, or from a layer back to the controller. Runtime and WindowOverlay share one frame.
+- emit(name, payload) from a view goes to the controller. From the controller it reaches subscribed layers including its own frame. WindowOverlay and SharedRuntime share this frame, so an onInteraction event can reach useEvent locally with desktop access on or off. Use distinct names for requests and replies.
 - emit(name, payload, {chatId, layer}) routes only to that chat's layer. Use the chatId supplied by execute. Omit layer to reach all subscribed layers in that chat. A target can also specify surface or layer alone. All specified fields must match. A closed chat, a different window or an unknown destination never falls back to the focused chat.
 - await emit(...) returns the number of layers that accepted the event for delivery or startup buffering. Zero means no delivery. Acceptance does not guarantee completion of an animation. Handlers run in order of receipt. Schedule sequential animations in the receiving layer if needed.
 - A mounted layer buffers up to 64 events during startup for up to 10 seconds. Closing or switching the chat discards the queue. No replay to newly opened panels. Use short names (1–128 characters), up to 128 distinct subscriptions per layer and compact JSON (up to 65536 characters). At most 64 sends can be pending per sender. Keep frame updates local.

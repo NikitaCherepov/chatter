@@ -49,7 +49,14 @@ export function linearRoute(space: SurfaceSearch, start: Point, goal: Goal, anch
   const target = 'rect' in goal ? goal : undefined;
   const side = options.edge ?? (target?.kind === 'display' ? 'bottom' : 'top');
   let end: Point;
-  if ('rect' in goal) {
+  if ('rect' in goal && !crawl && goal.kind === 'window') {
+    // Recheck the live window on each flight plan. The midpoint may be covered.
+    const r = goal.rect;
+    const hit = space.windowEdge({ x: r.x + r.width / 2, y: r.y + r.height / 2,
+      edge: side, size: { width: w, height: h } }, goal);
+    if (!hit) return;
+    end = { x: hit.point.x + hit.normal.x * w / 2, y: hit.point.y + (1 + hit.normal.y) * h / 2 };
+  } else if ('rect' in goal) {
     const b = border(goal, w, h);
     end = { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
     end[normals[side].x ? 'x' : 'y'] = b[side];

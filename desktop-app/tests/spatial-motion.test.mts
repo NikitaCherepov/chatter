@@ -29,6 +29,54 @@ test('auto preserves the source plane until the body leaves, and only enters an 
   assert.equal(autoWindow([{ ...win, minimized: true }], bounds, { bounds, windowId: 1 }), undefined);
 });
 
+test('nearest window edge finds room for the whole body beyond the foreground app', () => {
+  const main = { ...platform(1, 0, 0, 400, 400), kind: 'main', visible: true };
+  const back = { ...platform(2, 100, 100, 200, 200), kind: 'external', visible: true };
+  const right = { ...back, id: 3, rect: { x: 420, y: 120, width: 180, height: 240 } };
+  const windows = [main, back, right];
+  const world = scene([], [{ id: 1, workArea: platform(0, 0, 0, 700, 400).rect }], windows);
+  const probe = { x: 250, y: 270, size: opts.size };
+  const hit = world.nearestWindowEdge(probe);
+  assert.equal(hit.anchor.windowId, right.id);
+  assert.deepEqual(hit.point, { x: 430, y: 120 });
+  assert.equal(world.nearestWindowEdge({ ...probe, maxDistance: hit.distance - 1 }), undefined);
+  assert.equal(world.nearestSurface({ ...probe, kind: 'window' }), undefined);
+  main.rect.width = 530;
+  const partial = world.nearestWindowEdge(probe);
+  assert.deepEqual(partial.point, { x: 540, y: 120 });
+  const route = world.planRoute(probe, partial.anchor, { movement: 'fly', size: opts.size });
+  assert.deepEqual(route.at(-1).to, partial.point);
+  main.rect.width = 581;
+  assert.equal(world.nearestWindowEdge(probe), undefined);
+  const side = world.nearestWindowEdge({ ...probe, edge: 'right' });
+  assert.equal(side.anchor.id, right.id);
+  const wall = world.planRoute({ x: 650, y: 200 }, side.anchor, { movement: 'fly', size: opts.size, edge: side.edge });
+  assert.deepEqual(wall.at(-1).to, { x: 610, y: 252 });
+});
+
+test('a flight between displays reacquires a partly covered window and ignores a ledge without headroom', () => {
+  const displays = [-400, 0].map((x, id) => ({ id, workArea: platform(0, x, 0, 400, 400).rect }));
+  const main = { ...platform(1, -400, 0, 460, 400), kind: 'main', visible: true };
+  const top = { ...platform(2, -180, 8, 100, 75), kind: 'external', visible: true };
+  const target = { ...top, id: 3, rect: { x: 10, y: 120, width: 160, height: 210 } };
+  const windows = [top, main, target];
+  const { world, resolveGoal } = effectWorld(() => [], () => () => {}, [], async () => {}, () => windows, () => displays);
+  const start = { x: -150, y: 110 };
+  const hit = world.nearestWindowEdge({ ...start, size: opts.size });
+  assert.equal(hit.anchor.id, target.id);
+  let tick: Function | undefined, result: string | undefined, last = start;
+  const owner = { ...world, resolveGoal, animate(step: Function) { tick = step; return () => { tick = undefined; }; } };
+  travel(owner, start, hit.anchor, { movement: 'fly', size: opts.size },
+    (p: typeof start) => { last = p; }, (value: string) => { result = value; });
+  tick!(.05, false);
+  target.rect.x -= 50;
+  for (let i = 0; i < 50 && tick; i++) tick(.05, false);
+  assert.equal(result, 'arrived');
+  assert.deepEqual(last, { x: 70, y: 120 });
+  Object.assign(target, { minimized: true });
+  assert.equal(world.nearestWindowEdge({ ...start, size: opts.size }), undefined);
+});
+
 test('crawl follows the perimeter and reports each contact normal, never cuts through a wall', () => {
   const support = platform(1, 0, 200, 200, 120);
   const world = scene([support]);

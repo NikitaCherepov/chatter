@@ -37,11 +37,17 @@ export function WidgetCaptureApp() {
   const ready = (!card || cardReady) && effectReady;
   const sequence = useRef(0);
   sequence.current = capture?.sequence ?? 0;
+  const mounted = useRef(new Set<string>());
   const widget = useMemo(() => capture && ({
     scope: capture.scope, instanceId: 'preview-' + capture.id, preview: true as const,
     request: (action: string, payload?: Record<string, unknown>) =>
       window.electronAPI.widgetCaptureRequest({ method: 'widget-effect', action, url: payload?.url }),
-    onReady: () => setEffectReady(true),
+    onReady: (layer: string, layers: string[]) => {
+      mounted.current.add(layer);
+      // Settings mount only after a click. A card has no separate message viewport.
+      if (layers.every(name => mounted.current.has(name) || name === 'SettingsOverlay' ||
+        (card && name !== 'WindowOverlay' && name !== 'DesktopOverlay'))) setEffectReady(true);
+    },
     onFailure: (message: string) => { void window.electronAPI.widgetCaptureReady(sequence.current, message); },
   }), [capture?.id]);
   useLayoutEffect(() => {

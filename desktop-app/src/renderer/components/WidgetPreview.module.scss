@@ -3,7 +3,7 @@
   border: 1px solid var(--border-light); border-radius: var(--appearance-radius, 12px);
   background: var(--bg-primary); color: var(--text-primary); font: inherit; overflow: auto;
   box-shadow: var(--shadow-card, 0 12px 48px #0003);
-  &[data-placement='workspace'] { width: min(1060px, calc(100% - 32px)); }
+  &[data-placement='workspace'], &[data-scene] { width: min(1060px, calc(100% - 32px)); }
   &::backdrop { background: #0005; }
 }
 .header { display: flex; justify-content: space-between; align-items: start; gap: 16px;
@@ -23,6 +23,10 @@
 }
 .frame { position: relative; isolation: isolate; resize: both; overflow: auto; min-width: 64px; min-height: 40px; max-width: 2048px; max-height: 2048px; box-sizing: content-box;
   outline: 1px dashed var(--border-medium); outline-offset: 3px;
+}
+.dialog[data-scene] {
+  .stage { display: block; padding: 0; margin-top: 16px; max-height: none; }
+  .frame { width: 100%; height: clamp(320px, 62vh, 640px); max-width: 100%; overflow: hidden; outline: none; }
 }
 .footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .error { color: var(--color-error, #c44); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

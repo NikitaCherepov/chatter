@@ -40,6 +40,7 @@ Inspection cannot run account tools or expose draft tools to a chat.
    Choose only the sizes relevant to the task. Card presets are mini, strip, compact and full.
    A resizable pane uses preset:"workspace" (960 × 640) and layout.placement === "workspace".
    inspect_ui({action:"open",surface:"widget",id:"my-widget",preset:"workspace",width:1280,height:800})
+   For standalone effects.tsx widgets this viewport contains a sample chat. Try the settings button and close the dialog in the same session. Desktop windows and live conversations are outside the sample.
    inspect_ui({action:"resize",session_id:"...",width:460,height:720})
    Width/height alone preserve the current pane or card context. Use preset:"full" to switch back to a floating card.
    The dimensions describe the content viewport in CSS pixels. The surrounding window controls are outside the preview.

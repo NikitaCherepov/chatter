@@ -4,7 +4,9 @@ import type { Point } from '../renderer/lib/native-effect-scene';
 import type { WorldAnchor, Query } from './effect-world';
 import { contains, intersects, type Box } from './spatial';
 
-export type Surface = Pick<WorldAnchor, 'kind' | 'id' | 'rect' | 'windowId' | 'owner' | 'objectId'>;
+export type Surface = Pick<WorldAnchor, 'kind' | 'id' | 'rect' | 'windowId' | 'owner' | 'objectId'> & {
+  windowKind?: ScreenView['kind'];
+};
 const directions = {
   down: { x: 0, y: 1, outer: 'top', inner: 'bottom' },
   up: { x: 0, y: -1, outer: 'bottom', inner: 'top' },
@@ -16,6 +18,9 @@ export type SurfaceFilter = Pick<Query, 'kind' | 'properties' | 'excludeSelf'>;
 type Options = SurfaceFilter;
 type Probe = Options & Point & { direction?: Direction; maxDistance?: number; size?: Pick<Box, 'width' | 'height'>;
   searchRadius?: number; sameDisplay?: boolean; avoid?: Box[] };
+export type WindowEdgeProbe = Pick<Probe, 'x' | 'y' | 'size' | 'maxDistance'> & {
+  edge?: typeof directions[Direction]['outer']; windowKind?: ScreenView['kind'];
+};
 export type SurfaceHit = { anchor: Surface; point: Point; distance: number; normal: Point; edge: string };
 const axes = Object.values(directions);
 const end = (r: Box, horizontal: boolean) => horizontal ? r.x + r.width : r.y + r.height;
@@ -51,11 +56,21 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
     return query({ visible: true, excludeSelf: true })
       .filter(a => a.kind.endsWith('-button') || ['settings-close', 'new-chat', 'model-select'].includes(a.kind));
   }
-  function nearestSurface({ x, y, direction = 'down', maxDistance = Infinity, size,
-    searchRadius = 0, sameDisplay = false, avoid = [], ...options }: Probe) {
-    const d = directions[direction];
+  function nearestSurface({ direction = 'down', ...probe }: Probe) {
+    return search(probe, directions[direction]);
+  }
+  function windowEdge({ x, y, size, maxDistance, edge = 'top', windowKind = 'external' }: WindowEdgeProbe, target?: Surface) {
+    const d = axes.find(axis => axis.outer === edge);
+    if (!d) return;
+    const edges = target ? [target] : candidates({ kind: 'window' }).filter(a => a.windowKind === windowKind);
+    return search({ x, y, size, maxDistance }, d, edges);
+  }
+  function search({ x, y, maxDistance = Infinity, size, searchRadius = 0, sameDisplay = false, avoid = [], ...options }: Probe,
+    d: typeof axes[number], edges?: Surface[]) {
     const w = size?.width ?? 0, h = size?.height ?? 0;
     if (!d || ![x, y, w, h, searchRadius].every(Number.isFinite) || w < 0 || h < 0 || searchRadius < 0 || !(maxDistance >= 0)) return;
+    // A window edge can be reached from either side, anywhere along its visible span.
+    if (edges) searchRadius = Infinity;
     const horizontal = !!d.x, sign = d.x || d.y;
     const along = horizontal ? x : y, across = horizontal ? y : x;
     const breadth = Math.max(epsilon, horizontal ? h : w);
@@ -67,10 +82,10 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
     if (sameDisplay && !home) return;
     const buttons = searchRadius ? controls() : [];
     let best: SurfaceHit | undefined;
-    for (const anchor of candidates(options)) {
+    for (const anchor of edges ?? candidates(options)) {
       const r = anchor.rect, inside = anchor.kind === 'display';
       const face = edge(r, horizontal, inside ? sign : -sign);
-      const travel = (face - along) * sign;
+      const travel = edges ? Math.abs(face - along) : (face - along) * sign;
       if (travel < 0 || travel > maxDistance || (best && travel >= best.distance)) continue;
       if (home && inside && home.id !== anchor.id) continue;
       const half = breadth / 2;
@@ -155,6 +170,6 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
       return hits;
     };
   }
-  return { nearestSurface, contacts, candidates, exposed, controls, displays, windows };
+  return { nearestSurface, windowEdge, contacts, candidates, exposed, controls, displays, windows };
 }
 export type SurfaceSearch = ReturnType<typeof surfaceSearch>;

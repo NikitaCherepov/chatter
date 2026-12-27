@@ -419,8 +419,12 @@ window.addEventListener('message', async event => {
       return children;
     }
     createRoot(document.getElementById('root')!, { onUncaughtError: report }).render(
-      <Mounted>{layer === 'ContentOverlay' ? <ContentView><Effect /></ContentView> :
-        <>{Runtime && <Runtime />}{Effect && <Effect />}</>}</Mounted>
+      <Mounted>
+        {/* A controller-only frame must stay transparent even when its card imports CSS. */}
+        {Effect && event.data.css && <style>{event.data.css}</style>}
+        {layer === 'ContentOverlay' ? <ContentView><Effect /></ContentView> :
+          <>{Runtime && <Runtime />}{Effect && <Effect />}</>}
+      </Mounted>
     );
   } catch (error) {
     report(error);

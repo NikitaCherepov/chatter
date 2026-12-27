@@ -2,9 +2,10 @@ import { createContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 
 import { widgetEffectProfile } from '../../main/widget-effects';
 import type { WidgetSnapshot } from '../../main/widgets';
 import type { EffectActions } from './native-effect-actions';
+import type { EffectWidget } from '../components/NativeEffectLayer';
 import type { AppearanceProfile } from './appearance-schema';
 
-type Entry = { actions: EffectActions; profile: AppearanceProfile; scope: string; instanceId: string };
+type Entry = EffectWidget & { profile: AppearanceProfile; mode?: 'light' | 'dark' };
 export const WidgetEffects = createContext<readonly Entry[]>([]);
 
 // The entry is also the runtime key. Moving a card, changing its shape or switching

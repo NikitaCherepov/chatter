@@ -232,6 +232,22 @@ try {
       fs.writeFileSync(file,"import {defineWidget} from '@chatter/ui';export default defineWidget({controller(){return {}},view(){throw Error('capture runtime failure')}})");
       assert.match(await see('window.qa.capture("full").then(()=>"bad",e=>e.message)'),/capture runtime failure/);
       assert(captureWindows.every(w=>w.isDestroyed()));
+      const effect=store.projects.readDraft('clock');
+      store.projects.writeDraft({...effect,shell:{...effect.shell,entry:'effects.tsx',files:{'effects.tsx':
+        "import React from 'react';import {useWorld,useAnchors} from '@chatter/ui';"+
+        "export function WindowOverlay(){const world=useWorld();return ['message-assistant','composer','settings-button'].every(kind=>world.some(a=>a.kind===kind)) ? <div style={{position:'absolute',inset:8,width:24,height:24,background:'#fa0000'}}/> : null}"+
+        "export function SettingsOverlay(){return useAnchors('settings-header').length ? <div>Ready</div> : null}"
+      }}});
+      await see('window.qa.open()');
+      await until('!!document.querySelector("dialog [data-appearance-part=settings-button]")');
+      await see('document.querySelector("dialog [data-appearance-part=settings-button]").click()');
+      await until('!!document.querySelector("dialog [data-effect-layer=SettingsOverlay][data-ready]")');
+      const scene=await see('window.qa.capture("full").then(r=>r.captures[0])');
+      const shot=nativeImage.createFromBuffer(Buffer.from(scene.screenshot_base64,'base64'));
+      assert.deepEqual(sample(shot,16,16),[0,0,250],'standalone effect sees the assistant, composer and settings button in its own chat');
+      assert(await see('!!document.querySelector("dialog [data-appearance-part=settings]")'),'capture preserves manual settings');
+      await see('window.qa.close()');
+      console.log('PASS standalone widget: dialog settings layer and captured chat anchors');
       const {readLocalImage}=req(repo+'/src/main/local-image.ts');
       const imagePath=path.join(__dirname,'local.png');fs.writeFileSync(imagePath,Buffer.from(captures[3].screenshot_base64,'base64'));
       const fileBytes = Buffer.from((await readLocalImage(imagePath)).source).toString('base64');

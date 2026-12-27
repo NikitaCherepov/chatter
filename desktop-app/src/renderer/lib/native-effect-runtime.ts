@@ -28,8 +28,8 @@ const validName = (name: unknown): name is string => typeof name === 'string' &&
 // Preserve the distinction between an omitted destination and a malformed one.
 // In particular, {chatId: undefined, layer} must never turn into a broadcast.
 function matches(source: Destination, dest: Destination, target?: LayerTarget) {
-  if (target === undefined)
-    return source.controller ? dest !== source : dest.controller;
+  // WindowOverlay and SharedRuntime subscribe on the same port.
+  if (target === undefined) return source.controller || dest.controller;
   if (!target || typeof target !== 'object') return false;
   const keys = Object.keys(target);
   return keys.length > 0 && keys.every(key =>

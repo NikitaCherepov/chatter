@@ -1,7 +1,7 @@
 import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
 import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
-import { surfaceSearch, type Surface } from './surface-search';
+import { surfaceSearch, type Surface, type WindowEdgeProbe } from './surface-search';
 import { planRoute, type Goal, type TravelOptions } from './route-planner';
 import { trajectories } from './trajectory';
 import { createNetwork } from './link-network';
@@ -154,6 +154,7 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
   const { nearestSurface, contacts } = space;
   const world = {
     find, waitFor, query, attach, windows, displays, nearestSurface,
+    nearestWindowEdge: (probe: WindowEdgeProbe) => space.windowEdge(probe),
     trajectory, createNetwork,
     planRoute: (from: Point, to: Goal, options?: TravelOptions) => planRoute(space, from, to, options),
     canReach: (from: Point, to: Goal, options?: TravelOptions) =>

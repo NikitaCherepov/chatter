@@ -10,7 +10,6 @@ import { AccountPreferences } from './components/AccountPreferences';
 import accountStyles from './components/AccountSettings.module.scss';
 import settingsStyles from './components/SettingsModal.module.scss';
 import { useThemeToolSurfaces } from './lib/theme-tool-surfaces';
-import { AuthProvider } from './lib/auth';
 import { QueryProvider } from './lib/QueryProvider';
 import { Icon } from './components/Icon';
 import { DEFAULT_CHAT_LAYOUT, CHAT_LAYOUT_SIDEBAR_WIDTH } from './lib/chat-layout-schema';
@@ -32,6 +31,7 @@ declare global {
 }
 
 export async function themeInspection() {
+  const { AuthProvider } = await import('./lib/auth');
   const { profile, dark } = await window.themeInspection.read();
   setThemePreference(dark ? 'dark' : 'light');
   previewAppearance(profile);
@@ -97,7 +97,7 @@ function SamplePanel({ section, saved, update }: {
   </div>;
 }
 
-function DemoChat({ seed, effects }: { seed: AppearanceShellState; effects: boolean }) {
+export function DemoChat({ seed, effects, widgetPreview }: { seed: AppearanceShellState; effects: boolean; widgetPreview?: boolean }) {
   const { t } = useTranslation();
   const [section, setSection] = useState<SettingsSection | null>(null);
   const [saved, update] = useState(example);
@@ -108,13 +108,13 @@ function DemoChat({ seed, effects }: { seed: AppearanceShellState; effects: bool
   const [text, setText] = useState('');
   const [sent, send] = useState('');
   useEffect(() => {
-    void document.fonts.ready.then(() => requestAnimationFrame(() => window.themeInspection.ready()));
-  }, []);
+    if (!widgetPreview) void document.fonts.ready.then(() => requestAnimationFrame(() => window.themeInspection.ready()));
+  }, [widgetPreview]);
   const row = (id: number, content: string, user = false, streaming = false) => (
     <MessageItem key={id} msg={{ id, role: user ? 'user' : 'assistant', content, created_at: 1700000000 - id * 60,
       ...(streaming && { reasoning_content: 'I’ll group the tasks by **priority** and leave time for breaks.',
         reasoning_tokens: 32, tool_calls: [{ id: 'demo', name: 'read_file', arguments: { path: 'plan.md' }, result_preview: 'Weekly priorities' }] }) }}
-      isOwnUser={user} isLastAssistant={false} isLiveAvatar={false} avatarState={null} chatId={null}
+      isOwnUser={user} isLastAssistant={false} showAvatar={!widgetPreview} isLiveAvatar={false} avatarState={null} chatId={null}
       canRegenerate={false} isTtsPlaying={false} isReasoningOpen={open} isToolCallsOpen={false}
       isGenerating={streaming} isRegenHintOpen={false} isEditing={false} isRegenerating={false}
       searchHighlightQuery="" streamingState={streaming ? 'content' : 'done'} editingDraft={editingDraft}
@@ -125,7 +125,7 @@ function DemoChat({ seed, effects }: { seed: AppearanceShellState; effects: bool
       onRegenerateWithHint={noop} onActivateVariant={noop} onMsgKebabClick={noop} onSaveEdit={noop}
       onCancelEdit={noop} onDeleteAttachment={noop} onDeleteImage={noop} />
   );
-  const chat = <div data-chat-view="inspection" data-layout-messages={DEFAULT_CHAT_LAYOUT.messages}
+  const chat = <div data-chat-view="inspection" data-widget-preview={widgetPreview} data-layout-messages={DEFAULT_CHAT_LAYOUT.messages}
     data-layout-column={DEFAULT_CHAT_LAYOUT.column} data-layout-density={DEFAULT_CHAT_LAYOUT.chatList} className={s.layout + ' theme-inspection'}>
     <aside className={s.sidebar} style={{ width: CHAT_LAYOUT_SIDEBAR_WIDTH.default }} data-appearance-part="sidebar">
       <strong data-appearance-part="sidebar-title">Chatter</strong>
@@ -139,7 +139,7 @@ function DemoChat({ seed, effects }: { seed: AppearanceShellState; effects: bool
       </button>)}
     </aside>
     <ChatVideoWallpaper overlay="WindowOverlay" />
-    <main className={s.main}>
+    <main className={s.main} data-chat-pane="inspection">
       <header className={s.chatTopBar} data-appearance-part="chat-header">
         <strong className={s.chatTitle} data-appearance-part="header-title">{seed.chats[active].title}</strong>
         <ChatModelControls chatId={null} scoped={false} inherited={false} inheritedLabel="" reasoningInherited={false}
@@ -159,7 +159,7 @@ function DemoChat({ seed, effects }: { seed: AppearanceShellState; effects: bool
         <div data-chat-messages className={s.messages}><div className={s.messagesContent}>
           <div data-effect-content="" aria-hidden="true" inert />
           {row(-1, demoChat.question, true)}
-          {row(-2, demoChat.reply + ' [View plan](https://example.com/plan)')}
+          {row(-2, widgetPreview ? demoChat.reply : demoChat.reply + ' [View plan](https://example.com/plan)')}
           {sent && row(-4, sent, true)}
           {row(-3, 'First, let’s make a **short list** of your most important tasks…', false, true)}
         </div></div>

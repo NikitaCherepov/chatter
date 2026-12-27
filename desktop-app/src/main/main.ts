@@ -24,7 +24,8 @@ import { ExtensionChannels } from './extension-channels';
 import { WidgetNativeTools, WIDGET_TOOL_KEY } from './widget-native-tools';
 import type { WidgetNativeCommand } from './widget-native-tools-types';
 import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME, runtimeWidgetProfile, widgetBuildError, widgetCardError } from './embedded-widgets';
-import { widgetEffectProfile } from './widget-effects';
+import { overlayOnly, widgetEffectProfile } from './widget-effects';
+import { checkWidgetTypes } from './widget-typecheck';
 import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-frame';
 import { WidgetStore, widgetStorageId, type WidgetInstance } from './widgets';
 import { createWidgetTrayIcon } from './widget-tray-icon';
@@ -192,6 +193,13 @@ ipcMain.handle('widgets:manage', async (event, payload: any) => {
         const bundle = await appearancePackages.prepare(profile.shell);
         if (bundle && !payload.installedOnly && payload.action !== 'apply')
           store.projects.writeDependencyLock(id, profile.shell, bundle.lock);
+      }
+      if (diagnose && payload.checkTypes === true && profile?.shell && overlayOnly(profile)) {
+        const draft = store.preview(id);
+        const diagnostics = await checkWidgetTypes(draft.profile.shell!.files);
+        if (store.preview(id).version !== draft.version) throw Error('widget_draft_changed');
+        if (diagnostics.length) throw widgetBuildError(diagnostics);
+        return draft;
       }
       if (payload.action === 'preview') return store.manage(payload.scope, payload);
     } catch (error: any) {
