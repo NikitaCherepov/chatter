@@ -21,6 +21,11 @@ static class WindowGeometry {
     [DllImport("user32")] static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32")] static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32")] static extern IntPtr GetShellWindow();
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr prev, string name, string title);
+    [DllImport("user32")] static extern IntPtr GetParent(IntPtr hwnd);
+    [DllImport("user32")] static extern IntPtr SetParent(IntPtr hwnd, IntPtr parent);
+    [DllImport("user32")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+    [DllImport("user32")] static extern bool ScreenToClient(IntPtr hwnd, ref System.Drawing.Point p);
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
     [DllImport("user32")] static extern IntPtr WindowFromPoint(System.Drawing.Point point);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
@@ -75,9 +80,13 @@ static class WindowGeometry {
         uint handle, pid;
         if (int.TryParse(line, out id)) { TrackDrag(id); return; }
         var parts = line.Split(':');
-        if (parts.Length != 6 || !int.TryParse(parts[0], out id) || !uint.TryParse(parts[2], out handle) ||
+        if ((parts.Length != 6 && parts.Length != 8) || !int.TryParse(parts[0], out id) || !uint.TryParse(parts[2], out handle) ||
             !uint.TryParse(parts[3], out pid) || !int.TryParse(parts[4], out x) || !int.TryParse(parts[5], out y)) return;
-        bool accepted = ControlWindow(new IntPtr(unchecked((int)handle)), pid, parts[1], x, y);
+        var h = new IntPtr(unchecked((int)handle));
+        int width, height;
+        bool accepted = parts.Length == 6 ? ControlWindow(h, pid, parts[1], x, y) :
+            parts[1] == "wallpaper" && int.TryParse(parts[6], out width) && int.TryParse(parts[7], out height) &&
+            Wallpaper(h, pid, x, y, width, height);
         Console.WriteLine("window:{0}:{1}", id, accepted ? 1 : 0);
     }
     static void Snapshot() {
@@ -122,6 +131,37 @@ static class WindowGeometry {
         primaryKey = SystemInformation.MouseButtonsSwapped ? 2 : 1;
         SampleDrag();
     }
+    // Use only an existing Explorer backdrop behind the desktop icons. Never
+    // create shell layers, change the system wallpaper, or move Explorer itself.
+    static bool Wallpaper(IntPtr h, uint owner, int x, int y, int width, int height) {
+        uint pid, shell;
+        if (width <= 0 || height <= 0 || GetWindowThreadProcessId(h, out pid) == 0 || pid != owner ||
+            GetWindowThreadProcessId(GetShellWindow(), out shell) == 0 || shell == owner) return false;
+        const int NoActivate = 0x08000000, Transparent = 0x20;
+        if ((GetWindowLong(h, -20) & (NoActivate | Transparent)) != (NoActivate | Transparent)) return false;
+        bool icons = false;
+        IntPtr layer = IntPtr.Zero;
+        while ((layer = FindWindowEx(IntPtr.Zero, layer, "WorkerW", null)) != IntPtr.Zero) {
+            if (!IsWindowVisible(layer) || GetWindowThreadProcessId(layer, out pid) == 0 || pid != shell) continue;
+            if (FindWindowEx(layer, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) {
+                icons = true;
+                continue;
+            }
+            if (!icons) continue;
+            var origin = new System.Drawing.Point(x, y);
+            if (!ScreenToClient(layer, ref origin)) return false;
+            if (GetParent(h) != layer) {
+                // WS_CHILD instead of WS_POPUP. This is our hidden, unfocusable portal.
+                if (IsWindowVisible(h)) return false;
+                SetWindowLong(h, -16, (GetWindowLong(h, -16) & 0x7fffffff) | 0x40000000);
+                SetParent(h, layer);
+                if (GetParent(h) != layer) return false;
+            }
+            return SetWindowPos(h, IntPtr.Zero, origin.X, origin.Y, width, height, 0x10 | 0x20);
+        }
+        return false;
+    }
+
     static void Main(string[] args) {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
         // A widget drop only needs a yes/no hit test, without starting desktop tracking.

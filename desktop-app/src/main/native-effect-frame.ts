@@ -72,16 +72,16 @@ export async function compileEffect(source: string, files?: Record<string, strin
     });
     const output = result.metafile.outputs['effects.js'];
     if (output.imports.length) throw Error('effects.tsx: Use static imports from project files or bundled modules.');
-    const desktop = output.exports.includes('DesktopOverlay');
-    if (widget && !output.exports.some(name => ['SharedRuntime', 'Runtime', 'WindowOverlay', 'DesktopOverlay',
+    const desktop = output.exports.includes('DesktopOverlay') || output.exports.includes('DesktopWallpaper');
+    if (widget && !output.exports.some(name => ['SharedRuntime', 'Runtime', 'WindowOverlay', 'DesktopOverlay', 'DesktopWallpaper',
       'SettingsOverlay', 'Background', 'ContentOverlay', 'Foreground', 'default'].includes(name)))
       throw Error('effects.tsx: export SharedRuntime or a visual layer.');
     const shared = widget || desktop || output.exports.includes('SharedRuntime');
     const runtime = shared || output.exports.includes('Runtime');
-    const layers = ['Background', 'ContentOverlay', 'Foreground', 'WindowOverlay', 'SettingsOverlay', 'DesktopOverlay'].filter(name =>
+    const layers = ['Background', 'ContentOverlay', 'Foreground', 'WindowOverlay', 'SettingsOverlay', 'DesktopOverlay', 'DesktopWallpaper'].filter(name =>
       output.exports.includes(name) || (name === 'Foreground' && output.exports.includes('default'))
         || (name === 'WindowOverlay' && runtime));
-    if (!layers.length) throw Error('effects.tsx: export default function Effect(), Background, ContentOverlay, Foreground, WindowOverlay, SettingsOverlay, DesktopOverlay, Runtime or SharedRuntime.');
+    if (!layers.length) throw Error('effects.tsx: export default function Effect(), Background, ContentOverlay, Foreground, WindowOverlay, SettingsOverlay, DesktopOverlay, DesktopWallpaper, Runtime or SharedRuntime.');
     const code = result.outputFiles.find(file => file.path.endsWith('.js'))!.text;
     const css = result.outputFiles.find(file => file.path.endsWith('.css'))?.text;
     return { code, css, layers, libraries: [...libraries], runtime, shared, desktop };

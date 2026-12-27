@@ -26,6 +26,22 @@ test('message transforms are scoped to their chat surface even with identical bu
   assert.deepEqual(calls, [[2, 8, { x: 10 }], [1], [2, 8, null]]);
 });
 
+test('a passive wallpaper keeps its controller alive without hiding local objects', () => {
+  const { effectRuntime } = createRequire(import.meta.url)('../src/renderer/lib/native-effect-runtime');
+  const runtime = effectRuntime({}, {});
+  const messages = [];
+  const port = { postMessage: message => messages.push(message) };
+  runtime.mount(1, ['WindowOverlay']);
+  const state = { desktop: true, tracking: true, windows: [], displays: [], widgets: {}, slots: {} };
+  runtime.setScreens(state, false);
+  runtime.connect(port, 1, 'WindowOverlay');
+  assert.ok(messages.some(m => m.keepAlive));
+  assert.ok(!messages.some(m => m.desktop));
+  runtime.setScreens(state, true);
+  runtime.setScreens(state, false);
+  assert.deepEqual(messages.filter(m => 'desktop' in m).map(m => m.desktop), [true, false]);
+});
+
 test('desktop clients share a lazy session and only authorized clients see desktop windows', async () => {
   let receive, subscriptions = 0, opened = 0, closed = 0;
   const calls = [];
@@ -46,13 +62,13 @@ test('desktop clients share a lazy session and only authorized clients see deskt
   };
   const runtime = new DesktopRuntime();
   assert.equal(subscriptions, 0);
-  const connect = (controllerToken, desktop) => {
+  const connect = (controllerToken, desktop, layers = ['DesktopOverlay']) => {
     const client = { controllerToken, setScreens(state) { this.state = state; } };
-    return { client, detach: runtime.connect(client, desktop) };
+    return { client, detach: runtime.connect(client, desktop, layers) };
   };
   const local = connect('local', false), a = connect('a', true);
   const token = calls[0][0];
-  const frame = { token, desktop: true, displays: [{ id: 1, workArea: { x: 0, y: 0, width: 800, height: 600 } }], windows: [{ kind: 'external' }], widgets: { 1: {} } };
+  const frame = { token, desktop: true, displays: [{ id: 1, rect: { x: 0, y: 0, width: 800, height: 640 }, workArea: { x: 0, y: 0, width: 800, height: 600 } }], windows: [{ kind: 'external' }], widgets: { 1: {} } };
   receive(frame);
   const b = connect('b', true);
   receive(frame);
@@ -61,20 +77,32 @@ test('desktop clients share a lazy session and only authorized clients see deskt
   assert.deepEqual(local.client.state.windows, []);
   assert.deepEqual(local.client.state.widgets, {});
   assert.equal(b.client.state, frame);
+  const wallpaper = connect('sky', true, ['DesktopWallpaper']);
+  const layers = () => runtime.snapshot().map(s => s.layer);
+  assert.deepEqual(layers(), ['DesktopOverlay', 'DesktopWallpaper']);
+  assert.equal(opened, 2);
+  const both = connect('both', true, ['DesktopOverlay', 'DesktopWallpaper']);
+  wallpaper.detach();
+  assert.equal(opened, 2);
+  assert.equal(closed, 0);
+  both.detach();
+  await Promise.resolve();
+  assert.deepEqual(layers(), ['DesktopOverlay']);
+  assert.equal(closed, 1);
   a.detach();
   assert.deepEqual(calls.at(-1), [token, 'desktop', ['b']]);
-  assert.equal(closed, 0);
+  assert.equal(closed, 1);
   b.detach();
   await Promise.resolve();
-  assert.equal(closed, 1);
+  assert.equal(closed, 2);
   assert.equal(subscriptions, 1);
   receive(frame); // Last desktop frame still in transit after switching to workspace only.
-  assert.equal(opened, 1);
+  assert.equal(opened, 2);
   local.detach();
   assert.equal(subscriptions, 0);
   assert.deepEqual(calls.at(-1), [token, 'stop']);
   receive(frame);
-  assert.equal(opened, 1);
+  assert.equal(opened, 2);
 });
 
 test('a down delivered to Chatter hits the attached display zone once without a prior hover', () => {

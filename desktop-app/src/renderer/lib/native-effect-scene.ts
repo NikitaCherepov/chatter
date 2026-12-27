@@ -24,7 +24,7 @@ export type EffectEvent =
   | ({ kind: 'message'; anchor: Anchor } & MessageEffect);
 
 export const MESSAGE_EFFECT = 'chatter-message-effect';
-export type EffectOverlay = 'WindowOverlay' | 'SettingsOverlay' | 'DesktopOverlay';
+export type EffectOverlay = 'WindowOverlay' | 'SettingsOverlay' | 'DesktopOverlay' | 'DesktopWallpaper';
 const settingsSelector = ['settings', 'settings-header', 'settings-title', 'settings-close', 'settings-nav', 'settings-group', 'settings-item', 'settings-content']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
 const headerParts = ['chat-header', 'header-title', 'model-select', 'context-usage', 'cache-track', 'cache-fill'];

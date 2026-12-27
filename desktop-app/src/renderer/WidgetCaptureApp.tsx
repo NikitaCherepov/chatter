@@ -45,7 +45,7 @@ export function WidgetCaptureApp() {
     onReady: (layer: string, layers: string[]) => {
       mounted.current.add(layer);
       // Settings mount only after a click. A card has no separate message viewport.
-      if (layers.every(name => mounted.current.has(name) || name === 'SettingsOverlay' ||
+      if (layers.every(name => mounted.current.has(name) || name === 'SettingsOverlay' || name === 'DesktopWallpaper' ||
         (card && name !== 'WindowOverlay' && name !== 'DesktopOverlay'))) setEffectReady(true);
     },
     onFailure: (message: string) => { void window.electronAPI.widgetCaptureReady(sequence.current, message); },

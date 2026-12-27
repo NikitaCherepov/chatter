@@ -1679,7 +1679,10 @@ declare module '@chatter/ui' {
   export function useBehavior(options?: BehaviorOptions): Behavior;
   export type FrameScene = {
     width:number; height:number; surface:number; origin:WorldPoint; cursor:WorldPoint|null;
-    view?:WorldPoint & {id:number; scale:number}; desktop?:boolean; visible:boolean; reducedMotion:boolean; intensity:number;
+    /** DesktopWallpaper covers the full monitor. DesktopOverlay covers its work area. */
+    view?:WorldPoint & {id:number; scale:number};
+    /** True in WindowOverlay when DesktopOverlay is showing spatial projections. */
+    desktop?:boolean; visible:boolean; reducedMotion:boolean; intensity:number;
     anchors:Omit<WorldAnchor,'surface'>[]; scrollTop:number; mode:'light'|'dark';
   };
   export function useScene(): FrameScene;

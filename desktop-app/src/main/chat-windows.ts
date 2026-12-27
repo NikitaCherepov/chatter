@@ -19,7 +19,7 @@ export function configureChatWindows(owner: BrowserWindow, openLink: (url: strin
   widgetSlot?: (frame: string) => Electron.WindowOpenHandlerResponse | undefined,
   desktopSlot?: (frame: string) => Electron.WindowOpenHandlerResponse | undefined) {
   const hosts = new Map<string, BrowserWindow>();
-  const desktopFrame = /^chatter-(?:effect-display|widget-(?:display|drag))-/;
+  const desktopFrame = /^chatter-(?:(?:effect|wallpaper|widget)-display|widget-drag)-/;
   owner.webContents.setWindowOpenHandler(({ url, frameName, features }) => {
     if (url === 'about:blank' && desktopFrame.test(frameName))
       return desktopSlot?.(frameName) ?? { action: 'deny' };

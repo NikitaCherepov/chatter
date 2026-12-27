@@ -1816,7 +1816,9 @@ function rebuildTrayMenu() {
     ] : []),
     { label: trayLabels.open, click: () => showMainWindow() },
     ...(effectDesktop.enabled ? [{ label: app.getLocale().startsWith('ru')
-      ? 'Выключить эффекты рабочего стола' : 'Disable desktop effects', click: () => effectDesktop.disable() }] : []),
+      ? 'Выключить эффекты рабочего стола' : 'Disable desktop effects', click: () => effectDesktop.disable() }]
+      : effectDesktop.paused ? [{ label: app.getLocale().startsWith('ru')
+        ? 'Включить эффекты рабочего стола' : 'Enable desktop effects', click: () => effectDesktop.resume() }] : []),
     ...Array.from(widgetTrayIcons, ([id, entry]) => ({
       label: entry.name, click: () => nativeWidgets.toggleTray(tray?.getBounds(), id),
     })),

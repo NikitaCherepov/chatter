@@ -56,15 +56,19 @@ class EffectRuntime {
   private bubbles = new Map<number, MessageTransforms>();
 
   private screens?: ScreenState;
+  private projecting = false;
   private widgetAnchors = desktopWidgetAnchors();
   private slots = new Map<number, string>();
   private views = new Map<number, Scene['view']>();
 
-  setScreens(state?: ScreenState) {
-    const changed = !!state?.desktop !== !!this.screens?.desktop;
+  setScreens(state?: ScreenState, overlay = true) {
+    // A background keeps the controller alive but cannot take over local objects.
+    const projecting = overlay && !!state?.desktop;
+    const changed = projecting !== this.projecting;
+    this.projecting = projecting;
     this.screens = state;
     for (const [port, dest] of this.connections) {
-      if (changed && dest.layer === 'WindowOverlay') port.postMessage({ desktop: !!state?.desktop });
+      if (changed && dest.layer === 'WindowOverlay') port.postMessage({ desktop: projecting });
       if (dest.attachments) this.updateAttachments(port, dest.attachments);
     }
     this.syncScreens();
@@ -72,7 +76,7 @@ class EffectRuntime {
 
   externalWindowToken(port: MessagePort, id: number, action: import('../../main/effect-window-command').WindowCommand['action']) {
     const state = this.screens;
-    if (port !== this.owner || !state?.desktop || !state.tracking) return;
+    if (port !== this.owner || !this.projecting || !state?.desktop || !state.tracking) return;
     const win = state.windows.find(w => w.id === id && w.kind === 'external');
     if (!win || (!win.visible && !win.minimized)) return;
     if (action === 'restore') return win.minimized || win.maximized ? state.token : undefined;
@@ -156,7 +160,7 @@ class EffectRuntime {
   }
 
   mount(surface: number, layers: string[], chatId?: number, slot = '', controller = true) {
-    if (!layers.includes('DesktopOverlay') && !layers.includes('Widget')) this.slots.set(surface, slot);
+    if (!layers.includes('DesktopOverlay') && !layers.includes('DesktopWallpaper') && !layers.includes('Widget')) this.slots.set(surface, slot);
     if (this.screens) this.syncScreens();
     const entries = layers.map((layer): Destination => ({
       surface, layer, chatId, controller: controller && layer === 'WindowOverlay', names: new Set(), ready: false, queue: [],
@@ -197,7 +201,7 @@ class EffectRuntime {
     this.connections.set(port, entry);
     const view = this.views.get(surface);
     if (view) port.postMessage({ view });
-    if (this.screens?.desktop && layer === 'WindowOverlay') port.postMessage({ desktop: true });
+    if (this.projecting && layer === 'WindowOverlay') port.postMessage({ desktop: true });
     if (entry.controller) {
       this.owner = port;
       if (this.screens) this.syncScreens();

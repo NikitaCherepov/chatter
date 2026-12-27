@@ -23,6 +23,7 @@ export type DragSample = { type: 'held' | 'up'; x: number; y: number } | { type:
 type Tracked = { id: number; slot: string; kind: ScreenView['kind']; widget?: ScreenView['widget'] };
 type External = { handle: number; pid: number; rect: Rectangle; state: number };
 const portalPrefix = 'chatter-effect-display-';
+const wallpaperPrefix = 'chatter-wallpaper-display-';
 const widgetPrefix = 'chatter-widget-display-';
 const geometryHelper = join(__dirname, 'window-geometry.exe').replace('app.asar\\', 'app.asar.unpacked\\');
 type WidgetRect = import('./widget-native-tools-types').DesktopWidgetRect & { widget: WidgetIdentity; scale?: number };
@@ -45,8 +46,11 @@ export class EffectDesktop {
   private scheduled?: NodeJS.Timeout;
   private last = '';
   private owner?: BrowserWindow;
-  private paused = false;
+  // Only controllers with a current desktop grant. A tray pause keeps the
+  // request, while a revoked grant or a new workspace discards it.
+  private requested?: string[];
   enabled = false;
+  get paused() { return !this.enabled && !!this.requested; }
 
   constructor(private updateTray: () => void,
     private setControllers: (tokens: string[]) => void,
@@ -58,11 +62,13 @@ export class EffectDesktop {
     owner.webContents.on('did-create-window', (child, { frameName }) => {
       if (/^chatter-chat-[1-9]\d*$/.test(frameName)) this.track(child, frameName, 'chat');
       const widgets = frameName.startsWith(widgetPrefix);
-      if (!widgets && !frameName.startsWith(portalPrefix)) return;
+      const wallpaper = frameName.startsWith(wallpaperPrefix);
+      if (!widgets && !wallpaper && !frameName.startsWith(portalPrefix)) return;
       child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       child.webContents.on('will-navigate', event => event.preventDefault());
       if (widgets) child.webContents.setZoomFactor(1);
-      if (!this.display(frameName)) { child.destroy(); return; }
+      const display = this.display(frameName);
+      if (!display) { child.destroy(); return; }
       const portals = this.portals;
       portals.set(frameName, child);
       child.once('closed', () => {
@@ -72,6 +78,11 @@ export class EffectDesktop {
           if (this.drag?.name === frameName) this.endDrag();
         }
       });
+      if (wallpaper) {
+        child.setIgnoreMouseEvents(true);
+        void this.placeWallpaper(child, display, true);
+        return;
+      }
       if (widgets) {
         this.bindWidgetInput(child, frameName);
         return; // Stay hidden until the first non-empty hit region.
@@ -111,22 +122,44 @@ export class EffectDesktop {
   private display(name: string) {
     const widgets = name.startsWith(widgetPrefix);
     if (!this.token || (widgets ? process.platform !== 'win32' : !this.enabled)) return;
-    const prefix = widgets ? widgetPrefix : portalPrefix;
+    const prefix = widgets ? widgetPrefix : name.startsWith(wallpaperPrefix) ? wallpaperPrefix : portalPrefix;
     return screen.getAllDisplays().find(d => name === prefix + this.token + '-' + d.id);
   }
 
   portal(name: string): WindowOpenHandlerResponse | undefined {
     const widgets = name.startsWith(widgetPrefix);
-    if (!widgets && !name.startsWith(portalPrefix)) return;
-    const bounds = this.display(name)?.workArea;
+    const wallpaper = name.startsWith(wallpaperPrefix);
+    if (!widgets && !wallpaper && !name.startsWith(portalPrefix)) return;
+    const display = this.display(name);
+    const bounds = wallpaper ? display?.bounds : display?.workArea;
     if (!bounds || this.portals.has(name)) return { action: 'deny' };
     return { action: 'allow', overrideBrowserWindowOptions: {
       ...bounds, show: false, transparent: true, frame: false, hasShadow: false,
-      focusable: widgets, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: !widgets,
+      focusable: widgets, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: !widgets && !wallpaper,
       fullscreenable: false, backgroundColor: '#00000000', enableLargerThanScreen: true,
       webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false,
         ...(widgets && { zoomFactor: 1 }) },
     } };
+  }
+
+  // Attach while hidden. Chromium must present its own first frame, then Win32
+  // corrects the position in parent-client coordinates (including negative origins).
+  private async placeWallpaper(child: BrowserWindow, display: Electron.Display, attach = false) {
+    const handle = child.getNativeWindowHandle().readUInt32LE();
+    const { x, y } = screen.dipToScreenPoint(display.bounds);
+    const { width, height } = display.bounds;
+    const size = [width, height].map(n => Math.round(n * display.scaleFactor));
+    const place = () => this.nativeCommand('wallpaper', handle, process.pid, x, y, ...size);
+    let ok = await place();
+    if (child.isDestroyed()) return;
+    if (ok && attach) {
+      child.showInactive();
+      ok = await place();
+    }
+    if (!ok && !child.isDestroyed()) {
+      console.warn('DesktopWallpaper unavailable: no compatible desktop host');
+      child.destroy();
+    }
   }
 
   async widgetDropTarget(name: string, point: Electron.Point): Promise<Electron.Point | null> {
@@ -230,12 +263,14 @@ export class EffectDesktop {
   }
 
   interactive(name: string, enabled: boolean) {
+    if (name.startsWith(wallpaperPrefix)) return;
     const win = this.portals.get(name);
     if (!win || win.isDestroyed()) return;
     win.setIgnoreMouseEvents(!enabled, enabled ? undefined : { forward: true });
   }
 
   capture(name: string, id: number, active: boolean) {
+    if (name.startsWith(wallpaperPrefix)) return;
     if (!active) {
       if (this.drag?.name === name && this.drag.id === id) this.endDrag();
       return;
@@ -278,6 +313,12 @@ export class EffectDesktop {
       origin.y = Math.max(area.y, Math.min(origin.y, area.y + area.height - 24));
       ({ x, y } = screen.dipToScreenPoint(origin));
     }
+    return this.nativeCommand(command.action, handle, pid, x, y);
+  }
+
+  private nativeCommand(action: string, ...args: number[]): Promise<boolean> | false {
+    const input = this.worker?.stdin;
+    if (!input?.writable) return false;
     const serial = this.commandId = (this.commandId % 0x7fffffff) + 1;
     return new Promise(resolve => {
       const timeout = setTimeout(() => this.commands.get(serial)?.(false), 1500);
@@ -286,7 +327,7 @@ export class EffectDesktop {
         this.commands.delete(serial);
         resolve(ok);
       });
-      input.write([serial, command.action, handle, pid, x, y].join(':') + '\n');
+      input.write([serial, action, ...args].join(':') + '\n');
     });
   }
 
@@ -317,33 +358,39 @@ export class EffectDesktop {
 
   start(token: string, desktop: boolean, controllers: string[] = []) {
     if (!/^[a-f0-9-]{36}$/.test(token)) return;
-    // Joining an existing session must not undo the user's tray switch.
-    if (this.paused && token === this.token && desktop) return;
-    this.paused = false;
     desktop = desktop && process.platform === 'win32';
-    if (this.token === token && this.enabled === desktop) {
-      if (desktop) this.setControllers(controllers);
-      return;
-    }
     if (this.token !== token) {
       this.stop();
       this.token = token;
       screen.on('display-added', this.displaysChanged).on('display-removed', this.displaysChanged)
         .on('display-metrics-changed', this.displaysChanged);
-    } else this.stopEffects();
-    this.enabled = desktop;
-    if (this.enabled) {
-      this.setControllers(controllers);
-      this.watch();
-      this.updateTray();
+    } else if (this.paused || this.enabled === desktop) {
+      // Refresh membership without implicitly resuming a paused session.
+      const paused = this.paused;
+      this.requested = desktop ? controllers : undefined;
+      if (this.enabled) this.setControllers(controllers);
+      if (paused && !desktop) this.updateTray();
+      return;
     }
+    this.requested = desktop ? controllers : undefined;
+    if (desktop) return this.resume();
+    this.stopEffects();
     this.change();
   }
 
   disable() {
-    if (!this.token) return;
-    this.start(this.token, false);
-    this.paused = true;
+    if (!this.enabled) return;
+    this.stopEffects();
+    this.flush();
+  }
+
+  resume() {
+    if (!this.token || !this.requested || this.enabled) return;
+    this.enabled = true;
+    this.setControllers(this.requested);
+    this.watch();
+    this.updateTray();
+    this.change();
   }
 
   stop(token?: string) {
@@ -351,12 +398,14 @@ export class EffectDesktop {
     screen.removeListener('display-added', this.displaysChanged).removeListener('display-removed', this.displaysChanged)
       .removeListener('display-metrics-changed', this.displaysChanged);
     this.token = this.last = '';
-    this.paused = false;
+    const paused = this.paused;
+    this.requested = undefined;
     for (const win of this.portals.values()) if (!win.isDestroyed()) win.destroy();
     this.portals.clear();
     this.widgetRects.clear();
     this.widgetIds.clear();
     this.stopEffects();
+    if (paused) this.updateTray();
   }
 
   private stopEffects() {
@@ -385,7 +434,8 @@ export class EffectDesktop {
     for (const [name, win] of this.portals) {
       const display = this.display(name);
       if (!display) { win.destroy(); continue; }
-      win.setBounds(display.workArea);
+      if (name.startsWith(wallpaperPrefix)) void this.placeWallpaper(win, display);
+      else win.setBounds(display.workArea);
       // Recheck the pointer after a display move or DPI change.
       const items = this.widgetRects.get(name);
       if (items?.length) this.setWidgetRects(this.token, name, items);

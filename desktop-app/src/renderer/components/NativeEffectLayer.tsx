@@ -188,14 +188,15 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     if (!display || !marker.current) return;
     const win = marker.current.ownerDocument.defaultView!;
     const motion = win.matchMedia('(prefers-reduced-motion: reduce)');
+    const area = overlay === 'DesktopWallpaper' ? display.rect : display.workArea;
     const resize = () => update({ visible: true, width: win.innerWidth, height: win.innerHeight,
-      reducedMotion: motion.matches, view: { id: display.id, x: display.workArea.x, y: display.workArea.y,
-        scale: display.workArea.width / Math.max(1, win.innerWidth) } });
+      reducedMotion: motion.matches, view: { id: display.id, x: area.x, y: area.y,
+        scale: area.width / Math.max(1, win.innerWidth) } });
     resize();
     win.addEventListener('resize', resize);
     motion.addEventListener('change', resize);
     return () => { win.removeEventListener('resize', resize); motion.removeEventListener('change', resize); };
-  }, [display, program]);
+  }, [display, program, overlay]);
   useLayoutEffect(() => {
     if (!observing || !marker.current) return;
     const stop = display ? undefined : subscribeEffectScene(marker.current.parentElement!, update, event => {
@@ -219,7 +220,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     const { port1, port2 } = new MessageChannel();
     const channel: Channel = { port: port1 };
     channels.current.set(frame, channel);
-    if (display && desktop) channel.interaction = effectInteraction(frame, scene.current, port1, desktop.input);
+    if (display && desktop && layer !== 'DesktopWallpaper') channel.interaction = effectInteraction(frame, scene.current, port1, desktop.input);
     const isController = !!runtime && layer === 'WindowOverlay';
     const tools = isController && !!actions;
     const sdkActions = isController && (widget?.preview ? widget.previewSdk : access && actions);
@@ -256,7 +257,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       else if (data?.transform) runtime?.transform(port1, data.transform);
       else if (data?.emit) runtime?.emit(port1, data.emit);
       else if (data?.snapshot !== undefined) runtime?.publish(port1, data.snapshot);
-      else if (data?.zone) {
+      else if (data?.zone && layer !== 'DesktopWallpaper') {
         channel.interaction ??= effectInteraction(frame, scene.current, port1, undefined, desktop?.input);
         channel.interaction.update(data.zone);
       } else if (data?.navigate && actions && channel.interaction?.consumeClick()) {
@@ -289,9 +290,9 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   }[permission.kind];
   return <>
     {desktop && runtime && program?.shared && owner && actions && !actions.inspection &&
-      <EffectDisplays widget={!!widget} access={owner} runtime={runtime} desktop={!!program.desktop}>
-        {screen => <EffectHost profile={profile} widget={widget} mode={mode} intensity={intensity} actions={null}
-          overlay="DesktopOverlay" detached display={screen} />}
+      <EffectDisplays widget={!!widget} access={owner} runtime={runtime} desktop={!!program.desktop} layers={program.layers}>
+        {(screen, layer) => <EffectHost profile={profile} widget={widget} mode={mode} intensity={intensity} actions={null}
+          overlay={layer} detached display={screen} />}
       </EffectDisplays>}
     {owner && permission && createPortal(<ConfirmDialog key={permission.kind} open
       title={t('appearance.' + promptKey + 'Title')}

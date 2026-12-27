@@ -9,17 +9,19 @@ import { captureSpatialPointer, type DesktopInput } from './native-effect-intera
 
 export type DesktopClient = {
   readonly controllerToken: string;
-  setScreens(state?: ScreenState): void;
+  setScreens(state?: ScreenState, overlay?: boolean): void;
 };
 export type DesktopSurface = { display: ScreenDisplay; host: HTMLElement };
+export type DisplayLayer = 'DesktopOverlay' | 'DesktopWallpaper';
+type EffectSurface = DesktopSurface & { layer: DisplayLayer };
 
 // A workspace owns the session. A client only owns its content inside a surface.
 export class DesktopRuntime {
   readonly objects = new WorldObjects();
   readonly input: DesktopInput = {};
-  private clients = new Map<DesktopClient, boolean>();
+  private clients = new Map<DesktopClient, Set<DisplayLayer>>();
   private listeners = new Set<() => void>();
-  private surfaces: DesktopSurface[] = [];
+  private surfaces: EffectSurface[] = [];
   private planes = new Map<string, Plane>();
   private placements = new Map<string, Projection>();
   private displays: ScreenDisplay[] = [];
@@ -43,7 +45,7 @@ export class DesktopRuntime {
     for (const hit of [...this.input.attached].reverse()) if (hit(e, owner.id)) break;
   };
 
-  connect(client: DesktopClient, desktop: boolean) {
+  connect(client: DesktopClient, desktop: boolean, layers: readonly string[] = ['DesktopOverlay']) {
     const api = window.electronAPI;
     if (!api?.effectScreenSession) return;
     if (!this.clients.size) {
@@ -51,9 +53,13 @@ export class DesktopRuntime {
       this.token = crypto.randomUUID();
       this.unsubscribe = api.onEffectScreens(this.receive);
     }
-    this.clients.set(client, desktop);
+    const requested = new Set<DisplayLayer>();
+    if (desktop) for (const layer of layers) {
+      if (layer === 'DesktopOverlay' || layer === 'DesktopWallpaper') requested.add(layer);
+    }
+    this.clients.set(client, requested);
     this.sync();
-    if (this.state) client.setScreens(this.filterState(this.state, desktop));
+    if (this.state) this.send(client, requested, this.state);
     return () => {
       this.clients.delete(client);
       client.setScreens();
@@ -77,12 +83,12 @@ export class DesktopRuntime {
       return;
     }
     const controllers: string[] = [];
-    for (const [client, desktop] of this.clients) if (desktop) controllers.push(client.controllerToken);
+    for (const [client, layers] of this.clients) if (layers.size) controllers.push(client.controllerToken);
     if (!controllers.length && this.state?.desktop) {
       this.state = this.filterState(this.state, false);
       this.input.windows = this.state.windows;
-      this.reconcile();
     }
+    if (this.state) this.reconcile();
     void api.effectScreenSession(this.token, controllers.length ? 'desktop' : 'workspace', controllers);
   }
 
@@ -93,25 +99,33 @@ export class DesktopRuntime {
     return { ...state, desktop: false, tracking: false, windows, widgets: {} };
   }
 
+  private send(client: DesktopClient, layers: Set<DisplayLayer>, state: ScreenState) {
+    client.setScreens(this.filterState(state, !!layers.size), layers.has('DesktopOverlay'));
+  }
+
   private receive = (state: ScreenState) => {
     if (!this.token || state.token !== this.token) return;
     // A final desktop frame can arrive after the last desktop client detached.
-    if (state.desktop && ![...this.clients.values()].includes(true)) return;
+    if (state.desktop && ![...this.clients.values()].some(layers => layers.size)) return;
     this.state = state;
     this.displays = state.displays;
     this.input.windows = state.windows;
     this.input.checkHover?.();
-    for (const [client, desktop] of this.clients) client.setScreens(this.filterState(state, desktop));
+    for (const [client, layers] of this.clients) this.send(client, layers, state);
     this.reconcile();
   };
 
 
   // Both renderers use the same display inventory and projection lifetime.
   // Interactive DOM needs a focusable plane, decorative layers must never steal focus.
-  private plane(kind: 'effect' | 'widget', display: ScreenDisplay) {
+  private plane(kind: 'effect' | 'widget' | 'wallpaper', display: ScreenDisplay) {
     const key = kind + display.id;
     const existing = this.planes.get(key);
-    if (existing && !existing.host.ownerDocument.defaultView?.closed) {
+    // Explorer may not expose a compatible background. Never respawn a failed
+    // wallpaper on each window move. Reconnecting the layer creates a fresh plane.
+    const view = existing?.host.ownerDocument.defaultView;
+    if (kind === 'wallpaper' && existing && (!view || view.closed)) return;
+    if (existing && view && !view.closed) {
       if (existing.display !== display) existing.display = display;
       return existing;
     }
@@ -192,22 +206,26 @@ export class DesktopRuntime {
   }
   private reconcile() {
     const wanted = new Set<string>();
-    const effects: DesktopSurface[] = [];
+    const effects: EffectSurface[] = [];
+    const requested = new Set<DisplayLayer>();
+    if (this.state?.desktop) for (const layers of this.clients.values()) {
+      for (const layer of layers) requested.add(layer);
+    }
     const projections = new Map<string, PositionedSurface[]>();
     const items = [...this.placements.values()].filter(p => !p.local || this.needsProjection(p.rect));
     // Both drawing layers and cards acquire exactly the planes intersected by
     // their bounds. Their renderers differ only in focus policy and clipping.
-    const resolve = (kind: 'effect' | 'widget', display: ScreenDisplay, bounds?: Box) => {
-      const rect = projection(bounds, display.workArea);
+    const resolve = (kind: 'effect' | 'widget' | 'wallpaper', display: ScreenDisplay, bounds?: Box) => {
+      const rect = projection(bounds, kind === 'wallpaper' ? display.rect : display.workArea);
       if (!rect) return;
       wanted.add(kind + display.id);
       const plane = this.plane(kind, display);
       if (plane) return { display, host: plane.host, rect };
     };
     for (const display of this.displays) {
-      if (this.state?.desktop) {
-        const view = resolve('effect', display);
-        if (view) effects.push(view);
+      for (const layer of requested) {
+        const view = resolve(layer === 'DesktopWallpaper' ? 'wallpaper' : 'effect', display);
+        if (view) effects.push({ ...view, layer });
       }
       const regions = [];
       for (const { id, rect, held } of items) {

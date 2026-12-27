@@ -33,6 +33,9 @@ try {
   assert.equal(cssStore.load().workspace.drafts.find(item => item.id === ivyDraft.id)?.hasEffectCode, true);
   assert.throws(() => parseAppearanceProfile({ ...decorated, effectAssets: ['../icon.png'] }));
   const { compileEffect } = require('../src/main/native-effect-frame.ts');
+  const wallpaper = await compileEffect('export function DesktopWallpaper(){return null}');
+  assert.deepEqual(wallpaper.layers, ['WindowOverlay', 'DesktopWallpaper']);
+  assert.ok(wallpaper.desktop && wallpaper.shared);
   assert.deepEqual((await compileEffect(decorated.effectSource)).layers, ['Foreground']);
   const fx = await compileEffect("import * as THREE from 'three'; import gsap from 'gsap'; import {motion} from 'framer-motion'; export function Background(){ return <motion.div>{gsap.version + THREE.REVISION}</motion.div> }");
   assert.deepEqual(fx.libraries.sort(), ['framer-motion', 'gsap', 'three']);
