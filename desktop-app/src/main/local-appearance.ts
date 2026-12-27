@@ -1525,16 +1525,34 @@ declare module '@chatter/ui' {
   };
   export type TravelGoal = WorldPoint | SurfaceAnchor;
   export type RouteStep = {
-    type:'walk'|'jump'|'wallJump'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
+    type:'walk'|'jump'|'wallJump'|'crawl'|'fly'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
+    edge?:SurfaceHit['edge']; normal?:WorldPoint;
     gravity:number; duration:number; anchor?:SurfaceAnchor;
   };
   export type RouteOptions = SurfaceFilter & {
-    size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer';
+    size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer'|'crawl'|'fly';
+    edge?:SurfaceHit['edge']; speed?:number;
     gravity?:number; walkSpeed?:number; maxJumpHeight?:number; maxJumpDistance?:number;
     wallJump?:boolean; allowIntermediateSurfaces?:boolean; cost?:(step:RouteStep)=>number;
   };
   export type TravelOptions = Omit<RouteOptions,'size'> & {signal?:AbortSignal; onStep?:(step:RouteStep)=>void};
   export type TravelResult = 'arrived'|'unreachable'|'cancelled'|'unavailable';
+  export type NetworkPoint = WorldPoint & {mass:number};
+  export type NetworkSource = WorldPoint | Pick<WorldPin,'current'>;
+  export type LinkOptions = {length?:number; stiffness?:number; breakRatio?:number};
+  export type NetworkLink = Required<LinkOptions> & {a:NetworkPoint; b:NetworkPoint; broken:boolean};
+  export type LinkNetwork = {
+    readonly points:readonly NetworkPoint[];
+    readonly links:readonly NetworkLink[];
+    point(at:WorldPoint, mass?:number):NetworkPoint;
+    pin(source:NetworkSource):NetworkPoint;
+    bind(point:NetworkPoint, source:NetworkSource|null):void;
+    impulse(point:NetworkPoint, impulse:WorldPoint):void;
+    link(a:NetworkPoint, b:NetworkPoint, options?:LinkOptions):NetworkLink;
+    rope(a:NetworkPoint, b:NetworkPoint, options?:LinkOptions & {segments?:number}):NetworkPoint[];
+    step(dt:number):NetworkLink[];
+    clear():void;
+  };
   export type TrajectoryProbe = SurfaceFilter & WorldPoint & {
     velocity:WorldPoint; gravity?:number; duration:number; bounce?:number; size?:Pick<WorldRect,'width'|'height'>;
   };
@@ -1582,6 +1600,7 @@ declare module '@chatter/ui' {
     query(query: WorldQuery & {kind:'object'}): (WorldAnchor & {objectId:string; owner:string; self:boolean; collidable:boolean})[];
     query(query?: WorldQuery): (WorldAnchor | WorldWindowHit)[];
     attach(anchor: SurfaceAnchor, position?: Partial<WorldPoint>): WorldPin;
+    createNetwork(options?:{gravity?:WorldPoint; damping?:number; iterations?:number}):LinkNetwork;
     /** Bottom-center positions, screen units and seconds. Stops at first contact. */
     trajectory(probe:TrajectoryProbe): {point:WorldPoint; velocity:WorldPoint; duration:number; hit?:SurfaceHit};
     canReach(from:WorldPoint, to:TravelGoal, options?:RouteOptions):boolean;

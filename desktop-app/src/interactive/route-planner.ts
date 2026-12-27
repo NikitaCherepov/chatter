@@ -3,16 +3,21 @@ import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window
 import type { Surface, SurfaceFilter, SurfaceSearch } from './surface-search';
 import { contains, intersects, type Box } from './spatial';
 import { crossing, epsilon, positionAt, type Body, type Flight } from './trajectory';
+import { linearRoute, type Side } from './linear-route';
 
 export type Goal = Point | Surface;
-export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump'; anchor?: Surface };
+export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly';
+  anchor?: Surface; edge?: Side; normal?: Point };
 export type TravelOptions = Body & SurfaceFilter & {
-  movement?: 'platformer'; maxJumpHeight?: number; maxJumpDistance?: number; gravity?: number;
+  movement?: 'platformer' | 'crawl' | 'fly'; edge?: Side; speed?: number;
+  maxJumpHeight?: number; maxJumpDistance?: number; gravity?: number;
   walkSpeed?: number; wallJump?: boolean; allowIntermediateSurfaces?: boolean;
   cost?: (leg: Leg) => number;
 };
 type Span = { left: number; right: number; y: number; anchor?: Surface };
 type Node = Span & { x: number; cost: number; prev?: Node; steps: Leg[]; closed?: boolean };
+const node = (s: Span): Node => ({ ...s, x: s.left, cost: Infinity, steps: [] });
+const point = (p: Point) => ({ left: p.x, right: p.x, y: p.y });
 const clamp = (x: number, span: Span) => Math.max(span.left, Math.min(span.right, x));
 const within = (p: Point, s: Span) => Math.abs(p.y - s.y) < epsilon && p.x >= s.left && p.x <= s.right;
 const same = (a: Surface, b: Surface) => a.kind === b.kind && (a.kind === 'object'
@@ -61,8 +66,9 @@ function onScreens(leg: Leg, areas: Box[], w: number, h: number) {
   if (!areas.length) return true;
   const { from, to, gravity, velocity: v, duration } = leg;
   const apex = positionAt(from, leg, gravity ? -v.y / gravity : 0);
-  const box = { x: Math.min(from.x, to.x) - w / 2, y: Math.min(from.y, apex.y) - h,
-    width: Math.abs(to.x - from.x) + w, height: Math.max(from.y, to.y) - Math.min(from.y, apex.y) + h };
+  const top = Math.min(from.y, to.y, apex.y);
+  const box = { x: Math.min(from.x, to.x) - w / 2, y: top - h,
+    width: Math.abs(to.x - from.x) + w, height: Math.max(from.y, to.y) - top + h };
   if (areas.some(r => contains(r, box))) return true;
   const times = [0, duration];
   for (const r of areas) {
@@ -75,7 +81,8 @@ function onScreens(leg: Leg, areas: Box[], w: number, h: number) {
   for (const time of times.sort((a, b) => a - b)) {
     if (time <= prev || time > duration) continue;
     const p = positionAt(from, leg, (prev + time) / 2);
-    if (visibleParts({ x: p.x - w / 2, y: p.y - h, width: w, height: h }, areas).length) return false;
+    const body = { x: p.x - w / 2, y: p.y - h, width: w, height: h };
+    if (!areas.some(r => contains(r, body)) && visibleParts(body, areas).length) return false;
     prev = time;
   }
   return true;
@@ -88,12 +95,31 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
   if (![gravity, height, range, walkSpeed, w, h].every(n => Number.isFinite(n) && n > 0)
     || !Number.isFinite(start.x) || !Number.isFinite(start.y)) return;
   const areas = space.displays().map(d => d.workArea);
-  const buttons = space.controls();
   const anchors = space.candidates(options);
   const target = 'rect' in goal ? space.candidates({ kind: goal.kind, excludeSelf: options.excludeSelf })
     .find(a => same(a, goal)) : undefined;
   if ('rect' in goal && !target) return;
-  if (target && !anchors.some(a => same(a, target))) anchors.push(target);
+  const live = target && anchors.find(a => same(a, target));
+  if (target && !live) anchors.push(target);
+  if (options.movement === 'fly' || options.movement === 'crawl') {
+    const width = size?.width ?? 0, bodyHeight = size?.height ?? 0;
+    const graph = linearRoute(space, start, live ?? target ?? goal, anchors, options, width, bodyHeight);
+    if (!graph) return;
+    if (Math.hypot(start.x - graph.end.x, start.y - graph.end.y) < epsilon) return [];
+    if (!options.cost) {
+      const straight = graph.connect(start, graph.end);
+      if (straight && onScreens(straight, areas, width, bodyHeight)) return [straight];
+      if (!allowIntermediateSurfaces) return;
+    }
+    const finish = node(point(graph.end));
+    const nodes = [finish, { ...node(point(start)), cost: 0 }];
+    if (allowIntermediateSurfaces) for (const p of graph.corners) nodes.push(node(point(p)));
+    return shortest(nodes, finish, cost, (a, b) => {
+      const step = graph.connect({ x: a.x, y: a.y }, { x: b.x, y: b.y });
+      if (step && onScreens(step, areas, width, bodyHeight)) return [step];
+    });
+  }
+  const buttons = space.controls();
   const spans = anchors.flatMap(a => ledges(space, a, buttons, w, h));
   let end: Point;
   if (target) {
@@ -131,15 +157,34 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
       if (!blocked) return leg;
     }
   }
-  const node = (s: Span): Node => ({ ...s, x: s.left, cost: Infinity, steps: [] });
-  const point = (p: Point) => ({ left: p.x, right: p.x, y: p.y });
   const finish = node({ ...point(end), anchor: target });
   const nodes = [finish, ...(allowIntermediateSurfaces ? spans.map(node) : [])];
   const initial = spans.filter(s => within(start, s));
   if (!initial.length) initial.push(point(start));
   for (const s of initial) nodes.push({ ...node(s), x: start.x, cost: 0 });
-  // Dijkstra over continuous strips. Walking to a launch point and jumping
-  // are separately observable steps, even when they form one graph edge.
+  return shortest(nodes, finish, cost, (a, b) => {
+    if (a.y - b.y > height * (wallJump ? 2 : 1)) return;
+    const takeoff = { x: clamp(clamp(end.x, b), a), y: a.y };
+    const land = { x: clamp(takeoff.x, b), y: b.y };
+    const walk = takeoff.x - a.x;
+    const steps: Leg[] = [];
+    if (walk) steps.push({ type: 'walk', from: { x: a.x, y: a.y }, to: takeoff, anchor: a.anchor,
+      velocity: { x: Math.sign(walk) * walkSpeed, y: 0 }, gravity: 0, duration: Math.abs(walk) / walkSpeed });
+    if (takeoff.x !== land.x || takeoff.y !== land.y) {
+      const direct = jump(takeoff, land, b.anchor);
+      if (direct) steps.push(direct);
+      else if (wallJump && Math.abs(land.x - takeoff.x) <= range) {
+        const via = rebound(space, anchors, takeoff, land, b.anchor, w, h, jump);
+        if (!via) return;
+        steps.push(...via);
+      } else return;
+    }
+    return steps;
+  });
+}
+
+// All movement modes share graph traversal, cost overrides and route reconstruction.
+function shortest(nodes: Node[], finish: Node, cost: (leg: Leg) => number, connect: (a: Node, b: Node) => Leg[] | undefined) {
   for (;;) {
     let current: Node | undefined;
     for (const n of nodes) if (!n.closed && n.cost < (current?.cost ?? Infinity)) current = n;
@@ -152,26 +197,13 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
     const a = current;
     a.closed = true;
     for (const b of nodes) {
-      if (b.closed || b.cost <= a.cost || a.y - b.y > height * (wallJump ? 2 : 1)) continue;
-      const takeoff = { x: clamp(clamp(end.x, b), a), y: a.y };
-      const land = { x: clamp(takeoff.x, b), y: b.y };
-      const walk = takeoff.x - a.x;
-      const steps: Leg[] = [];
-      if (walk) steps.push({ type: 'walk', from: { x: a.x, y: a.y }, to: takeoff, anchor: a.anchor,
-        velocity: { x: Math.sign(walk) * walkSpeed, y: 0 }, gravity: 0, duration: Math.abs(walk) / walkSpeed });
-      if (takeoff.x !== land.x || takeoff.y !== land.y) {
-        const direct = jump(takeoff, land, b.anchor);
-        if (direct) steps.push(direct);
-        else if (wallJump && Math.abs(land.x - takeoff.x) <= range) {
-          const via = rebound(space, anchors, takeoff, land, b.anchor, w, h, jump);
-          if (!via) continue;
-          steps.push(...via);
-        } else continue;
-      }
+      if (b.closed || b.cost <= a.cost) continue;
+      const steps = connect(a, b);
+      if (!steps) continue;
       const price = steps.map(cost);
       if (price.some(n => !Number.isFinite(n) || n < 0)) continue;
       const total = a.cost + price.reduce((n, p) => n + p, 0);
-      if (total < b.cost) Object.assign(b, { cost: total, x: land.x, steps, prev: a });
+      if (total < b.cost) Object.assign(b, { cost: total, x: steps.at(-1)?.to.x ?? a.x, steps, prev: a });
     }
   }
 }

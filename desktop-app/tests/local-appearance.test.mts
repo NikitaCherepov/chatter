@@ -271,6 +271,14 @@ try {
         console.log(pin.current, pin.reason, pin.status);
       }
       const { composerFocused, typing, lastActivityAt } = useActivity();
+      const net = world.createNetwork();
+      const a = net.pin({x:10,y:15});
+      const b = net.point({x:40,y:25});
+      net.rope(a, b, {segments:8, breakRatio:2});
+      if (message) net.bind(b, world.attach(message));
+      net.step(.01);
+      world.planRoute(a, b, {movement:'fly', speed:120});
+      if (message) ref.current?.travelTo(message, {movement:'crawl', edge:'right', onStep:s=>console.log(s.normal)});
       const drop = world.trajectory({ x: 40, y: 30, velocity: {x: 0, y: 10}, duration: .1, bounce: .6 });
       if (message && !world.canReach(drop.point, message)) {
         const steps = world.planRoute(drop.point, message, { cost: step => step.duration, wallJump: true });

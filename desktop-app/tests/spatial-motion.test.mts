@@ -12,6 +12,42 @@ function scene(anchors: any[], displays: any[] = [], windows: any[] = []) {
 const from = { x: 0, y: 400 };
 const opts = { maxJumpDistance: 200, maxJumpHeight: 100, size: { width: 20, height: 24 } };
 
+test('crawl follows the perimeter and reports each contact normal, never cuts through a wall', () => {
+  const support = platform(1, 0, 200, 200, 120);
+  const world = scene([support]);
+  const options = { ...opts, movement: 'crawl', edge: 'right', speed: 100 };
+  const start = { x: 40, y: 200 };
+  const legs = world.planRoute(start, support, options);
+  assert.deepEqual(legs.map((l:any) => l.edge), ['top', 'right']);
+  assert.deepEqual(legs[0].to, { x: 210, y: 200 });
+  assert.deepEqual(legs[1].normal, { x: 1, y: 0 });
+  assert.equal(legs[0].duration, 1.7);
+  assert(!world.canReach(start, support, options));
+  assert(world.canReach(start, {x: 150,y: 200}, options));
+  assert(!world.planRoute(start, { x: 340, y: 270 }, options));
+});
+
+test('fly detours around an obstacle with room for its body and respects gaps between displays', () => {
+  const world = scene([platform(1, 100, 100, 100, 100)]);
+  const options = { ...opts, movement: 'fly', kind:'ledge' };
+  const a = {x: 0, y: 160}, b = {x: 300, y: 160};
+  assert(!world.canReach(a,b,options));
+  const legs = world.planRoute(a,b,options);
+  assert.deepEqual(legs.map((l:any)=>l.to), [{x:90,y:100},{x:210,y:100},b]);
+  const monitors = [0, 200].map((x, id) => ({id,workArea:{x,y:0,width:150,height:400}}));
+  assert(!scene([],monitors).planRoute({x:40,y:100},b,options));
+});
+
+test('crawl works for a point, respects coincident corners and avoids shared display seams', () => {
+  const displays = [0, 300].map((x, id) => ({id, workArea:{x,y:0,width:300,height:400}}));
+  const world = scene([], displays);
+  const opts = { movement:'crawl', kind:'display' };
+  assert(world.canReach({x:0,y:20},{x:0,y:80},opts));
+  assert(!world.canReach({x:300,y:20},{x:300,y:80},opts));
+  const repeated = scene([platform(2, 0, 100, 100, 100), platform(3, 0, 100, 100, 100)]);
+  assert.equal(repeated.planRoute({x:50,y:100},{x:100,y:180},{...opts,kind:'ledge'}).length,2);
+});
+
 test('continuous trajectory chooses first impact, including an apex and a lateral rebound', () => {
   const world = scene([platform(1, -30, 240), platform(2, -30, 100), platform(3, 110, 0, 1, 150)]);
   const drop = world.trajectory({ x: 0, y: 0, velocity: { x: 0, y: 0 }, gravity: 200, duration: 5, bounce: .5 });

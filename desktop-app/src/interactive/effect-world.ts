@@ -4,6 +4,7 @@ import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { surfaceSearch } from './surface-search';
 import { planRoute, type Goal, type TravelOptions } from './route-planner';
 import { trajectories } from './trajectory';
+import { createNetwork } from './link-network';
 
 export type WorldAnchor = Anchor & { surface: number; windowId?: number; owner?: string; objectId?: string;
   self?: boolean; visible?: boolean; collidable?: boolean };
@@ -144,7 +145,7 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
   const { nearestSurface, contacts } = space;
   const world = {
     find, waitFor, query, attach, windows, displays, nearestSurface,
-    trajectory,
+    trajectory, createNetwork,
     planRoute: (from: Point, to: Goal, options?: TravelOptions) => planRoute(space, from, to, options),
     canReach: (from: Point, to: Goal, options?: TravelOptions) =>
       !!planRoute(space, from, to, { ...options, allowIntermediateSurfaces: false }),

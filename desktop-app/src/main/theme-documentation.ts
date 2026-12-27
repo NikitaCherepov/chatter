@@ -542,7 +542,12 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
 
 - Coordinates are in screen units. A route point is the center of the feet, while SpatialObject position remains the top left. An anchor from world.query or nearestSurface targets the nearest free place to its top center (bottom for a display). The object follows its support after arrival. A plain {x,y} is an exact point. Provide width and height in position for immediate travel or wait for layout.
 - travelTo owns placement during movement. It runs on the shared frame clock and checks the route again after each landing. A grab, another trip, stopTravel(), resetPosition(), unmount or an aborted signal cancels the trip. Results are 'arrived', 'unreachable' (including a vanished goal), 'cancelled' and 'unavailable' (no controller or no usable body). Reduced motion jumps to the planned destination. The author chooses the goal, animation and response to each outcome.
-- world.canReach(from, goal, options) checks a direct move, including a run-up and optional wall rebound. world.planRoute(from, goal, options) returns steps or undefined. An empty array means already there. Each step has type ('walk', 'jump', 'wallJump'), from, to, duration in seconds, initial velocity, gravity and optional anchor. Supply size: {width,height} when planning by hand. travelTo gets size from the object.
+- world.canReach(from, goal, options) checks a direct move, including a run-up and optional wall rebound. world.planRoute(from, goal, options) returns steps or undefined. An empty array means already there. Each step has type ('walk', 'jump', 'wallJump', 'crawl', 'fly'), from, to, duration in seconds, initial velocity, gravity and optional anchor. Supply size: {width,height} when planning by hand. travelTo gets size from the object.
+- Choose movement: 'crawl' for horizontal or vertical travel on an exposed rectangular contour. Start on its perimeter, for example after landing. With a surface goal, edge: 'right' takes the actor around the corner to the middle of the right side. Other choices are top, bottom and left. onStep receives edge and the outward normal (inward on a display). The body stays axis-aligned. Rotate the artwork yourself. A disconnected destination returns unreachable.
+- Choose movement: 'fly' to take straight segments around rectangular obstacles. Both modes use speed in screen units per second (default 300), the same signal, cost, size, filters and controller as platformer. The default geometry includes windows, objects, widgets, message bubbles and the composer. Narrow the set with kind or properties, especially in busy scenes. With an anchor goal the default side is top, or bottom on a display. For an exact point use the same bottom-center coordinates as platformer.
+
+    await actor.current.travelTo(panel, { movement: 'crawl', edge: 'right', speed: 90 })
+    await actor.current.travelTo({ x, y }, { movement: 'fly', kind: 'object', speed: 240 })
 - Platforms are one-way ledges. The planner accounts for the footprint, visible edges, display gaps and other landing surfaces on descent. Defaults are gravity 1800, walkSpeed 300, maxJumpHeight 220 and maxJumpDistance 420 on level ground. wallJump permits a rebound at an exposed vertical face midway in height. allowIntermediateSurfaces defaults to true. Use kind, properties or excludeSelf to filter supports. cost(step) can replace duration with a nonnegative score, or Infinity to forbid a step. Keep callbacks synchronous and cheap. This is a bounded movement model, not an exhaustive physics simulation.
 - For rain, a thrown object or a bounce use world.trajectory directly. It solves the first visible face crossing, including sides and ceilings, during duration seconds. Supply velocity in screen units per second and gravity in units per second squared (zero for straight motion). Optional size uses bottom center. bounce in [0,1] reflects the normal component, default 0. The returned point is the updated position, velocity is after impact, duration is time consumed and hit is the optional SurfaceHit. A resting contact can consume zero time. Stop or bound any loop over the remaining time. Filter surfaces for large particle counts.
 
@@ -550,6 +555,30 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
       gravity: 1200, duration: dt, kind: 'window', bounce: 0.35 })
     Object.assign(drop, step.point, { velocity: step.velocity })
     if (step.hit) splash(step.hit.point)
+
+### Flexible links, ropes and nets
+
+Create one world.createNetwork() per simulation in the owning controller. Keep it across renders. It has no internal timer. Step once from useFrame with seconds and render the links however you like. For desktop projections share compact coordinates in the same publish snapshot as your other state. Map screen points through fromScreen in each view.
+
+    // Inside SharedRuntime. left and right are visible anchors.
+    const net = React.useMemo(() => {
+      if (!left || !right) return null
+      const n = world.createNetwork({ gravity: { x: 0, y: 700 }, damping: 3 })
+      const a = n.pin(world.attach(left, { x: 1, y: 0 }))
+      const b = n.pin(world.attach(right, { x: 0, y: 0 }))
+      const strand = n.rope(a, b, { segments: 12, breakRatio: 2 })
+      strand[6].mass = 3
+      return n
+    }, [left?.id, right?.id])
+    useFrame((scene, dt) => {
+      if (!net) return
+      net.step(dt)
+      publish({ lines: net.links.filter(l => !l.broken).map(({a,b}) => [a.x,a.y,b.x,b.y]) })
+    })
+
+- point({x,y}, mass = 1) adds a free point. Use a positive mass. pin(source) adds a fixed point or follows a live world.attach pin. If the source might already be absent, start with point(fallback) and bind(point, source). Missing pins fall freely and resume on return. bind(point, null) permanently releases that binding. Only use points created by the same network.
+- link(a,b) connects any pair. rope(a,b,{segments:12}) subdivides a strand and returns all its points including both endpoints. Connect intermediate points across strands with link to build a mesh. length defaults to current distance (total length for rope). stiffness is in (0,1] per solver pass. breakRatio is optional and defaults to unbreakable. A ratio of 1.8 breaks the link when its length exceeds 180% of its rest length.
+- impulse(point, {x,y}) adds momentum to a free point. step(dt) returns newly broken links, once per break. Draw only links where broken is false. clear() drops points, links and bindings. Defaults are gravity {x:0,y:980}, damping 2 per second, 8 constraint iterations (1–64). Integration uses 120 Hz fixed steps with at most 0.1 seconds of catch-up per call. Contact forces and behavior are up to your controller.
 
 - await world.waitFor(key, {kind, active, expanded, timeout, signal}) resolves on the first match, including an existing one. All options are optional. The timeout defaults to 3000 ms (target_timeout). Cancel with AbortSignal. Use a specific kind to wait for the desired view.
 
