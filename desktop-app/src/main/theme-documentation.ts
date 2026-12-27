@@ -74,6 +74,7 @@ Export Background for drawing behind the chat, Foreground (or default) for drawi
 - useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
 - useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
 - useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables all layers.
+- For autonomous choices, interruptions and delayed reactions see useBehavior in docs/native-effects.md. Keep one decision maker in SharedRuntime.
 - For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
 
 Example with a dot beside each visible user message. The dot grows near the pointer.
@@ -526,6 +527,44 @@ In Runtime (or its WindowOverlay frame), world queries read getWorld() in window
 - world.at(x,y,key?), world.near(x,y,radius,key?) and world.intersect(rect,key?) return arrays. world.nearest({x,y},key?) returns one anchor or undefined. Distance is to the closest point of rect. Overlapping anchors can include containers and covered elements. Results do not imply click order.
 - world.nearestSurface({ x, y, direction: 'down', maxDistance: 500, size: { width: 80, height: 100 }, excludeSelf: true }) casts straight from the middle of the leading edge (feet for down). Returns { anchor, point, distance, normal, edge } or undefined. Directions down (default), up, left and right. Omit size for a point. Only visible collidable surfaces with room for the footprint qualify. The search checks foreground windows and available work areas, ignoring shared display seams. Use kind ('window', 'display', 'message-assistant', 'object', etc.) or properties to narrow candidates. Coordinates and size are screen units. Pass a window hit's anchor.windowId to attach once you reach it. Use the controller to plan motion. This query does not move the object or choose a route.
 - To land near a drop, pass searchRadius: 100 for up to 100 units of sideways adjustment along the edge and sameDisplay: true to keep the footprint on the original monitor. The result minimizes straight-line distance from the probe, including the adjustment. A positive radius skips known button anchors on that surface. Use avoid: [rect] for additional blocked screen rectangles. Omit searchRadius for a single straight ray. sameDisplay needs display geometry.
+
+### Autonomous actions and reactions
+
+Import useBehavior from '@chatter/ui' in SharedRuntime or a widget controller(). Each call owns independent state. Decisions run locally on the existing frame clock. Renderers on other monitors just draw the result. For simple interactions use the event handler directly.
+
+    // Inside SharedRuntime. actor is a ref to the owning WindowOverlay's SpatialObject.
+    const behavior = useBehavior({
+      interval: [8, 17], repeatPenalty: 0.3,
+      actions: {
+        explore: {
+          weight: 2, cooldown: 20, resume: true,
+          when: () => !!actor.current,
+          run: async signal => {
+            const goal = world.query({ kind: 'widget' })
+              .find(w => w.instanceId && !behavior.remembers(w.instanceId))
+            if (!goal?.instanceId || !actor.current) return
+            const result = await actor.current.travelTo(goal, { movement: 'fly', signal })
+            if (!signal.aborted && result === 'arrived') behavior.remember(goal.instanceId)
+          }
+        },
+        rest: { weight: 1, run: () => publish({ pose: 'rest' }) }
+      }
+    })
+    useEvent('return', () => behavior.react('return', {
+      priority: 5, interrupt: true, expires: 3,
+      run: signal => {
+        const home = world.find('composer')
+        if (home) return actor.current?.travelTo(home, { movement: 'fly', signal })
+      }
+    }))
+
+- All times are seconds. The first automatic choice is due immediately. interval (default 1) schedules the next attempt from selection time. interval and cooldown take seconds or a random [min,max]. Automatic time advances with intensity and pauses for reduced motion. ready() gates automatic choices. Use when() on each action to check its current eligibility. Among the highest priority eligible actions, choose proportionally to positive weight (number or function, default 1). repeatPenalty multiplies the last choice's weight (default 1). Cooldown starts on selection.
+- Return the Promise from run(signal) to own the activity until it settles. A synchronous handler finishes immediately. Pass the signal to travelTo and check signal.aborted after awaits before committing effects. cancel() drops queued work and aborts the active signal. cancel(name) targets one name. Unmount cancels everything. For an explicit user grab cancel in the owner and gate new choices while held. Handle failures with onError(error,name).
+- react(name, task) tries once now, even outside a decision interval. A missed moment is discarded. For an invitation use {delay:0.3, expires:70, run} to wait until eligible. Both times count from receipt. Delay alone waits indefinitely after becoming due. Each name holds only the latest invitation. Each step picks the highest priority ready invitation, oldest on ties. Use stable names, capture target IDs and look up fresh geometry in run. An invitation can go ahead of idle choices. Only interrupt:true with strictly higher priority preempts running work (defaults are 1 for reactions and 0 for choices).
+- resume:true opts a named automatic action into restarting after interruption. Its latest when and run are read again, with a fresh signal. Use this for travel to a moving destination. Leave it off for non-repeatable operations such as sending a request. Explicit cancellation never schedules a restart of the cancelled action.
+- remember(key), remembers(key) and forget() maintain recent distinct strings (memory defaults to 8, local to this instance). Inspect active, lastChoice, pending(name), time and nextAt imperatively. These do not trigger renders. Publish only what the views need.
+- Custom simulation clock? Pass clock: () => state.seconds to disable automatic stepping. In your existing useFrame call behavior.step(canAct) once after updating that clock. A false gate still expires pending work. For a changing list of candidates omit actions and call behavior.choose(add => { add('walk', 2, walk); add('wait', 1, wait) }) when free. It builds the list only when due. Set nextAt to an absolute decision time, use cooldown(name, seconds) and available(name) for explicit delays. Keep the clock mode fixed for the lifetime of the hook.
+- To reduce work during idle periods, useFrame(draw, scene => moving ? 0 : 0.1) accumulates dt until the minimum interval elapses. Return Infinity to skip even a still frame while nothing has changed. Clamp accumulated dt before physics after a long pause.
 
 ### Movement and particles in the shared controller
 

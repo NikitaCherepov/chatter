@@ -255,13 +255,18 @@ try {
     });`);
   virtualFiles.set(path.join(virtualRoot, 'Spatial.tsx'), `
     import React from 'react';
-    import { SpatialObject, world, ui, useMessageEvents, useActivity, type SpatialHandle } from '@chatter/ui';
+    import { SpatialObject, world, ui, useMessageEvents, useActivity, useBehavior, useFrame, type SpatialHandle } from '@chatter/ui';
     export function Foreground() {
       useMessageEvents(e => { if (e.type === 'complete') console.log(e.anchor.id); });
       return null;
     }
     export function WindowOverlay() {
       const ref = React.useRef<SpatialHandle>(null);
+      const brain = useBehavior({interval:[1, 2], actions:{roam: {
+        resume:true, run: signal => ref.current?.travelTo({x:100,y:100},{signal})
+      }}});
+      brain.react('visit', { expires:5, run: () => brain.remember('shelf') });
+      useFrame((scene, dt) => console.log(dt), scene => scene.visible ? 0 : .2);
       const message = world.find('message-assistant');
       if (message) { ui.transform(message, { rotation: 2 }); ui.release(message); }
       const hit = world.nearestSurface({ x: 25, y: 80, direction: 'down', maxDistance: 500,

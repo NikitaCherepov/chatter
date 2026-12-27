@@ -13,6 +13,7 @@ import { effectWorld, worldPublisher, type WorldAnchor, type WorldObject } from 
 import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
+import { createBehavior, type BehaviorOptions } from './behavior';
 
 // Runs only in the opaque-origin effect frame. The parent owns the scene.
 const observers = new Set<() => void>();
@@ -115,7 +116,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     release: ({ surface, id }: Anchor & { surface: number }) =>
       port.postMessage({ transform: { surface, id, pose: null } }),
   });
-  expose({ getWorld, useWorld, useWorldObject, publish, world: map.world, ui: map.ui });
+  expose({ getWorld, useWorld, useWorldObject, useBehavior, publish, world: map.world, ui: map.ui });
   function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, reason, targets, screenUpdate, worldObjects }: {
     reason?: 'chat-changed' | 'surface-closed';
     surfaceUpdate?: Surface; surfaceRemoved?: number; targets?: EffectTarget[];
@@ -152,23 +153,54 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     world = objects.length ? [...geometry, ...objects] : geometry;
   }
   function animate(step: (dt: number, reduced: boolean) => void) {
-    const tick = (scene: Scene, dt: number) => step(dt, scene.reducedMotion);
-    frames.add(tick);
-    requestFrame();
-    return () => { frames.delete(tick); };
+    return subscribeFrame((scene, dt) => step(dt, scene.reducedMotion));
   }
   return { updateWorld, publish, windows, windowAt, useAnchor, contacts: map.contacts, getWorld, displays: map.world.displays,
     animate, planRoute: map.world.planRoute };
 }
-function useFrame(draw: (scene: Scene, dt: number) => void) {
-  const ref = React.useRef(draw);
-  ref.current = draw;
+function subscribeFrame(tick: (scene: Scene, dt: number) => void) {
+  frames.add(tick);
+  requestFrame();
+  return () => { frames.delete(tick); };
+}
+type FrameInterval = number | ((scene: Scene) => number);
+function useFrame(draw: (scene: Scene, dt: number) => void, interval: FrameInterval = 0) {
+  const ref = React.useRef({ draw, interval });
+  ref.current = { draw, interval };
   React.useEffect(() => {
-    const run: typeof draw = (state, dt) => ref.current(state, dt);
-    frames.add(run);
-    requestFrame();
-    return () => { frames.delete(run); };
+    let elapsed = 0;
+    const run: typeof draw = (state, dt) => {
+      const { interval, draw } = ref.current;
+      elapsed += dt;
+      const minimum = typeof interval === 'function' ? interval(state) : interval;
+      if (minimum === Infinity || (!state.reducedMotion && elapsed < minimum)) return;
+      const delta = elapsed;
+      elapsed = 0;
+      draw(state, delta);
+    };
+    return subscribeFrame(run);
   }, []);
+}
+function useBehavior(options: BehaviorOptions = {}) {
+  const latest = React.useRef(options);
+  latest.current = options;
+  const time = React.useRef(0);
+  const [runner] = React.useState(() => createBehavior(() => latest.current, () => latest.current.clock?.() ?? time.current));
+  const manual = !!options.clock;
+  React.useLayoutEffect(() => {
+    runner.mount();
+    return runner.dispose;
+  }, [runner]);
+  React.useEffect(() => {
+    if (manual) return;
+    const tick = (state: Scene, dt: number) => {
+      if (state.reducedMotion || !state.intensity) return;
+      time.current += dt * state.intensity;
+      runner.api.step();
+    };
+    return subscribeFrame(tick);
+  }, [runner, manual]);
+  return runner.api;
 }
 const listeners = new Set<(event: EffectEvent) => void>();
 type Signal<K extends EffectEvent['kind']> = Extract<EffectEvent, { kind: K }>;

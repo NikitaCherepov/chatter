@@ -9,7 +9,7 @@ import { APPEARANCE_CSS_BYTES } from './appearance-styles';
 import { THEME_README, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES } from './theme-documentation';
 import {SETTINGS_SDK_TYPES,SETTINGS_STORE_TYPES,SETTINGS_SDK_UI_EXPORTS} from './theme-settings-sdk-declarations';
 import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-sdk-declarations';
-import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES} from './theme-effects-sdk-declarations';
+import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES,BEHAVIOR_TYPES} from './theme-effects-sdk-declarations';
 import {STORAGE_SDK_TYPES,STORAGE_CONTRACT_TYPES} from './theme-storage-sdk-declarations';
 import {AI_SDK_TYPES,AI_CONTRACT_TYPES} from './theme-ai-sdk-declarations';
 import {NOTIFICATIONS_SDK_TYPES,NOTIFICATIONS_CONTRACT_TYPES,NOTIFICATIONS_UI_EXPORTS} from './theme-notifications-sdk-declarations';
@@ -1278,6 +1278,7 @@ export class LocalAppearanceStore {
       'chat-sdk.d.ts': CHAT_SDK_TYPES,
       'chat-store.d.ts': CHAT_STORE_TYPES,
       'effects-sdk.d.ts': EFFECTS_SDK_TYPES,
+      'behavior-sdk.d.ts': BEHAVIOR_TYPES,
       'theme-storage-sdk.d.ts': STORAGE_SDK_TYPES,
       'theme-storage-types.d.ts': STORAGE_CONTRACT_TYPES,
       'ai-sdk.d.ts': AI_SDK_TYPES,
@@ -1648,12 +1649,17 @@ declare module '@chatter/ui' {
     kind:'message'; type:'arrival'|'streamStart'|'complete'; role:'user'|'assistant';
     duration:number; delay:number; anchor:Omit<WorldAnchor,'surface'>;
   })=>void):void;
-  /** Effect layers only. Frame time is in seconds. */
-  export function useFrame(draw: (scene: {
+  /** One independent scheduler per owning controller hook. Times in seconds. */
+  export type BehaviorOptions = import('./behavior-sdk').BehaviorOptions;
+  export type Behavior = ReturnType<typeof import('./behavior-sdk').createBehavior>['api'];
+  export function useBehavior(options?: BehaviorOptions): Behavior;
+  export type FrameScene = {
     width:number; height:number; surface:number; origin:WorldPoint; cursor:WorldPoint|null;
     view?:WorldPoint & {id:number; scale:number}; visible:boolean; reducedMotion:boolean; intensity:number;
     anchors:Omit<WorldAnchor,'surface'>[]; scrollTop:number; mode:'light'|'dark';
-  }, dt:number) => void): void;
+  };
+  /** Effect layers only. The optional minimum interval and accumulated dt are seconds. */
+  export function useFrame(draw: (scene: FrameScene, dt:number) => void, interval?:number|((scene:FrameScene)=>number)): void;
   export function toScreen<T extends WorldPoint>(point:T): T;
   export function fromScreen<T extends WorldPoint>(point:T): T;
   export function toWindow<T extends WorldPoint>(point:T): T;

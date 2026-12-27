@@ -519,6 +519,8 @@ ${CUSTOM_TOOL_GUIDANCE}
 
 ## One controller per instance
 
+For autonomous choices, memory and interruptions, use useBehavior in controller() or SharedRuntime. See [autonomous actions](docs/native-effects.md#autonomous-actions-and-reactions). Keep behavior in the controller across view changes.
+
     import React from 'react'
     import { defineWidget, WidgetSurface } from '@chatter/ui'
 
@@ -660,6 +662,7 @@ In view(), a d20 indicator can use useDice() from @chatter/ui for enabled/value/
 In view(), a speech indicator can read useSpeech().status and useSpeechLevel(messageId?) from @chatter/ui. Desktop, taskbar and tray widgets follow the current conversation in the main Chatter window. Render a resting state for null, including with a system voice that provides no audio samples. A silent sample can be zero. Pause, resume and stop are available in the main Chatter window. See [chat SDK](docs/chat-sdk.md).
 
 A visible installed widget is identifiable by name, projectId and instanceId. To publish optional public JSON or local rectangles to a native theme, call useProperties and useRegions inside view() (docs/channels.md).
+The peer on a visible card anchor belongs to its view. If another extension checks that exact peer, send and receive those channel events in the view. A controller channel can have a different peer for the same instanceId.
 For direct events between widgets, shells and native themes, use useChannel and channels from @chatter/ui. See [channels](docs/channels.md).
 To expose an action to the main chat, use useThemeTools. See [custom tools](docs/custom-tools.md). Place an existing native tool in the widget with ToolViewport. See [native tool surfaces](docs/tool-surfaces.md). For widget-local sound or music, use useThemeAudio with project assets and the app's shared effect preferences. See [effects and audio](docs/effects.md).
 
