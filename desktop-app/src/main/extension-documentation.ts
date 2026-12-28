@@ -6,6 +6,8 @@ export const EXTENSION_CHOICES = `Choose by what the user wants to change in Set
 - Live wallpapers (get_theme_docs, docs/live-wallpapers.md) decorate the Windows desktop behind its icons, independently of the chat.
 - Permissions lets users review and revoke extension access. Check this page for a denied request.
 
+For heavy computation use useComputeWorker from @chatter/ui only in effects.tsx, named widget effect layers or defineWidget.controller(). Never call it in a shell App.tsx or widget view(). Pass computed JSON to view(). See docs/native-effects.md#background-computation.
+
 If “wallpaper” is ambiguous, ask whether they mean the chat, the desktop or both. For a character or scene, clarify whether it belongs to a theme or should work with any theme.`;
 
 export const DESKTOP_LAYERS = `For requested desktop effects, choose how other windows cover the drawing.
@@ -65,6 +67,12 @@ Live wallpapers has three tabs. Local contains projects on this device. Mine hol
 ## Bundled wallpaper
 
 An ordinary theme can also export DesktopWallpaper from effects.tsx without the wallpaper flag. Background remains the chat view. Widgets can supply a wallpaper too. Only one source draws at a time. Automatic selection prefers the active theme's eligible wallpaper, then an eligible widget. An explicit selection in Live wallpapers takes priority. The user can switch wallpapers off independently.
+
+## Performance and automatic pause
+
+The optional pause setting in Live wallpapers stops playback on all displays when any window is maximized or fullscreen. Chatter removes the wallpaper frames, stops standalone controllers and their workers, and restarts the selected background automatically. Expect fresh component state on resume. A theme or widget may still need its shared controller for other layers. Keep wallpaper-only animation and expensive work inside DesktopWallpaper. Keep a single simulation shared across monitors in SharedRuntime when the wallpaper is a standalone project.
+
+For heavy math in effects.tsx use useComputeWorker from @chatter/ui (example in docs/native-effects.md). The function must be self-contained. Submit the latest inputs when free and render the last completed result while it works. Cache static drawing when the size or palette changes. Avoid starting one worker per particle or rebuilding canvases on every frame.
 
 ## Parallax and input
 

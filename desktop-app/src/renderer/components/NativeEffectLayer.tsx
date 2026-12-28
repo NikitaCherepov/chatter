@@ -38,7 +38,7 @@ type Channel = {
   objects?: ReturnType<WorldObjects['connect']>;
   stopTargets?: () => void;
 };
-type Program = { version: string; sessions: WeakMap<object, ThemeAccess>; code: string; css?: string; libraries: string[]; layers: string[]; runtime?: boolean; shared?: boolean; desktop?: boolean; images: Record<string, Blob> };
+type Program = { version: string; sessions: WeakMap<object, ThemeAccess>; code: string; css?: string; libraries: string[]; layers: string[]; runtime?: boolean; shared?: boolean; desktop?: boolean; wallpaper?: { controller: boolean; only: boolean }; images: Record<string, Blob> };
 type Prepared = {
   profile: AppearanceProfile;
   program?: Program;
@@ -86,7 +86,19 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   const key = wallpaperScope ?? actions;
   const access = key && program?.sessions.get(key);
   const owner = overlay === 'WindowOverlay' && !detached ? access : undefined;
+  const dedicated = overlay === 'WindowOverlay' && !wallpaperPreview && !actions?.inspection &&
+    (!!wallpaperScope || !!program?.wallpaper?.only);
+  // Keep the host, permission and display subscription alive across auto-pause.
+  // The actual controller (and any workers it owns) only runs while painting.
+  const painting = useSyncExternalStore(dedicated && desktop ? desktop.subscribe : idle, () => {
+    if (!dedicated) return true;
+    if (!program?.wallpaper?.controller || !desktop) return false;
+    const selected = desktop.wallpaperSources().some(source => source.client === runtime && source.selected);
+    // A running theme may still offer tools while another background is selected.
+    return wallpaperScope ? selected && desktop.wallpaperVisible() : !(selected && desktop.wallpaperPaused());
+  });
   const permitted = useSyncExternalStore(owner ? subscribePermissions : idle, () => !wallpaperScope || !!owner?.allowed('desktop'));
+  const running = painting && (!!display || permitted);
   const surface = useMemo(() => ++nextSurface, [chatId]);
   const permission = useSyncExternalStore(owner ? subscribePermissions : idle, () => owner?.prompt(surface));
   useLayoutEffect(() => owner?.mount(surface), [owner, surface]);
@@ -150,7 +162,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     });
     return () => { live = false; };
   }, [profile, overlay, actions, widget?.instanceId, wallpaperScope]);
-  const layers = program?.layers.filter(layer => wallpaperPreview ? layer === 'WindowOverlay' || layer === 'DesktopWallpaper' : overlay
+  const layers = program?.layers.filter(layer => wallpaperPreview ? layer === 'WindowOverlay' && program.wallpaper?.controller || layer === 'DesktopWallpaper' : overlay
     ? layer === overlay || (widget?.preview && overlay === 'WindowOverlay' && layer === 'DesktopOverlay') :
     layer === 'Background' || layer === 'Foreground' || layer === 'ContentOverlay') ?? [];
   const observing = !!runtime || layers.length > 0;
@@ -184,11 +196,12 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     });
   }, [runtime, controller, overlay, widget?.scope, widget?.instanceId]);
   useLayoutEffect(() => {
+    if (!painting) return;
     const binding = runtime?.mount(surface, layers, chatId,
       detached ? marker.current?.ownerDocument.defaultView?.name : '', controller);
     retarget.current = binding?.retarget;
     return binding;
-  }, [runtime, program, overlay, controller]);
+  }, [runtime, program, overlay, controller, painting]);
   useLayoutEffect(() => {
     if (scene.current.surface === surface) return;
     retarget.current?.(surface, chatId);
@@ -223,7 +236,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     }, event => send({ event }), 'DesktopWallpaper');
   }, [program, overlay, wallpaperPreview]);
   useLayoutEffect(() => {
-    if (!observing || !marker.current || wallpaperScope) return;
+    if (!observing || !marker.current || wallpaperScope || !painting) return;
     if (wallpaperPreview && runtime) {
       const box = marker.current.parentElement!;
       const resize = () => {
@@ -245,12 +258,12 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       stop?.();
       runtime?.remove(surface);
     };
-  }, [program, overlay, observing, surface, wallpaperScope]);
+  }, [program, overlay, observing, surface, wallpaperScope, painting]);
   useLayoutEffect(() => () => {
     channels.current.forEach(disconnect);
     channels.current.clear();
     Object.assign(scene.current, { visible: false, anchors: [], cursor: null });
-  }, [program, overlay, permitted]);
+  }, [program, overlay, permitted, painting]);
   function connect(frame: HTMLIFrameElement, layer: string) {
     if (!program) return;
     frame.removeAttribute('data-visiting-settings');
@@ -352,10 +365,11 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       onCancel={() => owner.decide(permission.kind, false)} onConfirm={() => owner.decide(permission.kind, true)}
     />, document.body)}
     <div ref={marker} hidden data-decoration-wallpaper={observing ? '' : undefined} />
-    {(display || permitted) && layers.map(layer => {
+    {running && layers.map(layer => {
       const element = (
         <iframe key={layer} className={s.layer} data-effect-layer={layer} data-widget-effect={widget?.instanceId} aria-hidden="true" inert tabIndex={-1}
-          style={(wallpaperScope || wallpaperPreview) && layer === 'WindowOverlay' ? { display: 'none' } : display || wallpaperPreview ? { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
+          // A display:none iframe cannot drive SharedRuntime's requestAnimationFrame.
+          style={(wallpaperScope || wallpaperPreview) && layer === 'WindowOverlay' ? { width: 1, height: 1, opacity: 0 } : display || wallpaperPreview ? { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
             background: 'transparent', pointerEvents: 'none' } : undefined}
           name={detached ? 'chatter-detached-effect' : undefined}
           sandbox="allow-scripts" referrerPolicy="no-referrer" src="chatter-effect://layer/"

@@ -32,6 +32,7 @@ const windowSelector = ['sidebar', 'sidebar-title', 'new-chat', 'chat-search', '
   ...headerParts, 'widget', 'tools-panel', 'tools-button', 'tool-button', 'tool-content', 'settings-button',
   'settings', 'settings-nav', 'settings-header', 'settings-close', 'settings-item', 'settings-group', 'settings-content']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
+const composerInput = 'textarea[data-appearance-part="composer-input"]';
 const chatSelector = ['message-user', 'message-assistant', 'message-streaming', 'composer', 'send-button',
   'message-name', 'reasoning', 'work-log', 'tool-call', ...headerParts]
   .map(part => '[data-appearance-part="' + part + '"]').concat('[data-message-avatar]', '[data-effect-image]',
@@ -354,6 +355,13 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
           continue;
         }
       } else {
+        // React mirrors each keystroke into the textarea's text node. The
+        // composer and dock already report wrapping through ResizeObserver.
+        if (record.type !== 'attributes' && target?.matches(composerInput)) continue;
+        if (record.attributeName === 'disabled') {
+          if (target && elements.has(target)) changed = true;
+          continue;
+        }
         if (target && rows.has(target)) changedRows.add(target);
         for (const node of record.removedNodes) if (node.nodeType === 1 && rows.has(node as Element))
           changedRows.add(node as Element);
@@ -370,7 +378,7 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
     attributeFilter: windowLayer
       ? ['data-appearance-part', 'data-appearance-active', 'data-effect-target', 'data-effect-expanded', 'aria-hidden', 'data-dragging',
         'data-effect-peer', 'data-tools-panel-open', 'aria-expanded', 'aria-pressed', 'hidden', 'inert', 'data-held', 'data-settling']
-      : ['data-appearance-part', 'data-message-avatar', 'data-message-id', 'data-virtual-row-placeholder', 'data-settling', 'data-held'] });
+      : ['data-appearance-part', 'data-message-avatar', 'data-message-id', 'data-virtual-row-placeholder', 'data-settling', 'data-held', 'disabled'] });
   const visibilityObserver = new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting; visibility(); });
   visibilityObserver.observe(host);
   const unsubscribe = win.electronAPI?.onWindowVisibility?.(value => { windowVisible = value; visibility(); });
@@ -379,6 +387,7 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
   const presses = ['pointerdown', 'pointerup', 'click'];
   for (const name of presses) host.addEventListener(name, press, true);
   function scroll(event: Event) {
+    if ((event.target as Element).matches(composerInput)) return;
     if (!windowLayer || (event.target as Element).matches('[data-effect-clip], [data-chat-windows], [data-appearance-part="tools-panel"]')) geometry();
   }
   // An outer workspace scroll moves a pane without resizing it.

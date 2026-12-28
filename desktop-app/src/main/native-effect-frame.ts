@@ -27,7 +27,8 @@ export function effectDocument(url: string) {
     <div id="root"></div><script nonce="${nonce}">${lockdown}\n${runtime}</script>`, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: chatter-effect://layer/_library/; style-src 'unsafe-inline'; img-src data: blob:; worker-src 'none'; base-uri 'none'; form-action 'none'`,
+      // Local blob workers inherit this opaque frame's CSP, including default-src 'none' for connections.
+      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: chatter-effect://layer/_library/; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; base-uri 'none'; form-action 'none'`,
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), display-capture=(), autoplay=()',
     },
   });
@@ -84,7 +85,14 @@ export async function compileEffect(source: string, files?: Record<string, strin
     if (!layers.length) throw Error('effects.tsx: export default function Effect(), Background, ContentOverlay, Foreground, WindowOverlay, SettingsOverlay, DesktopOverlay, DesktopWallpaper, Runtime or SharedRuntime.');
     const code = result.outputFiles.find(file => file.path.endsWith('.js'))!.text;
     const css = result.outputFiles.find(file => file.path.endsWith('.css'))?.text;
-    return { code, css, layers, libraries: [...libraries], runtime, shared, desktop };
+    // A standalone wallpaper never mounts the theme's UI exports. Avoid
+    // evaluating its entire bundle in an empty, hidden controller frame.
+    const wallpaper = output.exports.includes('DesktopWallpaper') ? {
+      controller: output.exports.includes('SharedRuntime') || output.exports.includes('Runtime'),
+      only: !widget && !output.exports.includes('WindowOverlay') &&
+        layers.every(layer => layer === 'WindowOverlay' || layer === 'DesktopWallpaper'),
+    } : undefined;
+    return { code, css, layers, libraries: [...libraries], runtime, shared, desktop, wallpaper };
   } catch (error) {
     const diagnostic = (error as BuildFailure).errors?.[0];
     if (!diagnostic) throw error;

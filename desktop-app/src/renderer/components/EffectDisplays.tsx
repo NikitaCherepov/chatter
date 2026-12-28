@@ -40,12 +40,13 @@ export function EffectDisplays({ runtime, desktop, layers, access, children, wid
   // movements must not invalidate its simulation or expose unrelated surfaces.
   const client = useMemo<DesktopClient>(() => {
     if (!standalone) return runtime;
-    let signature = '';
+    let displays: ScreenDisplay[] | undefined;
     return { controllerToken: runtime.controllerToken, setScreens(state) {
-      const next = state?.desktop ? JSON.stringify(state.displays) : '';
-      if (next === signature) return;
-      signature = next;
-      runtime.setScreens(state?.desktop ? { ...state, windows: [], slots: {}, widgets: {}, tracking: false } : undefined, false);
+      const next = state?.desktop ? state.displays : undefined;
+      if (next === displays) return;
+      displays = next;
+      runtime.setScreens(state?.desktop ? { token: state.token, desktop: true, displays: state.displays,
+        windows: [], slots: {}, widgets: {}, tracking: false } : undefined, false);
     } };
   }, [standalone, runtime]);
   useEffect(() => {

@@ -1,5 +1,9 @@
 {
   "desktopWallpaper": {
+    "pausedLabel": "Em pausa",
+    "pauseFullscreen": "Pausar papéis de parede com janelas maximizadas",
+    "pauseHelp": "Uma janela maximizada ou em tela cheia pausa os papéis de parede em todos os monitores. Eles voltam automaticamente ao sair desse modo.",
+    "paused": "Papéis de parede pausados em todos os monitores. Restaure ou minimize as janelas maximizadas e saia da tela cheia.",
     "catalogHint": "Os papéis de parede ficam em “Locais”. Você decide quando usá-los e atualizá-los.",
     "shareHelp": "O papel de parede salvo será enviado ao servidor com seu código e recursos. Os rascunhos ficarão neste dispositivo.",
     "auto": "Das extensões",

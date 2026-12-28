@@ -118,7 +118,7 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
   };
   const stop = window.electronAPI.openWidgetView?.(token, connect, fail) ?? localCard(key, connect);
   const emit = (name: string, payload?: unknown) => disposed ? Promise.resolve(0) : events.emit(name, payload);
-  const controllerOnly = () => { throw Error('Use AI and tool hooks inside defineWidget.controller and send actions from the card'); };
+  const controllerOnly = () => { throw Error('Call this hook in defineWidget.controller() and pass its result to view() as JSON. Send actions from the card.'); };
   const define = widgetCard(useShared, (name, payload) => shared === null ? Promise.resolve(0) : emit(name, payload));
   return {
     // Mount the card and both readiness signals together, without a Suspense
@@ -128,6 +128,7 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
       return available ? children : null;
     },
     api: {
+      useComputeWorker: controllerOnly,
       useTool: controllerOnly,
       useToolResource: controllerOnly,
       useToolCatalog: controllerOnly,

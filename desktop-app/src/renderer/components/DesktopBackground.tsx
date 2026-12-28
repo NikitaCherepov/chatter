@@ -1,10 +1,11 @@
-import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { useAppearance } from '../lib/appearance-service';
 import { APPEARANCE_STYLE_EVENT, getAppearancePreview, visibleAppearance } from '../lib/appearance-runtime';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
 import { getResolvedTheme } from '../lib/theme';
 import type { AppearanceProfile } from '../lib/appearance-schema';
-import { DesktopLayer } from './DesktopLayer';
+import { DesktopContext, DesktopLayer } from './DesktopLayer';
+import { getPauseWallpaperFullscreen, subscribeAppSettings } from '../lib/app-settings';
 import { WallpaperChoice } from './EffectDisplays';
 import { NativeEffectLayer } from './NativeEffectLayer';
 import { useTranslation } from 'react-i18next';
@@ -37,6 +38,9 @@ export function DesktopBackground({ scope, shell, children }: { scope: string | 
   const preview = useSyncExternalStore(subscribe, getAppearancePreview);
   const mode = useSyncExternalStore(subscribe, getResolvedTheme);
   const prefs = useSyncExternalStore(subscribeThemeEffects, readThemeEffectsPreferences);
+  const desktop = useContext(DesktopContext);
+  const pause = useSyncExternalStore(subscribeAppSettings, getPauseWallpaperFullscreen);
+  useLayoutEffect(() => { desktop?.setPauseWallpaperFullscreen(pause); }, [desktop, pause]);
   // When the selected wallpaper also belongs to the running theme, use its
   // controller once. Standalone playback never activates the rest of the theme.
   const shared = !preview && !shell && prefs.effectsEnabled && prefs.intensity && theme?.id === id;

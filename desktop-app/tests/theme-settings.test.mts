@@ -59,7 +59,7 @@ assert.equal(nativeSettingsTarget('app', 'appearance.title', false, t).section, 
 
 function fixture() {
   const values: any = { language: 'system', theme: 'light', lightFrom: '07:00', darkFrom: '21:00', zoom: 100, modalAnimation: 'center', sendAnimation: 'flight', renderPerf: 'low', showFps: false, showTokens: true, diceRoll: false,
-    themeEffectsEnabled:true,themeEffectIntensity:1,themeSoundEnabled:false,themeMusicEnabled:false,themeSoundVolume:.35,themeMusicVolume:.15 };
+    pauseWallpaperFullscreen:false,themeEffectsEnabled:true,themeEffectIntensity:1,themeSoundEnabled:false,themeMusicEnabled:false,themeSoundVolume:.35,themeMusicVolume:.15 };
   const writes: any[] = []; let fail: string | null = null, failRead = false, reading: Promise<any> | null = null;
   const controller = new ThemeSettingsController({ catalog,
     search: (query: string) => themeSettingsSearch(query, t, false), error: (code: string) => 'error:' + code,

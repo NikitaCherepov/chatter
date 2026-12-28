@@ -1,5 +1,9 @@
 {
   "desktopWallpaper": {
+    "pausedLabel": "Pozastaveno",
+    "pauseFullscreen": "Pozastavit tapety při maximalizaci okna",
+    "pauseHelp": "Maximalizované nebo celoobrazovkové okno pozastaví tapety na všech monitorech. Po ukončení režimu se automaticky obnoví.",
+    "paused": "Tapety na všech monitorech jsou pozastavené. Zmenšete maximalizovaná okna a ukončete režim celé obrazovky.",
     "catalogHint": "Tapety najdete na kartě Místní. Sami si zvolíte, kdy je použít a aktualizovat.",
     "shareHelp": "Na server se nahraje uložená tapeta včetně kódu a souborů. Koncepty zůstanou v tomto zařízení.",
     "auto": "Z rozšíření",

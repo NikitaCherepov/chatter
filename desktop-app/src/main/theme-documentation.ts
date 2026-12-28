@@ -339,6 +339,38 @@ External npm packages and dynamic imports are unsupported.
 
 Choose the simplest drawing surface that fits the design. Background and Foreground stay in the chat viewport. ContentOverlay scrolls with the history. WindowOverlay covers the workspace below dialogs. SettingsOverlay covers the window while settings are open. Each layer gets an isolated document and module state. Keep rendering resolution bounded, reuse textures and dispose resources on unmount. Drawing hooks stop while hidden. Under reduced motion render a still image.
 
+## Background computation
+
+For expensive particle updates, noise or geometry in a theme, widget effect or live wallpaper, import useComputeWorker from @chatter/ui. Call it in effects.tsx or a named widget effect layer. In a card's App.tsx use defineWidget.controller() and return the result to view() as JSON. The hook is unavailable in widget view() and shell App.tsx. Keep drawing on useFrame with the latest completed result. If several views need the same simulation, run it once in SharedRuntime and publish compact snapshots.
+
+    import React from 'react'
+    import { useComputeWorker, useFrame } from '@chatter/ui'
+
+    export function Background() {
+      const canvas = React.useRef<HTMLCanvasElement>(null)
+      const points = React.useRef(new Float32Array(0))
+      const submit = useComputeWorker((time: number) => {
+        const values = new Float32Array(512)
+        for (let x = 0; x < values.length; x++) values[x] = 60 + 35 * Math.sin(time + x / 30)
+        return values
+      }, values => { points.current = values }, error => console.warn(error))
+      useFrame(scene => {
+        const ctx = canvas.current?.getContext('2d')
+        if (!ctx) return
+        ctx.clearRect(0, 0, 512, 120)
+        ctx.fillStyle = '#65a3da'
+        if (scene.reducedMotion) { ctx.fillRect(0, 60, 512, 2); return }
+        submit(performance.now() / 1000)
+        points.current.forEach((y, x) => ctx.fillRect(x, y, 1, 2))
+      })
+      return <canvas ref={canvas} width={512} height={120} />
+    }
+
+- Pass a self-contained function or arrow. Only its code runs in the local worker. Pass inputs explicitly. It has no closure, imports, React, DOM, host bridge or network access. The result and error callbacks run in the layer and can use refs.
+- submit(input, transfer?) starts the worker lazily and returns true for an accepted task. While busy it returns false immediately, keeping the drawing clock independent and the queue empty. For simulation time use timestamps or accumulate dt until accepted.
+- Use structured-cloneable inputs and results. To move a buffer, call submit(array, [array.buffer]). Only accepted transfers detach the input. Return an ArrayBuffer, typed array or ImageBitmap directly for automatic transfer back. Close old bitmaps when replacing them.
+- Unmounting the component or changing the function source terminates the worker and drops unfinished results. A worker or serialization error stops submissions and calls the optional third argument with an Error. Without a handler, the effect reports the failure. Remount to retry. Keep a still image or the last good result available.
+
 ## Coordinates and attachment
 
 Local hooks use CSS pixels from the top left of the viewport, including in ContentOverlay. Use scene.width and scene.height for drawing, even in a long history. Chatter handles scene.scrollTop automatically. Keep only the visible anchors. Attach DOM, SVG or a small canvas to an anchor or its id. x and y are fractions of the anchor width and height, default 0. Set content to follow contentRect. Children unmount when the anchor leaves view, so keep simulation state in their parent.
@@ -1353,7 +1385,8 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 ## Connected sections
 
 - app: language, theme, lightFrom, darkFrom, zoom, modalAnimation (standard or center),
-  sendAnimation (standard or flight), renderPerf, showFps (local main-window frame counter), showTokens, diceRoll.
+  sendAnimation (standard or flight), renderPerf, showFps (local main-window frame counter), showTokens, diceRoll,
+  pauseWallpaperFullscreen (local toggle in Live wallpapers, stops playback on all displays for maximized or fullscreen windows).
 - voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
   GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage, dictationWarmOnStartup,
   modelId, voiceId, warmOnStartup, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and

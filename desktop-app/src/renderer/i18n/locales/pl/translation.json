@@ -1,5 +1,9 @@
 {
   "desktopWallpaper": {
+    "pausedLabel": "Wstrzymano",
+    "pauseFullscreen": "Wstrzymaj tapety po zmaksymalizowaniu okna",
+    "pauseHelp": "Okno zmaksymalizowane lub pełnoekranowe na dowolnym monitorze wstrzyma tapety na wszystkich ekranach. Potem zostaną automatycznie wznowione.",
+    "paused": "Tapety wstrzymane na wszystkich monitorach. Zmniejsz zmaksymalizowane okna i wyjdź z trybu pełnoekranowego.",
     "catalogHint": "Tapety znajdziesz na karcie „Lokalne”. Ty decydujesz, kiedy je włączyć i zaktualizować.",
     "shareHelp": "Zapisana tapeta, jej kod i zasoby trafią na serwer. Szkice pozostaną na tym urządzeniu.",
     "auto": "Z rozszerzeń",

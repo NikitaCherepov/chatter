@@ -122,17 +122,31 @@ test('desktop clients share a lazy session and only authorized clients see deskt
   const detach = runtime.connect(b.client, true, withWallpaper);
   assert.deepEqual(layers(), withWallpaper);
   assert.equal(runtime.snapshot()[0].host, overlay);
+  const normal = runtime.snapshot();
+  receive({ ...structuredClone(frame), wallpaperCovered: true });
+  assert.equal(runtime.snapshot(), normal); // disabled by default, display layout unchanged
+  runtime.setPauseWallpaperFullscreen(true);
+  await Promise.resolve();
+  assert.equal(runtime.wallpaperPaused(), true);
+  assert.deepEqual(layers(), ['DesktopOverlay']);
+  assert.equal(runtime.snapshot()[0].host, overlay);
+  receive({ ...frame, wallpaperCovered: false });
+  assert.equal(runtime.wallpaperPaused(), false);
+  assert.deepEqual(layers(), withWallpaper);
+  assert.equal(runtime.snapshot()[0].host, overlay);
+  receive({ ...frame, wallpaperCovered: true });
   detach();
   await Promise.resolve();
-  assert.equal(closed, 4);
+  assert.equal(closed, 5);
+  assert.equal(runtime.wallpaperPaused(), false);
   assert.equal(subscriptions, 1);
   receive(frame); // Last desktop frame still in transit after switching to workspace only.
-  assert.equal(opened, 4);
+  assert.equal(opened, 5);
   local.detach();
   assert.equal(subscriptions, 0);
   assert.deepEqual(calls.at(-1), [token, 'stop']);
   receive(frame);
-  assert.equal(opened, 4);
+  assert.equal(opened, 5);
 });
 
 test('a down delivered to Chatter hits the attached display zone once without a prior hover', () => {

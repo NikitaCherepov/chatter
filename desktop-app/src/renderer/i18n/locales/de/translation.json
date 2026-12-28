@@ -1,5 +1,9 @@
 {
   "desktopWallpaper": {
+    "pausedLabel": "Pausiert",
+    "pauseFullscreen": "Hintergründe bei maximierten Fenstern pausieren",
+    "pauseHelp": "Ein maximiertes Fenster oder Vollbild auf einem Monitor pausiert alle Hintergründe. Sie starten danach automatisch wieder.",
+    "paused": "Alle Hintergründe pausiert. Verkleinere oder minimiere maximierte Fenster und beende den Vollbildmodus.",
     "catalogHint": "Hintergründe findest du unter „Lokal“. Du entscheidest, wann du sie aktivierst und aktualisierst.",
     "shareHelp": "Der gespeicherte Hintergrund wird mit Code und Ressourcen auf den Server hochgeladen. Entwürfe bleiben auf diesem Gerät.",
     "auto": "Aus Erweiterungen",

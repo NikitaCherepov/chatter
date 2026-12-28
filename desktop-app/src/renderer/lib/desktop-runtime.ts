@@ -15,6 +15,9 @@ export type DesktopSurface = { display: ScreenDisplay; host: HTMLElement };
 export type DisplayLayer = 'DesktopOverlay' | 'DesktopWallpaper';
 type WallpaperSource = { client: DesktopClient; name: string; widget: boolean; standalone?: boolean; denied: boolean; selected: boolean };
 type EffectSurface = DesktopSurface & { layer: DisplayLayer };
+const sameRect = (a: Box, b: Box) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+const sameDisplay = (a: ScreenDisplay, b: ScreenDisplay) => a.id === b.id && a.scale === b.scale &&
+  sameRect(a.rect, b.rect) && sameRect(a.workArea, b.workArea);
 
 // A workspace owns the session. A client only owns its content inside a surface.
 export class DesktopRuntime {
@@ -54,6 +57,15 @@ export class DesktopRuntime {
     return () => { this.listeners.delete(listener); };
   };
   snapshot = () => this.surfaces;
+  private pauseFullscreen = false;
+  private paused = false;
+  wallpaperPaused = () => this.paused;
+  wallpaperVisible = () => this.surfaces.some(s => s.layer === 'DesktopWallpaper');
+  setPauseWallpaperFullscreen(enabled: boolean) {
+    if (enabled === this.pauseFullscreen) return;
+    this.pauseFullscreen = enabled;
+    this.reconcile();
+  }
   private missingWallpaper = false;
   wallpaperUnavailable = () => this.missingWallpaper;
   retryWallpaper = () => {
@@ -125,7 +137,7 @@ export class DesktopRuntime {
     if (desktop || !state.desktop) return state;
     // A neighbouring desktop client must not expand an in-app client's access.
     const windows = state.windows.filter(w => w.kind === 'main' || w.kind === 'chat').map(w => ({ ...w, z: 0 }));
-    return { ...state, desktop: false, tracking: false, windows, widgets: {} };
+    return { ...state, desktop: false, tracking: false, wallpaperCovered: undefined, windows, widgets: {} };
   }
 
   private send(client: DesktopClient, layers: Set<DisplayLayer>, state: ScreenState) {
@@ -136,8 +148,14 @@ export class DesktopRuntime {
     if (!this.token || state.token !== this.token) return;
     // A final desktop frame can arrive after the last desktop client detached.
     if (state.desktop && ![...this.clients.values()].some(layers => layers.size)) return;
+    // IPC clones the monitor list on every window move. Reuse its identity
+    // until the actual layout changes, including DPI and taskbar bounds.
+    if (state.displays !== this.displays) {
+      if (state.displays.length === this.displays.length && state.displays.every((d,i) => sameDisplay(d, this.displays[i]))) {
+        state = { ...state, displays: this.displays };
+      } else this.displays = state.displays;
+    }
     this.state = state;
-    this.displays = state.displays;
     this.input.windows = state.windows;
     this.input.checkHover?.();
     for (const [client, layers] of this.clients) this.send(client, layers, state);
@@ -240,6 +258,11 @@ export class DesktopRuntime {
     if (this.state?.desktop) for (const layers of this.clients.values()) {
       for (const layer of layers) requested.add(layer);
     }
+    // Keep the existing desktop subscription, so restoring the window can
+    // restart playback even when the wallpaper was the only desktop client.
+    const paused = this.pauseFullscreen && requested.has('DesktopWallpaper') &&
+      !!(this.state?.wallpaperCovered ?? this.state?.tracking);
+    if (paused) requested.delete('DesktopWallpaper');
     const projections = new Map<string, PositionedSurface[]>();
     const items = [...this.placements.values()].filter(p => !p.local || this.needsProjection(p.rect));
     // Both drawing layers and cards acquire exactly the planes intersected by
@@ -276,8 +299,7 @@ export class DesktopRuntime {
       }).catch(() => { plane.signature = undefined; });
     }
     const same = (a: DesktopSurface[] | undefined, b: DesktopSurface[]) =>
-      a?.length === b.length && a.every((v, i) => v.host === b[i].host &&
-        JSON.stringify(v.display) === JSON.stringify(b[i].display));
+      a?.length === b.length && a.every((v, i) => v.host === b[i].host && v.display === b[i].display);
     let changed = projections.size !== this.interactive.size;
     for (const [id, views] of projections) {
       const rect = this.placements.get(id)!.rect;
@@ -295,7 +317,8 @@ export class DesktopRuntime {
     if (changed) this.placementObservers.forEach(fn => fn());
     const unavailable = requested.has('DesktopWallpaper') &&
       effects.filter(view => view.layer === 'DesktopWallpaper').length < this.displays.length;
-    if (this.missingWallpaper !== unavailable || !same(this.surfaces, effects)) {
+    if (this.paused !== paused || this.missingWallpaper !== unavailable || !same(this.surfaces, effects)) {
+      this.paused = paused;
       this.missingWallpaper = unavailable;
       this.surfaces = effects;
       this.listeners.forEach(fn => fn());

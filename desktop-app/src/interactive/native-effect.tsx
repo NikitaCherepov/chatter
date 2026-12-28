@@ -14,6 +14,7 @@ import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
 import { createBehavior, type BehaviorOptions } from './behavior';
+import { useComputeWorker } from './compute-worker';
 
 // Runs only in the opaque-origin effect frame. The parent owns the scene.
 const observers = new Set<() => void>();
@@ -23,12 +24,23 @@ function expose(api: object) {
 }
 const frames = new Set<(scene: Scene, dt: number) => void>();
 let scene: Scene;
+// Keep a stable snapshot for components that only read layout or colors.
+// useFrame, getScene and useCursor always see the latest pointer position.
+let layoutScene: Scene;
 const subscribe = (notify: () => void) => {
   observers.add(notify);
   return () => { observers.delete(notify); };
 };
 function useScene() {
-  return React.useSyncExternalStore(subscribe, () => scene);
+  const readsCursor = React.useRef(false);
+  const snapshot = React.useSyncExternalStore(subscribe, () => readsCursor.current ? scene : layoutScene);
+  return React.useMemo(() => ({
+    ...snapshot,
+    get cursor() {
+      readsCursor.current = true;
+      return snapshot.cursor;
+    },
+  }), [snapshot]);
 }
 function useAnchors(kind?: string) {
   const anchors = React.useSyncExternalStore(subscribe, () => scene.anchors);
@@ -371,9 +383,9 @@ window.addEventListener('message', async event => {
   }) });
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
   Object.assign(window, { React });
-  expose({ useScene, useAnchors, useCursor, useFrame, usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
+  expose({ useScene, useAnchors, useCursor, useFrame, useComputeWorker, usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
     Attached, toWindow, toLocal, toScreen, fromScreen, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
-  scene = initial;
+  layoutScene = scene = initial;
   port.onmessage = ({ data }) => {
     if (data.sdk) return sdk?.receive(data.sdk, data.value);
     if (data.layerEvent || data.emitted) return events?.receive(data);
@@ -386,10 +398,13 @@ window.addEventListener('message', async event => {
       return;
     }
     if (data.screenUpdate || data.surfaceUpdate || data.surfaceRemoved !== undefined || data.targets || data.worldObjects) {
-      if (data.screenUpdate) scene = { ...scene, keepAlive: data.keepAlive };
+      if (data.screenUpdate && scene.keepAlive !== data.keepAlive) layoutScene = scene = { ...scene, keepAlive: data.keepAlive };
       control?.updateWorld(data);
     } else if (data.snapshot !== undefined) shared = JSON.parse(data.snapshot);
-    else scene = { ...scene, ...data };
+    else {
+      scene = { ...scene, ...data };
+      if (!('cursor' in data) || Object.keys(data).length !== 1) layoutScene = scene;
+    }
     if (data.visible !== undefined || data.widgetVisible !== undefined)
       sdk?.receive('visible', scene.visible || !!scene.widgetVisible);
     if (!scene.visible && !scene.keepAlive) {

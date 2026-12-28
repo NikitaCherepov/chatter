@@ -1,5 +1,9 @@
 {
   "desktopWallpaper": {
+    "pausedLabel": "Duraklatıldı",
+    "pauseFullscreen": "Pencere büyütüldüğünde duvar kâğıtlarını duraklat",
+    "pauseHelp": "Herhangi bir ekranda büyütülmüş veya tam ekran bir pencere varsa tüm ekranlarda duvar kâğıtları durur. Bu moddan çıkıldığında otomatik olarak devam eder.",
+    "paused": "Tüm ekranlarda duvar kâğıtları duraklatıldı. Devam etmek için büyütülmüş pencereleri küçültün ve tam ekrandan çıkın.",
     "catalogHint": "Duvar kâğıtları Yerel sekmesine kaydedilir. Ne zaman uygulayıp güncelleyeceğinize siz karar verirsiniz.",
     "shareHelp": "Kaydedilen duvar kâğıdı, kodu ve kaynaklarıyla sunucuya yüklenir. Taslaklar bu cihazda kalır.",
     "auto": "Eklentilerden",

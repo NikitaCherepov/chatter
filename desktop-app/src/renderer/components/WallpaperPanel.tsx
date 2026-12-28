@@ -7,6 +7,8 @@ import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import { formatSize } from '../lib/attachment-files';
 import { useThemeLibrary } from '../lib/theme-library';
 import { DesktopContext } from './DesktopLayer';
+import { getPauseWallpaperFullscreen, saveAppLocalSetting, subscribeAppSettings } from '../lib/app-settings';
+import Checkbox from './Checkbox';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { Loader } from './Loader';
@@ -41,6 +43,8 @@ export default function WallpaperPanel() {
   const { t } = useTranslation();
   const query = useAppearance();
   const desk = useContext(DesktopContext);
+  const pause = useSyncExternalStore(subscribeAppSettings, getPauseWallpaperFullscreen);
+  const paused = useSyncExternalStore(desk?.subscribe ?? idle, desk?.wallpaperPaused ?? empty);
   const available = useSyncExternalStore(desk?.subscribe ?? idle, desk?.wallpaperSources ?? empty);
   const unavailable = useSyncExternalStore(desk?.subscribe ?? idle, desk?.wallpaperUnavailable ?? empty);
   const sources = available?.filter(source => !source.standalone && !source.denied) ?? [];
@@ -137,7 +141,8 @@ export default function WallpaperPanel() {
           </button>
         </div>}
         {library.transfer?.id === id ? <ThemeTransferProgress {...library.transfer} /> : <div className={`${gallery.actions} ${s.controls}`}>
-          {draftPreview && profile ? null : active ? <span className={s.current}><Icon name="check" size={15}/>{t('appearance.active')}</span>
+          {draftPreview && profile ? null : active ? <span className={s.current}><Icon name={paused ? 'pause' : 'check'} size={15}/>
+            {t(paused ? 'desktopWallpaper.pausedLabel' : 'appearance.active')}</span>
             : <button className={panel.saveBtn} onClick={() => profile ? choose(id) : draft(id, true)}>
               {t(profile ? 'appearance.apply' : 'appearance.saveApply')}</button>}
           <button className={panel.cancelBtn} aria-expanded={open} onClick={() => {
@@ -206,6 +211,13 @@ export default function WallpaperPanel() {
               </button>;
             })}
           </div>
+          <div className={s.pause}>
+            <Checkbox checked={pause} label={t('desktopWallpaper.pauseFullscreen')} onChange={value => {
+              try { saveAppLocalSetting('pauseWallpaperFullscreen', value); }
+              catch { setError(t('common.error')); }
+            }} />
+            <p className={s.hint} role="status">{t(paused ? 'desktopWallpaper.paused' : 'desktopWallpaper.pauseHelp')}</p>
+          </div>
           {unavailable && <div className={gallery.libraryInfo} role="alert">
             <p className={s.error}>{t('desktopWallpaper.unavailable')}</p>
             <button type="button" className={panel.cancelBtn} onClick={desk?.retryWallpaper}>{t('desktopWallpaper.retry')}</button>
@@ -215,7 +227,7 @@ export default function WallpaperPanel() {
           </p>}
           {selected && (!projects.has(selected) || themesReady && !projects.get(selected)?.wallpaper && !themes.includes(selected)) && <p role="alert" className={rows.error}>{t('desktopWallpaper.invalid')}</p>}
           {available?.some(o => o.denied && (o.selected || selected === undefined && !sources.length)) && <p className={s.hint}>{t('desktopWallpaper.permission')}</p>}
-          <p className={s.hint}>{saving ? t('desktopWallpaper.busy') : t('desktopWallpaper.help')}</p>
+          {(saving || !paused) && <p className={s.hint}>{saving ? t('desktopWallpaper.busy') : t('desktopWallpaper.help')}</p>}
           {error && <p className={s.error} role="alert">{error}</p>}
           {drafts.length > 0 && <section className={rows.group}>
             <h3>{t('appearance.localDrafts')}</h3>

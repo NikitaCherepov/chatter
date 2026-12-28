@@ -16,6 +16,7 @@ export function desktopDisplays(): ScreenDisplay[] {
 }
 export type ScreenState = {
   token: string; desktop: boolean; tracking: boolean; displays: ScreenDisplay[];
+  wallpaperCovered?: boolean;
   widgets: Record<number, WidgetSceneData & { scale: number }>;
   windows: ScreenView[]; slots: Record<string, { id: number; scale: number }>;
 };
@@ -40,7 +41,7 @@ export class EffectDesktop {
   private commandId = 0;
   private commands = new Map<number, (ok: boolean) => void>();
   private token = '';
-  private rows: External[] = [];
+  private rows?: External[]; // An empty snapshot is different from waiting for the first one.
   private worker?: ChildProcess;
   private drag?: { name: string; id: number; raised: BrowserWindow[] };
   private scheduled?: NodeJS.Timeout;
@@ -420,7 +421,7 @@ export class EffectDesktop {
     for (const finish of this.commands.values()) finish(false);
     this.worker?.kill();
     this.worker = undefined;
-    this.rows = [];
+    this.rows = undefined;
     this.external.clear();
     for (const [name, win] of this.portals) {
       if (this.widgetInput.has(win)) continue;
@@ -470,7 +471,7 @@ export class EffectDesktop {
     });
     const stopped = () => {
       if (this.worker !== worker) return;
-      this.rows = [];
+      this.rows = undefined;
       this.worker = undefined;
       for (const finish of this.commands.values()) finish(false);
       if (this.drag) this.sendDrag(this.drag.id, { type: 'cancel' });
@@ -496,14 +497,19 @@ export class EffectDesktop {
     if (!this.owner || this.owner.isDestroyed() || !this.token) return;
     const widgets: ScreenState['widgets'] = {};
     const windows: ScreenView[] = [], slots: ScreenState['slots'] = {};
-    const order = new Map(this.rows.map((w, index) => [w.handle, index]));
+    const rows = this.rows ?? [];
+    const order = new Map(rows.map((w, index) => [w.handle, index]));
+    const appWindows = new Set<number>();
     for (const [win, item] of this.tracked) {
       if (win.isDestroyed() || (item.kind === 'widget' && !this.enabled)) continue;
       const minimized = win.isMinimized();
       const { id, kind, widget } = item;
-      const z = this.rows.length ? order.get(win.getNativeWindowHandle().readUInt32LE()) ?? this.rows.length : 0;
+      const visible = win.isVisible() && !minimized;
+      const handle = rows.length ? win.getNativeWindowHandle().readUInt32LE() : 0;
+      if (visible && kind !== 'widget') appWindows.add(handle);
+      const z = order.get(handle) ?? rows.length;
       windows.push({ id, kind, widget, rect: minimized ? win.getNormalBounds() : win.getContentBounds(),
-        visible: win.isVisible() && !minimized, minimized, maximized: win.isMaximized(), z });
+        visible, minimized, maximized: win.isMaximized(), z });
       if (widget) {
         const scene = this.scene(win.webContents, widget.instanceId);
         if (scene) widgets[id] = { ...scene, scale: win.webContents.getZoomFactor() };
@@ -517,7 +523,7 @@ export class EffectDesktop {
       const { x, y } = win.getContentBounds();
       const minimized = win.isMinimized();
       const visible = win.isVisible() && !minimized;
-      const z = order.get(win.getNativeWindowHandle().readUInt32LE()) ?? this.rows.length;
+      const z = order.get(win.getNativeWindowHandle().readUInt32LE()) ?? rows.length;
       // The last child paints on top. Keep all children between adjacent native windows.
       for (const [index, { id: instance, widget, rect, held, scale = 1 }] of items.entries()) {
         if (placed.has(instance)) continue;
@@ -532,7 +538,7 @@ export class EffectDesktop {
       }
     }
     const seen = new Set<number>();
-    for (const { handle, pid, rect, state } of this.rows) {
+    for (const { handle, pid, rect, state } of rows) {
       // Passive click-through layers still participate in the order map above.
       if (pid === process.pid || state === 3 || seen.size >= 128) continue;
       const minimized = state === 1;
@@ -548,7 +554,18 @@ export class EffectDesktop {
     for (const handle of this.external.keys()) if (!seen.has(handle)) this.external.delete(handle);
     windows.sort((a,b) => a.z - b.z);
     const displays = desktopDisplays();
-    const state: ScreenState = { token: this.token, widgets, windows, slots, displays, desktop: this.enabled, tracking: !!this.worker };
+    // Use DWM's visible frames even for Chatter, so cloaked windows on other
+    // virtual desktops and our own display-sized projection windows never count.
+    const areas = rows.length ? displays.map(d => screen.dipToScreenRect(null, d.workArea)) : [];
+    const wallpaperCovered = this.worker ? this.rows?.some(({ handle, pid, rect, state }) => {
+      if (state === 1 || state === 3 || (pid === process.pid && !appWindows.has(handle))) return false;
+      if (state === 2) return true;
+      // Borderless fullscreen need not be maximized. Allow one pixel of DPI rounding.
+      return areas.some(a => rect.x <= a.x + 1 && rect.y <= a.y + 1 &&
+        rect.x + rect.width >= a.x + a.width - 1 && rect.y + rect.height >= a.y + a.height - 1);
+    }) : false;
+    const state: ScreenState = { token: this.token, widgets, windows, slots, displays, desktop: this.enabled,
+      tracking: !!this.worker, wallpaperCovered };
     const signature = JSON.stringify(state);
     if (this.last === signature) return;
     this.last = signature;

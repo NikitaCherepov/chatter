@@ -1,5 +1,9 @@
 {
   "desktopWallpaper": {
+    "pausedLabel": "In pausa",
+    "pauseFullscreen": "Sospendi gli sfondi con finestre ingrandite",
+    "pauseHelp": "Una finestra ingrandita o a schermo intero sospende gli sfondi su tutti i monitor. In seguito si riattivano automaticamente.",
+    "paused": "Sfondi sospesi su tutti i monitor. Riduci le finestre ingrandite ed esci dalla modalità a schermo intero.",
     "catalogHint": "Gli sfondi vengono salvati in «Locali». Decidi tu quando applicarli e aggiornarli.",
     "shareHelp": "Lo sfondo salvato verrà caricato sul server insieme al codice e alle risorse. Le bozze resteranno sul dispositivo.",
     "auto": "Dalle estensioni",

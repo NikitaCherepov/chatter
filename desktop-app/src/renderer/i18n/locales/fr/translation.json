@@ -1,5 +1,9 @@
 {
   "desktopWallpaper": {
+    "pausedLabel": "En pause",
+    "pauseFullscreen": "Suspendre les fonds d’écran si une fenêtre est agrandie",
+    "pauseHelp": "Une fenêtre agrandie ou en plein écran suspend les fonds sur tous les écrans. Ils redémarrent ensuite automatiquement.",
+    "paused": "Fonds suspendus sur tous les écrans. Réduisez les fenêtres agrandies et quittez le plein écran pour reprendre.",
     "catalogHint": "Les fonds d’écran sont enregistrés dans « Local ». Vous choisissez quand les activer et les mettre à jour.",
     "shareHelp": "Le fond d’écran enregistré sera envoyé au serveur avec son code et ses ressources. Les brouillons restent sur cet appareil.",
     "auto": "Depuis les extensions",

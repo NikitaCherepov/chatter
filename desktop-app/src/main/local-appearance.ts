@@ -1722,6 +1722,12 @@ declare module '@chatter/ui' {
   export function useScroll(handler:(event:{kind:'scroll'; top:number; delta:number})=>void):void;
   /** Effect layers only. The optional minimum interval and accumulated dt are seconds. */
   export function useFrame(draw: (scene: FrameScene, dt:number) => void, interval?:number|((scene:FrameScene)=>number)): void;
+  /** Only in effects.tsx, named widget effect layers and defineWidget.controller().
+   * Never call from a shell App.tsx or widget view(). Pass computed JSON to view().
+   * The computation must be self-contained, without closures or imports.
+   * Submission returns false while busy, after failure or after unmount. */
+  export function useComputeWorker<Input, Output>(compute: (input: Input) => Output | Promise<Output>,
+    onResult: (value: Output) => void, onError?: (error: Error) => void): (input: Input, transfer?: Transferable[]) => boolean;
   export function toScreen<T extends WorldPoint>(point:T): T;
   export function fromScreen<T extends WorldPoint>(point:T): T;
   export function toWindow<T extends WorldPoint>(point:T): T;

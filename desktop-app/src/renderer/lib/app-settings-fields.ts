@@ -7,6 +7,7 @@ type Translate = (key: string, ...args: [] | [options: Record<string, unknown>])
 export const APP_SETTING_KEYS: Record<string, string> = {
   language: 'settings.app.interfaceLanguage', theme: 'settings.app.theme', lightFrom: 'settings.app.themeLightFrom', darkFrom: 'settings.app.themeDarkFrom',
   zoom: 'settings.app.zoom',
+  pauseWallpaperFullscreen: 'desktopWallpaper.pauseFullscreen',
   modalAnimation: 'settings.app.animations.modal', sendAnimation: 'settings.app.animations.send',
   renderPerf: 'settings.app.layout.history', showFps: 'settings.app.showFps', showTokens: 'settings.app.showTokens', diceRoll: 'settings.app.diceMode',
   themeEffectsEnabled:'themeEffects.enabled',themeEffectIntensity:'themeEffects.intensity',themeSoundEnabled:'themeEffects.soundEnabled',themeMusicEnabled:'themeEffects.musicEnabled',themeSoundVolume:'themeEffects.soundVolume',themeMusicVolume:'themeEffects.musicVolume',

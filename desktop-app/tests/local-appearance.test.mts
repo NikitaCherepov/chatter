@@ -42,6 +42,9 @@ try {
   const wallpaper = await compileEffect(sample);
   assert.deepEqual(wallpaper.layers, ['WindowOverlay', 'DesktopWallpaper']);
   assert.ok(wallpaper.desktop && wallpaper.shared);
+  assert.deepEqual(wallpaper.wallpaper, { only: true, controller: false });
+  const mixed = await compileEffect(sample + '\nexport function SharedRuntime(){} export function Background(){}');
+  assert.deepEqual(mixed.wallpaper, { only: false, controller: true });
   {
     const library = new LocalAppearanceStore(path.join(temporary, 'wallpaper-library'));
     library.save(styled, true);
