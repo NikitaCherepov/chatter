@@ -271,8 +271,9 @@ export class EffectDesktop {
     if (held !== win.isAlwaysOnTop()) win.setAlwaysOnTop(held, 'floating');
     this.widgetRects.set(name, items);
     this.widgetHit(win, name);
-    // An initial empty region warms a click-through compositor surface.
-    if (!win.isVisible()) win.showInactive();
+    // Prepare the document offscreen. Showing an empty portal can cover the
+    // workspace before Windows has composited its first transparent frame.
+    if (items.length && !win.isVisible()) win.showInactive();
     if (this.enabled) this.change();
     return true;
   }
