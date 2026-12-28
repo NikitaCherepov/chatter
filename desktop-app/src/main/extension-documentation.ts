@@ -76,6 +76,8 @@ An ordinary theme can also export DesktopWallpaper from effects.tsx without the 
 
 ## Performance and automatic pause
 
+Live wallpapers share one frame limit across monitors (30 FPS by default, also 24, 45, 60 or unlimited). Use useFrame or requestAnimationFrame and elapsed time for motion. Chatter schedules these callbacks and running CSS keyframes for DesktopWallpaper and dedicated wallpaper controllers. No extra limiter is required. Video playback keeps its own cadence. Timers, CSS transitions and independent workers are outside the frame limit, so avoid using them as render loops.
+
 The optional pause setting in Live wallpapers holds the last frame on all displays when any window is maximized or fullscreen. DesktopWallpaper and standalone wallpaper controllers stay mounted. Their animation frames and timers pause and resume with the same component state. Use useFrame and its dt for animation. Date.now() still reflects real time. A theme or widget sharing a controller with other layers keeps that controller running. Keep wallpaper-only animation and expensive work inside DesktopWallpaper. Keep a single simulation shared across monitors in SharedRuntime when the wallpaper is a standalone project.
 
 For dense pixel particles or rectangles, use usePixelCanvas in DesktopWallpaper. It clips panorama drawing to the current monitor. Keep full scene coordinates. For smooth shapes or transparency use regular Canvas or WebGL. See docs/native-effects.md#performance.

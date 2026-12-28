@@ -7,6 +7,10 @@
   font-size: calc(12px * var(--appearance-ui-scale, 1));
   color: var(--text-primary);
 }
+.library .fps {
+  width: min(45%, calc(180px * var(--appearance-ui-scale, 1)));
+}
+
 .options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));

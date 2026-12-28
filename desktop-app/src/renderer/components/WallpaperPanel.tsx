@@ -8,7 +8,9 @@ import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import { formatSize } from '../lib/attachment-files';
 import { useThemeLibrary } from '../lib/theme-library';
 import { DesktopContext } from './DesktopLayer';
-import { getPauseWallpaperFullscreen, saveAppLocalSetting, subscribeAppSettings } from '../lib/app-settings';
+import { Select } from './Select';
+import { wallpaperFpsOptions } from '../lib/app-settings-fields';
+import { getWallpaperFps, getPauseWallpaperFullscreen, saveAppLocalSetting, subscribeAppSettings } from '../lib/app-settings';
 import { useMonitors, wallpaperFor } from '../lib/wallpaper-layout';
 import { MonitorLayout } from './MonitorLayout';
 import switches from './MemoryPopover.module.scss';
@@ -46,6 +48,7 @@ export default function WallpaperPanel() {
   const { t } = useTranslation();
   const query = useAppearance();
   const desk = useContext(DesktopContext);
+  const fps = useSyncExternalStore(subscribeAppSettings, getWallpaperFps);
   const pause = useSyncExternalStore(subscribeAppSettings, getPauseWallpaperFullscreen);
   const paused = useSyncExternalStore(desk?.subscribe ?? idle, desk?.wallpaperPaused ?? empty);
   const available = useSyncExternalStore(desk?.subscribe ?? idle, desk?.wallpaperSources ?? empty);
@@ -222,6 +225,17 @@ export default function WallpaperPanel() {
                 <span>{t(displayId && key === 'system' ? 'desktopWallpaper.systemHere' : 'desktopWallpaper.' + key + 'Help')}</span>
               </button>;
             })}
+          </div>
+          <div className={rows.row}>
+            <div className={rows.text}>
+              <span className={rows.label}>{t('desktopWallpaper.fps')}</span>
+              <p>{t('desktopWallpaper.fpsHelp')}</p>
+            </div>
+            <Select floating className={s.fps} value={fps} options={wallpaperFpsOptions(t)} ariaLabel={t('desktopWallpaper.fps')}
+              onChange={value => {
+                try { saveAppLocalSetting('wallpaperFps', value); }
+                catch { setError(t('common.error')); }
+              }} />
           </div>
           <div className={rows.row}>
             <div className={rows.text}>

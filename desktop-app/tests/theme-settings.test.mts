@@ -15,7 +15,7 @@ const fieldsModule: any = { exports: {} };
 vm.runInNewContext(compile(fs.readFileSync(new URL('../src/renderer/lib/app-settings-fields.ts', import.meta.url), 'utf8')), {
   exports: fieldsModule.exports, require: (name: string) => name.endsWith('/i18n') ? { SUPPORTED_LANGUAGES: ['en', 'ru'], getDetectedSystemLanguage: () => 'en', getLanguageDisplayName: (value: string) => value }
     : name.endsWith('/animation-preferences') ? require('../src/renderer/lib/animation-preferences.ts')
-    : { ZOOM_MIN_PCT: 40, ZOOM_MAX_PCT: 200, ZOOM_STEP_PCT: 5 },
+    : { WALLPAPER_FPS: ['24', '30', '45', '60', '0'], ZOOM_MIN_PCT: 40, ZOOM_MAX_PCT: 200, ZOOM_STEP_PCT: 5 },
 });
 const { appSettingsFields, APP_SETTING_KEYS } = fieldsModule.exports;
 const { SECTION_SETTING_KEYS } = require('../src/renderer/lib/settings-field-keys.ts');
@@ -59,7 +59,7 @@ assert.equal(nativeSettingsTarget('app', 'appearance.title', false, t).section, 
 
 function fixture() {
   const values: any = { language: 'system', theme: 'light', lightFrom: '07:00', darkFrom: '21:00', zoom: 100, modalAnimation: 'center', sendAnimation: 'flight', renderPerf: 'low', showFps: false, showTokens: true, diceRoll: false,
-    pauseWallpaperFullscreen:false,themeEffectsEnabled:true,themeEffectIntensity:1,themeSoundEnabled:false,themeMusicEnabled:false,themeSoundVolume:.35,themeMusicVolume:.15 };
+    wallpaperFps:'30',pauseWallpaperFullscreen:false,themeEffectsEnabled:true,themeEffectIntensity:1,themeSoundEnabled:false,themeMusicEnabled:false,themeSoundVolume:.35,themeMusicVolume:.15 };
   const writes: any[] = []; let fail: string | null = null, failRead = false, reading: Promise<any> | null = null;
   const controller = new ThemeSettingsController({ catalog,
     search: (query: string) => themeSettingsSearch(query, t, false), error: (code: string) => 'error:' + code,

@@ -1408,6 +1408,7 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 
 - app: language, theme, lightFrom, darkFrom, zoom, modalAnimation (standard or center),
   sendAnimation (standard or flight), renderPerf, showFps (local main-window frame counter), showTokens, diceRoll,
+  wallpaperFps (local select in Live wallpapers: "24", "30" default, "45", "60", "0" unlimited. Video keeps its own rate).
   pauseWallpaperFullscreen (local toggle in Live wallpapers, holds the last frame on all displays while a window is maximized or fullscreen and resumes in place).
 - voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
   GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage, dictationWarmOnStartup,

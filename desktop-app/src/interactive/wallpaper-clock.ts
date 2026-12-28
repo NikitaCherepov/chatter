@@ -9,7 +9,7 @@ export function deliverComputeResult(deliver: () => void) {
 // Installed only in an isolated wallpaper iframe, before its module is loaded.
 // Both SDK callbacks and ordinary requestAnimationFrame loops use this clock.
 // Date.now() remains wall time (e.g. for an actual clock on the desktop).
-export function wallpaperClock() {
+export function wallpaperClock(requestTick: () => void) {
   const now = performance.now.bind(performance);
   const request = window.requestAnimationFrame.bind(window);
   const cancel = window.cancelAnimationFrame.bind(window);
@@ -24,26 +24,77 @@ export function wallpaperClock() {
   const time = () => (stopped ?? now()) - elapsed;
   performance.now = time;
 
-  window.requestAnimationFrame = draw => {
+  const frames = new Map<number, FrameRequestCallback>();
+  const css = new Map<CSSAnimation, number>();
+  let limited = false, requested = false;
+  let nativeFrame: number | undefined;
+
+  function schedule() {
+    if (stopped !== undefined || requested || !(frames.size || css.size)) return;
+    requested = true;
+    if (limited) requestTick();
+    else nativeFrame = request(draw);
+  }
+
+  function draw(timestamp: number) {
+    requested = false;
+    nativeFrame = undefined;
+    if (stopped !== undefined) return;
+    const t = timestamp - elapsed;
+    for (const [animation, start] of css) {
+      if (animation.playState !== 'paused') { css.delete(animation); continue; }
+      const position = (t - start) * animation.playbackRate;
+      animation.currentTime = position;
+      if (animation.playbackRate > 0 && position >= Number(animation.effect?.getComputedTiming().endTime)) {
+        css.delete(animation);
+        animation.finish();
+      }
+    }
+    // Callbacks registered by a draw belong to the next tick.
+    for (const id of [...frames.keys()]) {
+      const callback = frames.get(id);
+      frames.delete(id);
+      try { callback?.(t); } catch (error) { window.reportError(error); }
+    }
+    schedule();
+  }
+
+  function stopFrame() {
+    if (nativeFrame !== undefined) cancel(nativeFrame);
+    nativeFrame = undefined;
+    requested = false;
+  }
+
+  // CSS keyframes run outside requestAnimationFrame. Sample their existing
+  // timeline on the same ticks, leaving media and author-paused effects alone.
+  function trackAnimations() {
+    if (!limited || stopped !== undefined) return;
+    const t = time();
+    for (const animation of document.getAnimations()) {
+      if (!(animation instanceof CSSAnimation) || css.has(animation) ||
+          animation.playState !== 'running' || animation.playbackRate <= 0 ||
+          typeof animation.currentTime !== 'number') continue;
+      css.set(animation, t - animation.currentTime / animation.playbackRate);
+      animation.pause();
+    }
+    schedule();
+  }
+  // Many keyframes can start together. Discover them once per batch.
+  let scan = 0;
+  document.addEventListener('animationstart', () => {
+    if (limited && !scan) scan = request(() => {
+      scan = 0;
+      trackAnimations();
+    });
+  }, true);
+
+  window.requestAnimationFrame = callback => {
     const id = ++next;
-    let handle: number;
-    const job = {
-      start() {
-        handle = request(timestamp => {
-          pending.delete(id);
-          draw(timestamp - elapsed);
-        });
-      },
-      stop() { cancel(handle); },
-    };
-    pending.set(id, job);
-    if (stopped === undefined) job.start();
+    frames.set(id, callback);
+    schedule();
     return id;
   };
-  window.cancelAnimationFrame = id => {
-    pending.get(id)?.stop();
-    pending.delete(id);
-  };
+  window.cancelAnimationFrame = id => { frames.delete(id); };
 
   // Keep the remaining delay, including the first tick of a paused interval.
   function timer(repeat: boolean, callback: TimerHandler, delay = 0, ...args: unknown[]) {
@@ -70,15 +121,33 @@ export function wallpaperClock() {
   window.setTimeout = timer.bind(null, false);
   window.setInterval = timer.bind(null, true);
   window.clearTimeout = window.clearInterval = id => {
-    if (id !== undefined) window.cancelAnimationFrame(id);
+    if (id === undefined) return;
+    pending.get(id)?.stop();
+    pending.delete(id);
   };
 
   return {
+    setFps(fps: number) {
+      stopFrame();
+      limited = fps > 0;
+      if (limited) trackAnimations();
+      else {
+        for (const animation of css.keys()) {
+          if (animation.playState !== 'paused') continue;
+          if (stopped !== undefined) animations.add(animation);
+          else animation.play();
+        }
+        css.clear();
+      }
+      schedule();
+    },
+    tick() { if (limited && requested) draw(now()); },
     get paused() { return stopped !== undefined; },
     setPaused(pause: boolean) {
       if (pause === (stopped !== undefined)) return;
       if (pause) {
         stopped = now();
+        stopFrame();
         for (const job of pending.values()) job.stop();
         for (const animation of document.getAnimations()) {
           if (animation.playState !== 'running') continue;
@@ -100,6 +169,8 @@ export function wallpaperClock() {
         stopped = undefined;
         for (const animation of animations) if (animation.playState === 'paused') animation.play();
         animations.clear();
+        trackAnimations();
+        schedule();
         for (const item of media) if (item.isConnected) void item.play().catch(() => {});
         media.clear();
         for (const svg of drawings) if (svg.isConnected) svg.unpauseAnimations();

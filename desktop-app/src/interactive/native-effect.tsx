@@ -369,7 +369,7 @@ window.addEventListener('message', async event => {
   window.addEventListener('error', e => report(e.error || e.message));
   window.addEventListener('unhandledrejection', e => report(e.reason));
   const { code, layer, initial, images, libraries = [], runtime, tools } = event.data;
-  const clock = event.data.wallpaper ? wallpaperClock() : undefined;
+  const clock = event.data.wallpaper ? wallpaperClock(() => port.postMessage({ wallpaperRequest: true })) : undefined;
   const controlsWorld = runtime && layer === 'WindowOverlay' && event.data.controller !== false;
   const sdk = effectSdk(port, !!controlsWorld && tools, initial.visible || !!initial.widgetVisible);
   const control = controlsWorld ? controller(port, event.data.targets ?? [], sdk) : undefined;
@@ -397,6 +397,8 @@ window.addEventListener('message', async event => {
   port.onmessage = ({ data }) => {
     if (typeof data.probe === 'number') return port.postMessage({ alive: data.probe });
     if (typeof data.measureEffects === 'boolean') return measureEffects(data.measureEffects ? port : undefined);
+    if (clock && typeof data.wallpaperFps === 'number') return clock.setFps(data.wallpaperFps);
+    if (clock && data.wallpaperTick) return clock.tick();
     if (clock && typeof data.wallpaperPaused === 'boolean') {
       clock.setPaused(data.wallpaperPaused);
       if (clock.paused) port.postMessage({ wallpaperHeld: true });

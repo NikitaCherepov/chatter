@@ -24,6 +24,7 @@ import { effectInteraction } from '../lib/native-effect-interaction';
 import { useChatWindow } from '../lib/chat-window-context';
 import { getAppearancePreview, setAppearancePreviewError } from '../lib/appearance-runtime';
 import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
+import { connectWallpaperClock, requestWallpaperFrame } from '../lib/wallpaper-scheduler';
 import s from './VideoWallpaper.module.scss';
 
 export type EffectWidget = {
@@ -33,7 +34,9 @@ export type EffectWidget = {
 };
 type Props = { widget?: EffectWidget; profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay; chatId?: number;
   wallpaperScope?: { scope: string }; wallpaperPreview?: boolean };
+
 type Channel = {
+  stopClock?: () => void;
   port: MessagePort;
   interaction?: ReturnType<typeof effectInteraction>;
   tools?: ReturnType<typeof connectEffectTools>;
@@ -151,7 +154,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       port.postMessage(patch);
     }
   }
-  function disconnect({ port, interaction, tools, sdk, objects, stopTargets, stopMetrics, stopWatch }: Channel) {
+  function disconnect({ port, interaction, tools, sdk, objects, stopTargets, stopMetrics, stopWatch, stopClock }: Channel) {
+    stopClock?.();
     stopWatch?.();
     stopMetrics?.();
     objects?.dispose();
@@ -345,7 +349,9 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
         state = next;
       });
     }
+    if (wallpaperView || dedicated) channel.stopClock = connectWallpaperClock(port1);
     port1.onmessage = ({ data }) => {
+      if (data?.wallpaperRequest) return requestWallpaperFrame(port1);
       if (data?.alive !== undefined) return site.alive(port1, data.alive);
       if (data?.metrics) return recordEffect(port1, profile.name + ' · ' + layer + (display ? ' #' + display.id : ''), data.metrics);
       if (data?.sdk && sdkActions) {

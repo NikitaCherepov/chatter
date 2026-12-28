@@ -1,17 +1,20 @@
 import { SUPPORTED_LANGUAGES, getDetectedSystemLanguage, getLanguageDisplayName } from '../i18n';
 import { ANIMATION_OPTIONS, type AnimationField } from './animation-preferences';
 import type { SettingValue, ThemeSettingField } from '../../main/settings-shell-types';
-import { ZOOM_MAX_PCT, ZOOM_MIN_PCT, ZOOM_STEP_PCT } from './app-settings';
+import { WALLPAPER_FPS, ZOOM_MAX_PCT, ZOOM_MIN_PCT, ZOOM_STEP_PCT } from './app-settings';
 
 type Translate = (key: string, ...args: [] | [options: Record<string, unknown>]) => string;
 export const APP_SETTING_KEYS: Record<string, string> = {
   language: 'settings.app.interfaceLanguage', theme: 'settings.app.theme', lightFrom: 'settings.app.themeLightFrom', darkFrom: 'settings.app.themeDarkFrom',
   zoom: 'settings.app.zoom',
-  pauseWallpaperFullscreen: 'desktopWallpaper.pauseFullscreen',
+  wallpaperFps: 'desktopWallpaper.fps', pauseWallpaperFullscreen: 'desktopWallpaper.pauseFullscreen',
   modalAnimation: 'settings.app.animations.modal', sendAnimation: 'settings.app.animations.send',
   renderPerf: 'settings.app.layout.history', showFps: 'settings.app.showFps', showTokens: 'settings.app.showTokens', diceRoll: 'settings.app.diceMode',
   themeEffectsEnabled:'themeEffects.enabled',themeEffectIntensity:'themeEffects.intensity',themeSoundEnabled:'themeEffects.soundEnabled',themeMusicEnabled:'themeEffects.musicEnabled',themeSoundVolume:'themeEffects.soundVolume',themeMusicVolume:'themeEffects.musicVolume',
 };
+export function wallpaperFpsOptions(t: Translate) {
+  return WALLPAPER_FPS.map(value => ({ value, label: value === '0' ? t('desktopWallpaper.unlimited') : value + ' FPS' }));
+}
 export function animationOptions(field: AnimationField, t: Translate) {
   const key = APP_SETTING_KEYS[field];
   return ANIMATION_OPTIONS[field].map(value => ({ value, label: t(key + (value === 'standard' ? 'Standard' : 'Effect')) }));
@@ -23,6 +26,7 @@ export function appSettingsFields(draft: Record<string, SettingValue>, saved: Re
     language: [{ value: 'system', label: t('settings.language.systemWithLanguage', { language: getLanguageDisplayName(getDetectedSystemLanguage()) }) },
       ...SUPPORTED_LANGUAGES.map(value => ({ value, label: getLanguageDisplayName(value) }))],
     theme: ['system', 'light', 'dark', 'schedule'].map(value => ({ value, label: t('settings.app.theme' + value[0].toUpperCase() + value.slice(1)) })),
+    wallpaperFps: wallpaperFpsOptions(t),
     modalAnimation: animationOptions('modalAnimation', t),
     sendAnimation: animationOptions('sendAnimation', t),
     renderPerf: ['low', 'medium', 'high', 'ultra'].map(value => ({ value, label: t('settings.app.renderPerf' + value[0].toUpperCase() + value.slice(1)) })),
