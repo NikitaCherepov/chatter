@@ -28,7 +28,9 @@
   font-size: calc(12px * var(--appearance-ui-scale, 1));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  pointer-events: none;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  cursor: help;
 }
 
 .logo {

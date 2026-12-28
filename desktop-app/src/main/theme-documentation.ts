@@ -339,6 +339,28 @@ External npm packages and dynamic imports are unsupported.
 
 Choose the simplest drawing surface that fits the design. Background and Foreground stay in the chat viewport. ContentOverlay scrolls with the history. WindowOverlay covers the workspace below dialogs. SettingsOverlay covers the window while settings are open. Each layer gets an isolated document and module state. Keep rendering resolution bounded, reuse textures and dispose resources on unmount. Drawing hooks stop while hidden. Under reduced motion render a still image.
 
+## Performance
+
+Start with ordinary React and CSS for simple views. Use these hooks from @chatter/ui only where relevant.
+
+- For an expensive calculation triggered by a button, call useWorkerTask inside defineWidget.controller() or an effect. Example inside controller():
+
+    const { run, busy, value, error } = useWorkerTask((values: number[]) => values.reduce((a,b) => a+b, 0))
+    return { busy, total: value, error, calculate() { run([1, 2, 3]) } }
+
+  Read busy, total and error in view() and call calculate on click. Pass all inputs explicitly. The worker cannot see component variables or imports. run returns false while busy or stopped. The previous value stays available. A failed task exposes an error string. Remount to retry. Keep card data JSON-safe. For continuous updates use useComputeWorker below.
+- For many hard-edged pixels in a visual effect, use one reusable batch. Example inside DesktopWallpaper():
+
+    const ref = usePixelCanvas((p, scene, dt) => {
+      p.clear(0x132034)
+      p.rect(0, scene.height - 4, scene.width, 4, 0x408090)
+      p.dot(scene.width / 2, scene.height / 2, 0xc2fbf8, 2)
+    })
+    return <canvas ref={ref} />
+
+  Each frame starts transparent. Colours are opaque 0xRRGGBB. Use scene coordinates and integer sizes. In a panorama each display allocates only its visible rectangle (p.x, p.y, p.width, p.height). Skip objects outside it when possible. The hook clips automatically. For custom drawing scene.viewport gives the same rectangle when available. Run shared simulations once in SharedRuntime. Use Canvas or WebGL directly for gradients, blending, or smooth motion. A worker alone cannot reduce fill cost.
+- With Show FPS enabled, hover the title counter. SDK fps counts frame callbacks per layer. Mean and max measure synchronous JS in the SDK frame loop only. Worker max shows the longest completed worker calculation in the sample. GPU time, custom RAF and React layout are outside this measurement.
+
 ## Background computation
 
 For expensive particle updates, noise or geometry in a theme, widget effect or live wallpaper, import useComputeWorker from @chatter/ui. Call it in effects.tsx or a named widget effect layer. In a card's App.tsx use defineWidget.controller() and return the result to view() as JSON. The hook is unavailable in widget view() and shell App.tsx. Keep drawing on useFrame with the latest completed result. If several views need the same simulation, run it once in SharedRuntime and publish compact snapshots.

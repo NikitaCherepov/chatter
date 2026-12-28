@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
+import { workerDone } from './effect-metrics';
 import { deliverComputeResult } from './wallpaper-clock';
 
 // The effect compiler has already stripped TypeScript. Only the function body
@@ -10,10 +11,11 @@ function startWorker(source: string) {
     self.onmessageerror = () => self.postMessage({ error: 'Invalid worker input' });
     self.onmessage = async ({ data }) => {
       try {
+        const start = performance.now();
         const value = await compute(data);
         const buffer = ArrayBuffer.isView(value) ? value.buffer : value;
         const transfer = buffer instanceof ArrayBuffer || buffer instanceof ImageBitmap ? [buffer] : [];
-        self.postMessage({ value }, transfer);
+        self.postMessage({ value, duration: performance.now() - start }, transfer);
       } catch (error) {
         self.postMessage({ error: error instanceof Error ? error.message : String(error) });
       }
@@ -61,6 +63,7 @@ export function useComputeWorker<Input, Output>(
           worker.onmessageerror = () => { if (worker) fail(new Error('Invalid worker result')); };
           worker.onmessage = ({ data }) => deliverComputeResult(() => {
             if (!worker) return;
+            if (typeof data.duration === 'number') workerDone(data.duration);
             busy = false;
             if ('error' in data) fail(new Error(data.error));
             else callbacks.current.onResult(data.value);

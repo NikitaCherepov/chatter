@@ -14,6 +14,7 @@ import { localAppearance } from '../lib/appearance-service';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
 import { subscribeWidgetViews } from '../lib/widget-runtime-view';
 import type { WorldObjects } from '../lib/world-objects';
+import { observeEffect, recordEffect } from '../lib/effect-metrics';
 import { subscribeEffectScene, type Scene, type EffectOverlay } from '../lib/native-effect-scene';
 import { effectRuntime } from '../lib/native-effect-runtime';
 import { holdWallpaperFrame } from '../lib/wallpaper-frame';
@@ -37,6 +38,7 @@ type Channel = {
   tools?: ReturnType<typeof connectEffectTools>;
   sdk?: ReturnType<typeof connectEffectSdk>;
   objects?: ReturnType<WorldObjects['connect']>;
+  stopMetrics?: () => void;
   stopTargets?: () => void;
 };
 type Program = { version: string; sessions: WeakMap<object, ThemeAccess>; code: string; css?: string; libraries: string[]; layers: string[]; runtime?: boolean; shared?: boolean; desktop?: boolean; wallpaper?: { controller: boolean; only: boolean }; images: Record<string, Blob> };
@@ -145,7 +147,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       port.postMessage(patch);
     }
   }
-  function disconnect({ port, interaction, tools, sdk, objects, stopTargets }: Channel) {
+  function disconnect({ port, interaction, tools, sdk, objects, stopTargets, stopMetrics }: Channel) {
+    stopMetrics?.();
     objects?.dispose();
     stopTargets?.();
     port.onmessage = null;
@@ -244,9 +247,15 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     const motion = win.matchMedia('(prefers-reduced-motion: reduce)');
     const area = overlay === 'DesktopWallpaper' ? display.rect : display.workArea;
     const box = marker.current.parentElement!;
-    const resize = () => update({ visible: true, width: box.clientWidth, height: box.clientHeight,
-      reducedMotion: motion.matches, view: { id: display.id, x: area.x, y: area.y,
-        scale: area.width / Math.max(1, box.clientWidth) } });
+    const resize = () => {
+      const rect = box.getBoundingClientRect();
+      const viewport = overlay === 'DesktopWallpaper' ? {
+        x: Math.round(-rect.left), y: Math.round(-rect.top), width: win.innerWidth, height: win.innerHeight,
+      } : undefined;
+      update({ visible: true, viewport, width: box.clientWidth, height: box.clientHeight,
+        reducedMotion: motion.matches, view: { id: display.id, x: area.x, y: area.y,
+          scale: area.width / Math.max(1, box.clientWidth) } });
+    };
     resize();
     win.addEventListener('resize', resize);
     motion.addEventListener('change', resize);
@@ -301,7 +310,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     const previous = channels.current.get(frame);
     if (previous) disconnect(previous);
     const { port1, port2 } = new MessageChannel();
-    const channel: Channel = { port: port1 };
+    const channel: Channel = { port: port1, stopMetrics: observeEffect(port1) };
     channels.current.set(frame, channel);
     if (display && desktop && layer !== 'DesktopWallpaper') channel.interaction = effectInteraction(frame, scene.current, port1, desktop.input);
     const isController = !!runtime && layer === 'WindowOverlay';
@@ -322,6 +331,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       });
     }
     port1.onmessage = ({ data }) => {
+      if (data?.metrics) return recordEffect(port1, profile.name + ' · ' + layer + (display ? ' #' + display.id : ''), data.metrics);
       if (data?.sdk && sdkActions) {
         channel.sdk ??= connectEffectSdk(port1, sdkActions, widget ? 'widget:' + widget.instanceId : profile.id, scene.current, access, runtime);
         return channel.sdk.receive(data.sdk, data.value);

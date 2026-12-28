@@ -129,6 +129,8 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
     },
     api: {
       useComputeWorker: controllerOnly,
+      useWorkerTask: controllerOnly,
+      usePixelCanvas: controllerOnly,
       useTool: controllerOnly,
       useToolResource: controllerOnly,
       useToolCatalog: controllerOnly,

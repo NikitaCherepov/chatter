@@ -1,3 +1,4 @@
+import { effectSummary } from '../lib/effect-metrics';
 import { APPEARANCE_STYLE_EVENT } from '../lib/appearance-runtime';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { APP_SETTINGS_CHANGED, getShowFps } from '../lib/app-settings';
@@ -52,6 +53,7 @@ export function CustomTitleBar() {
 
 function FpsCounter() {
   const [enabled, setEnabled] = useState(getShowFps);
+  const [details, setDetails] = useState('');
   const [fps, setFps] = useState<number | null>(null);
   useEffect(() => {
     const refresh = () => setEnabled(getShowFps());
@@ -66,6 +68,7 @@ function FpsCounter() {
       if (!start) start = now;
       else frames++;
       if (now - start >= 500) {
+        setDetails(effectSummary());
         setFps(Math.round(frames * 1000 / (now - start)));
         start = now;
         frames = 0;
@@ -86,5 +89,5 @@ function FpsCounter() {
     };
   }, [enabled]);
 
-  return enabled ? <span className={s.fps}>{fps ?? '—'} FPS</span> : null;
+  return enabled ? <span title={details} className={s.fps}>{fps ?? '—'} FPS</span> : null;
 }

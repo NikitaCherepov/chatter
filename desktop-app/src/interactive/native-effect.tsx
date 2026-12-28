@@ -14,6 +14,9 @@ import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
 import { createBehavior, type BehaviorOptions } from './behavior';
+import { frameStart, frameEnd, measureEffects } from './effect-metrics';
+import { pixelCanvasHook } from './pixel-canvas';
+import { useWorkerTask } from './worker-task';
 import { useComputeWorker } from './compute-worker';
 import { wallpaperClock } from './wallpaper-clock';
 
@@ -348,7 +351,9 @@ let frame = 0, last = 0;
 function requestFrame() {
   if (!frame && (scene.visible || scene.keepAlive) && frames.size) frame = requestAnimationFrame(now => {
     frame = 0;
+    const start = frameStart();
     for (const draw of frames) draw(scene, last ? Math.min((now - last) / 1000, .05) : 0);
+    frameEnd(start);
     last = now;
     if (!scene.reducedMotion) requestFrame();
   });
@@ -385,10 +390,11 @@ window.addEventListener('message', async event => {
   }) });
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
   Object.assign(window, { React });
-  expose({ useScene, useAnchors, useCursor, useFrame, useComputeWorker, usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
+  expose({ useScene, useAnchors, useCursor, useFrame, useComputeWorker, useWorkerTask, usePixelCanvas: pixelCanvasHook(useFrame), usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
     Attached, toWindow, toLocal, toScreen, fromScreen, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
   layoutScene = scene = initial;
   port.onmessage = ({ data }) => {
+    if (typeof data.measureEffects === 'boolean') return measureEffects(data.measureEffects ? port : undefined);
     if (clock && typeof data.wallpaperPaused === 'boolean') {
       clock.setPaused(data.wallpaperPaused);
       if (clock.paused) port.postMessage({ wallpaperHeld: true });

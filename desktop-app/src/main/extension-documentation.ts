@@ -6,7 +6,7 @@ export const EXTENSION_CHOICES = `Choose by what the user wants to change in Set
 - Live wallpapers (get_theme_docs, docs/live-wallpapers.md) decorate the Windows desktop behind its icons, independently of the chat.
 - Permissions lets users review and revoke extension access. Check this page for a denied request.
 
-For heavy computation use useComputeWorker from @chatter/ui only in effects.tsx, named widget effect layers or defineWidget.controller(). Never call it in a shell App.tsx or widget view(). Pass computed JSON to view(). See docs/native-effects.md#background-computation.
+For a heavy one-off calculation use useWorkerTask from @chatter/ui. For continuous computation use useComputeWorker. Both work in effects.tsx, named widget effect layers or defineWidget.controller(). Never call it in a shell App.tsx or widget view(). Pass computed JSON to view(). See docs/native-effects.md#background-computation.
 
 If “wallpaper” is ambiguous, ask whether they mean the chat, the desktop or both. For a character or scene, clarify whether it belongs to a theme or should work with any theme.`;
 
@@ -78,6 +78,7 @@ An ordinary theme can also export DesktopWallpaper from effects.tsx without the 
 
 The optional pause setting in Live wallpapers holds the last frame on all displays when any window is maximized or fullscreen. DesktopWallpaper and standalone wallpaper controllers stay mounted. Their animation frames and timers pause and resume with the same component state. Use useFrame and its dt for animation. Date.now() still reflects real time. A theme or widget sharing a controller with other layers keeps that controller running. Keep wallpaper-only animation and expensive work inside DesktopWallpaper. Keep a single simulation shared across monitors in SharedRuntime when the wallpaper is a standalone project.
 
+For dense pixel particles or rectangles, use usePixelCanvas in DesktopWallpaper. It clips panorama drawing to the current monitor. Keep full scene coordinates. For smooth shapes or transparency use regular Canvas or WebGL. See docs/native-effects.md#performance.
 For heavy math in effects.tsx use useComputeWorker from @chatter/ui (example in docs/native-effects.md). The function must be self-contained. Submit the latest inputs when free and render the last completed result while it works. Cache static drawing when the size or palette changes. Avoid starting one worker per particle or rebuilding canvases on every frame.
 
 ## Parallax and input

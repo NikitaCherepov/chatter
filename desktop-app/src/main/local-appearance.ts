@@ -1746,6 +1746,7 @@ declare module '@chatter/ui' {
   export type Behavior = ReturnType<typeof import('./behavior-sdk').createBehavior>['api'];
   export function useBehavior(options?: BehaviorOptions): Behavior;
   export type FrameScene = {
+    viewport?: {x:number;y:number;width:number;height:number};
     width:number; height:number; surface:number; origin:WorldPoint; cursor:WorldPoint|null;
     /** DesktopWallpaper covers the full monitor. DesktopOverlay covers its work area. */
     view?:WorldPoint & {id:number; scale:number};
@@ -1768,6 +1769,13 @@ declare module '@chatter/ui' {
     vx:number; vy:number; button:number; anchor?:FrameScene['anchors'][number]})=>void):void;
   export function useScroll(handler:(event:{kind:'scroll'; top:number; delta:number})=>void):void;
   /** Effect layers only. The optional minimum interval and accumulated dt are seconds. */
+  export function useWorkerTask<I,O>(compute:(input:I)=>O|Promise<O>):{
+    run:(input:I)=>boolean; busy:boolean; value:O|null; error:string|null;
+  };
+  export type PixelBatch={ x:number; y:number; width:number; height:number;
+    rect(x:number,y:number,width:number,height:number,rgb:number):void;
+    clear(rgb:number):void; dot(x:number,y:number,rgb:number,size?:number):void };
+  export function usePixelCanvas(draw:(pixels:PixelBatch,scene:FrameScene,dt:number)=>void): import('react').RefObject<HTMLCanvasElement|null>;
   export function useFrame(draw: (scene: FrameScene, dt:number) => void, interval?:number|((scene:FrameScene)=>number)): void;
   /** Only in effects.tsx, named widget effect layers and defineWidget.controller().
    * Never call from a shell App.tsx or widget view(). Pass computed JSON to view().
