@@ -1,3 +1,4 @@
+import { usesWallpaper } from '../../main/wallpaper-selection';
 import { useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDesktopWallpaperSources } from '../lib/useDesktopWallpaperSources';
@@ -8,6 +9,8 @@ import { formatSize } from '../lib/attachment-files';
 import { useThemeLibrary } from '../lib/theme-library';
 import { DesktopContext } from './DesktopLayer';
 import { getPauseWallpaperFullscreen, saveAppLocalSetting, subscribeAppSettings } from '../lib/app-settings';
+import { useMonitors, wallpaperFor } from '../lib/wallpaper-layout';
+import { MonitorLayout } from './MonitorLayout';
 import switches from './MemoryPopover.module.scss';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
@@ -66,7 +69,12 @@ export default function WallpaperPanel() {
     },
   });
   const busy = saving || query.saving || library.busy;
-  const selected = workspace?.wallpaperId;
+  const screens = useMonitors(window.electronAPI?.platform === 'win32');
+  const mode = workspace?.wallpaperMode ?? 'mirror';
+  const [target, setTarget] = useState<string>();
+  const screen = screens.find(d => d.display_id === target) ?? screens.find(d => d.primary) ?? screens[0];
+  const displayId = mode === 'separate' ? screen?.display_id : undefined;
+  const selected = wallpaperFor(workspace, displayId);
   const projects = useMemo(() => new Map(workspace?.profiles.map(p => [p.id, p])), [workspace?.profiles]);
   const saved = data?.profiles.filter(p => p.wallpaper) ?? [];
   const drafts = workspace?.drafts.filter(p => p.wallpaper && !projects.has(p.id)) ?? [];
@@ -84,7 +92,7 @@ export default function WallpaperPanel() {
   };
   const choose = (id?: string | null) => run(async () => {
     if (!data) return;
-    await query.change({ action: 'wallpaper', id, revision: data.revision });
+    await query.change({ action: 'wallpaper', id, displayId, revision: data.revision });
     setPreview(undefined);
   });
   const addMedia = (type: 'image' | 'video', file?: File) => run(async () => {
@@ -103,7 +111,7 @@ export default function WallpaperPanel() {
     const profile = await readLocalDraft(id, 'appearance');
     if (!profile.wallpaper) throw Error('appearance_kind_mismatch');
     if (!apply) return setPreview({ id, draft: profile });
-    await query.change({ action: 'save', profile, apply: true });
+    await query.change({ action: 'save', profile, displayId, apply: true });
     setPreview(undefined);
   });
   const actions = (item: Item, profile?: AppearanceProfile) => {
@@ -201,13 +209,17 @@ export default function WallpaperPanel() {
         <button className={panel.cancelBtn} onClick={() => void query.refetch()}>{t('common.tryAgain')}</button> : <>
         <ThemeLibrary library={library} downloadsDisabled={false} />
         {library.view === 'local' && <fieldset className={s.library} disabled={busy}>
+          <MonitorLayout screens={screens} current={screen} mode={mode} select={setTarget}
+            change={next => run(async () => {
+              if (next !== mode) await query.change({ action: 'wallpaper-layout', mode: next, revision: data.revision });
+            })} />
           <div className={s.options}>
             {(['auto', 'system'] as const).map(key => {
               const id = key === 'auto' ? undefined : null;
               return <button key={key} className={s.choice} aria-pressed={selected === id} onClick={() => choose(id)}>
                 <strong><Icon name={selected === id ? 'check' : key === 'auto' ? 'monitor' : 'image'} size={17} />
                   {t('desktopWallpaper.' + key)}</strong>
-                <span>{t('desktopWallpaper.' + key + 'Help')}</span>
+                <span>{t(displayId && key === 'system' ? 'desktopWallpaper.systemHere' : 'desktopWallpaper.' + key + 'Help')}</span>
               </button>;
             })}
           </div>
@@ -232,7 +244,7 @@ export default function WallpaperPanel() {
           </p>}
           {selected && (!projects.has(selected) || themesReady && !projects.get(selected)?.wallpaper && !themes.includes(selected)) && <p role="alert" className={rows.error}>{t('desktopWallpaper.invalid')}</p>}
           {available?.some(o => o.denied && (o.selected || selected === undefined && !sources.length)) && <p className={s.hint}>{t('desktopWallpaper.permission')}</p>}
-          {(saving || !paused) && <p className={s.hint}>{saving ? t('desktopWallpaper.busy') : t('desktopWallpaper.help')}</p>}
+          {(saving || !paused && !displayId) && <p className={s.hint}>{saving ? t('desktopWallpaper.busy') : t('desktopWallpaper.help')}</p>}
           {error && <p className={s.error} role="alert">{error}</p>}
           {drafts.length > 0 && <section className={rows.group}>
             <h3>{t('appearance.localDrafts')}</h3>
@@ -255,11 +267,11 @@ export default function WallpaperPanel() {
           confirmLabel={t('common.save')} onCancel={() => setEditing(undefined)} onConfirm={() => void run(async () => {
             const profile = { ...editing.profile, name: editing.name.trim() };
             setEditing(undefined);
-            await query.change({ action: 'save', profile, apply: selected === profile.id });
+            await query.change({ action: 'save', profile, apply: usesWallpaper(workspace, profile.id) });
             if (preview?.id === profile.id) setPreview(undefined);
           })} />}
         {removing && <ConfirmDialog open title={t('desktopWallpaper.confirm', { name: removing.name })}
-          text={selected === removing.id ? t('desktopWallpaper.confirmText') : undefined}
+          text={usesWallpaper(workspace, removing.id) ? t('desktopWallpaper.confirmText') : undefined}
           confirmLabel={t('common.delete')} onCancel={() => setRemoving(undefined)} onConfirm={() => void run(async () => {
             setRemoving(undefined);
             await query.change({ action: 'delete', id: removing.id, revision: data.revision });

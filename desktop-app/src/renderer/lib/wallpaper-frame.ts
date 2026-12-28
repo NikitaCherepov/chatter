@@ -32,7 +32,7 @@ export function holdWallpaperFrame(element: HTMLElement) {
     context.putImageData(data, 0, 0);
     canvas.dataset.wallpaperStill = '';
     Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
-    element.after(canvas);
+    doc.body.append(canvas);
     element.style.visibility = 'hidden';
   }
   // load and the iframe's pause acknowledgement precede paint. Let the

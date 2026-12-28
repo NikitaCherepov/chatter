@@ -10,6 +10,8 @@ export {};
 declare global {
   interface Window {
     electronAPI: {
+      listMonitors: () => Promise<{ displays: import('./wallpaper-layout').Monitor[] }>;
+      onMonitorsChanged: (fn: () => void) => () => void;
       wallpaperFrame: (name: string) => Promise<{ width: number; height: number; pixels: Uint8Array } | undefined>;
       effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop', controllers?: string[]) => Promise<void>;
       controlEffectWindow: (token: string, id: number, command: import('../../main/effect-window-command').WindowCommand) => Promise<boolean>;

@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "Usa lo sfondo di Windows solo sullo schermo selezionato.",
+    "mirror": "Uguali",
+    "separate": "Separati",
+    "span": "Panorama",
+    "mirrorHelp": "Ripeti lo sfondo su ogni schermo.",
+    "spanHelp": "Estendi lo sfondo su tutti gli schermi.",
     "pausedLabel": "In pausa",
     "pauseFullscreen": "Sospendi gli sfondi con finestre ingrandite",
     "pauseHelp": "Una finestra ingrandita o a schermo intero sospende gli sfondi su tutti i monitor. In seguito si riattivano automaticamente.",

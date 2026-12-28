@@ -3259,7 +3259,7 @@ const buildListMonitorsTool = () => {
     type: 'function' as const,
     function: {
       name: 'list_monitors',
-      description: 'Returns a list of connected monitors (ID, name, resolution). Always call this tool BEFORE capture_screen.',
+      description: 'Lists monitors without screenshots. Use for desktop wallpapers. bounds are logical coordinates, pixel_size is physical resolution, scale_factor is DPI scaling. Always call this tool BEFORE capture_screen.',
       parameters: {
         type: 'object',
         properties: {},
@@ -5115,9 +5115,16 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
       const monitors = displays.map((d: any) => ({
         display_id: d.display_id,
         name: d.name || d.display_id,
-        bounds: d.bounds,
+        bounds: d.bounds, scale_factor: d.scale_factor, primary: d.primary,
+        pixel_size: d.pixel_size ?? (d.bounds && d.scale_factor ? {
+          width: Math.round(d.bounds.width * d.scale_factor), height: Math.round(d.bounds.height * d.scale_factor),
+        } : undefined),
       }));
-      return JSON.stringify({ status: 'success', monitors });
+      const rects = monitors.map(m => m.bounds).filter(Boolean);
+      const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
+      const desktop_bounds = rects.length ? { x, y, width: Math.max(...rects.map(r => r.x + r.width)) - x,
+        height: Math.max(...rects.map(r => r.y + r.height)) - y } : undefined;
+      return JSON.stringify({ status: 'success', count: monitors.length, monitors, desktop_bounds });
     } catch (err: any) {
       return JSON.stringify({ status: 'error', message: `Monitor retrieval error: ${err.message}` });
     }
@@ -8581,6 +8588,9 @@ User request: "${text}"`;
   const memoryPreferences = resolveMemoryPreferences(toolUser.id, chatId || undefined);
   const automaticMemoryEnabled = memoryPreferences.automaticMemory
     && chatMemorySettings.memory_mode !== 'off' && !isGuestMode;
+  if (executionTools.some(tool => tool.function.name === 'get_theme_docs')) {
+    executionSystemPrompt += '\nChatter extensions: themes style the chat, shells replace its UI, widgets are independent interactive objects. Desktop wallpapers (обои) are separate projects, static or live. For ambiguous wallpaper requests ask one short question about desktop, chat background or just an image and static vs live before generating anything. For desktop wallpaper call get_theme_docs, read docs/live-wallpapers.md via read_file under state.directory (not a skill), use list_monitors if available, then offer the draft with suggest_appearance. A standalone image link or list of ideas does not install wallpaper. Respect explicit image-only requests.\n';
+  }
   if (automaticMemoryEnabled) executionSystemPrompt += AUTOMATIC_MEMORY_HINT;
 
   // userMessageContent: images are inserted as image_url ONLY if the model natively supports vision.

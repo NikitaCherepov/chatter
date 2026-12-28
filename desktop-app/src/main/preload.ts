@@ -498,6 +498,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   editFileLines: (payload: { file_path: string; start_line: number; end_line: number; new_content: string; expected_content: string; expected_file_version: string }) =>
     ipcRenderer.invoke('edit-file-lines', payload),
 
+  onMonitorsChanged: (fn: () => void) => {
+    const listener = () => fn();
+    ipcRenderer.on('monitors-changed', listener);
+    return () => ipcRenderer.removeListener('monitors-changed', listener);
+  },
   listMonitors: () => ipcRenderer.invoke('list-monitors'),
 
   // Visual Control: capture all monitors

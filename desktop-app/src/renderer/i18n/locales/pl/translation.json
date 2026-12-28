@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "Użyj tła systemu Windows tylko na wybranym ekranie.",
+    "mirror": "Jednakowe",
+    "separate": "Oddzielne",
+    "span": "Panorama",
+    "mirrorHelp": "Powtórz tapetę na każdym ekranie.",
+    "spanHelp": "Rozciągnij tapetę na wszystkie ekrany.",
     "pausedLabel": "Wstrzymano",
     "pauseFullscreen": "Wstrzymaj tapety po zmaksymalizowaniu okna",
     "pauseHelp": "Okno zmaksymalizowane lub pełnoekranowe na dowolnym monitorze wstrzyma tapety na wszystkich ekranach. Potem zostaną automatycznie wznowione.",

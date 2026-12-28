@@ -4111,7 +4111,9 @@ function redactApiKeys(content: string): string {
 
   ipcMain.handle('list-monitors', event => {
     assertTrustedIpcSender(event);
+    const primary = screen.getPrimaryDisplay().id;
     return { displays: screen.getAllDisplays().map(display => ({
+      primary: display.id === primary, pixel_size: { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) },
       display_id: String(display.id), name: display.label || String(display.id),
       bounds: display.bounds, scale_factor: display.scaleFactor,
     })) };
@@ -4643,7 +4645,10 @@ if (!hasSingleInstanceLock) {
   app.on('second-instance', () => showMainWindow());
 
   app.whenReady().then(() => {
-    const refreshDisplays = () => { if (nativeWidgetScope && localWidgets) refreshNativeWidgetWindows(localWidgets); };
+    const refreshDisplays = () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('monitors-changed');
+      if (nativeWidgetScope && localWidgets) refreshNativeWidgetWindows(localWidgets);
+    };
     screen.on('display-added', refreshDisplays).on('display-removed', refreshDisplays).on('display-metrics-changed', refreshDisplays);
     powerMonitor.on('suspend', () => {
       for (const window of BrowserWindow.getAllWindows()) widgetRecovery.get(window.webContents)?.pause();

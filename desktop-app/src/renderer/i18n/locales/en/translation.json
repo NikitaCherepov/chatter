@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "Use the Windows background on the selected display only.",
+    "mirror": "Mirror",
+    "separate": "Separate",
+    "span": "Span",
+    "mirrorHelp": "Repeat the same wallpaper on every display.",
+    "spanHelp": "Extend one wallpaper across all displays.",
     "pausedLabel": "Paused",
     "pauseFullscreen": "Pause wallpapers for maximized windows",
     "pauseHelp": "When a window is maximized or fullscreen on any display, wallpapers on all displays hold their last frame.",

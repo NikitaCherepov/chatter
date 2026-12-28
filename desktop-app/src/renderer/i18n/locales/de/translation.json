@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "Windows-Hintergrund nur auf dem gewählten Monitor verwenden.",
+    "mirror": "Identisch",
+    "separate": "Getrennt",
+    "span": "Panorama",
+    "mirrorHelp": "Auf jedem Monitor denselben Hintergrund zeigen.",
+    "spanHelp": "Einen Hintergrund über alle Monitore spannen.",
     "pausedLabel": "Pausiert",
     "pauseFullscreen": "Hintergründe bei maximierten Fenstern pausieren",
     "pauseHelp": "Ein maximiertes Fenster oder Vollbild auf einem Monitor pausiert alle Hintergründe. Sie starten danach automatisch wieder.",

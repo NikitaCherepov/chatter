@@ -1,3 +1,4 @@
+import { usesWallpaper } from '../../main/wallpaper-selection';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmationCard } from './ConfirmationCard';
@@ -5,6 +6,7 @@ import { AppearanceSample } from './AppearancePanel';
 import { ThemeCover } from './ThemeCover';
 import { ThemeCodeNotice } from './ThemePackageNotice';
 import { WallpaperSample } from './WallpaperSample';
+import { useMonitors } from '../lib/wallpaper-layout';
 import { useAppearance } from '../lib/appearance-service';
 import {
   APPEARANCE_APPLIED_EVENT,
@@ -37,7 +39,11 @@ export function AppearanceConfirmation({
     [error, setError] = useState(''),
     [sample, setSample] = useState(false);
   const wallpaper = proposal.profile.wallpaper;
-  const active = (wallpaper ? query.workspace?.wallpaperId : query.data?.activeId) === proposal.profile.id ||
+  const separate = !!wallpaper && query.workspace?.wallpaperMode === 'separate';
+  const screens = useMonitors(separate);
+  const [target, setTarget] = useState('');
+  const displayId = separate ? (screens.find(d => d.display_id === target) ?? screens.find(d => d.primary) ?? screens[0])?.display_id : undefined;
+  const active = (wallpaper ? usesWallpaper(query.workspace, proposal.profile.id) : query.data?.activeId === proposal.profile.id) ||
     query.baseId === proposal.profile.id;
   return (
     <ConfirmationCard
@@ -77,10 +83,10 @@ export function AppearanceConfirmation({
           </button>
           <button
             className={s.saveBtn}
-            disabled={query.saving}
+            disabled={query.saving || separate && !displayId}
             onClick={async () => {
               try {
-                await query.change({ action: 'save', profile: proposal.profile, apply: true });
+                await query.change({ action: 'save', profile: proposal.profile, displayId, apply: true });
                 if (!wallpaper) finishAppearancePreview(proposal.profile);
                 onResolved();
               } catch {
@@ -105,6 +111,11 @@ export function AppearanceConfirmation({
     >
       <div className={styles.section}>
         <strong>{proposal.profile.name}</strong>
+        {separate && <select aria-label={t('desktopWallpaper.separate')} value={displayId ?? ''} onChange={e => setTarget(e.target.value)}>
+          {screens.map((d, i) => <option key={d.display_id} value={d.display_id}>
+            {i + 1} · {d.name} · {d.pixel_size.width} × {d.pixel_size.height}
+          </option>)}
+        </select>}
         {proposal.profile.effectSource && <ThemeCodeNotice />}
         {wallpaper ? sample && <WallpaperSample profile={proposal.profile} /> :
           <ThemeCover profile={proposal.profile}><AppearanceSample profile={proposal.profile} /></ThemeCover>}

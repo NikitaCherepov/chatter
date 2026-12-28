@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "Usar o fundo do Windows apenas na tela selecionada.",
+    "mirror": "Iguais",
+    "separate": "Separados",
+    "span": "Panorama",
+    "mirrorHelp": "Repita o mesmo fundo em cada tela.",
+    "spanHelp": "Estenda o fundo por todas as telas.",
     "pausedLabel": "Em pausa",
     "pauseFullscreen": "Pausar papéis de parede com janelas maximizadas",
     "pauseHelp": "Uma janela maximizada ou em tela cheia pausa os papéis de parede em todos os monitores. Eles voltam automaticamente ao sair desse modo.",

@@ -1,3 +1,4 @@
+import { usesWallpaper } from '../../main/wallpaper-selection';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -73,7 +74,7 @@ export function ThemePermissions({ scope }: { scope: string }) {
     if (effect) themes.push(effect);
   }
   const activeTheme = (profile: AppearanceProfile) => !query.shellActive && profile.id === query.baseId;
-  const selected = (profile: AppearanceProfile) => activeTheme(profile) || profile.id === query.workspace?.wallpaperId;
+  const selected = (profile: AppearanceProfile) => activeTheme(profile) || usesWallpaper(query.workspace, profile.id);
   return <div className={panel.panel}>
     <div className={panel.panelTitle}>{t('settings.sections.themePermissions')}</div>
     <p className={rows.intro}>{t('settings.extensions.themePermissions')} {t('themePermissions.help')}</p>

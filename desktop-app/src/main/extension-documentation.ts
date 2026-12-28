@@ -22,6 +22,8 @@ Use get_theme_docs for a standalone desktop background. For a chat background fo
 
 ## Standalone project
 
+For a desktop wallpaper, call list_monitors if available. Each monitor has logical bounds, physical pixel_size and scale_factor. desktop_bounds includes negative origins. No screenshot is needed. Use read_file for these local docs. Do not pass paths to read_skill.
+In Live wallpapers users select mirror, separate or span. A DesktopWallpaper view receives its full logical canvas via useScene() in each mode. In span mode all views receive the same panorama size and origin. Chatter crops automatically. Do not add monitor offsets a second time. Use SharedRuntime to share one simulation, seed and clock. Keep large canvases and filters bounded.
 Use the theme workspace returned by get_theme_docs. Follow its file and asset rules. Create .drafts/<id>/theme.json with a unique id matching the folder. The wallpaper flag selects a desktop background independent of the current Chatter theme. Keep shell absent.
 
 When editing a wallpaper, find the requested project in state.profiles or state.drafts by id and wallpaper:true. Keep its revision. An explicit state.wallpaperId identifies the selected project, which can also be a theme with a bundled wallpaper. A null value means disabled. An omitted value means automatic selection.

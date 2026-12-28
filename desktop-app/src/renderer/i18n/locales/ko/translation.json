@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "선택한 화면에서만 Windows 배경을 사용합니다.",
+    "mirror": "동일하게",
+    "separate": "개별 설정",
+    "span": "파노라마",
+    "mirrorHelp": "각 화면에 같은 배경을 표시합니다.",
+    "spanHelp": "하나의 배경을 모든 화면에 걸쳐 표시합니다.",
     "pausedLabel": "일시 중지됨",
     "pauseFullscreen": "창을 최대화하면 배경 화면 일시 중지",
     "pauseHelp": "한 모니터에서라도 창을 최대화하거나 전체 화면으로 전환하면 모든 모니터의 배경 화면이 일시 중지됩니다. 종료하면 자동으로 다시 시작합니다.",

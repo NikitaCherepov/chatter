@@ -57,6 +57,21 @@ try {
     assert.equal(select(null).workspace.wallpaperId, null);
     assert.equal(select().workspace.wallpaperId, undefined);
     assert.equal(select(profile.id).appearance.activeId, styled.id);
+    const layout = (mode: string) => library.change({ action: 'wallpaper-layout', mode, revision: library.load().appearance.revision });
+    const assign = (displayId: string, id?: string | null) => library.change({
+      action: 'wallpaper', displayId, id, revision: library.load().appearance.revision,
+    });
+    assert.throws(() => layout('other'), /appearance_invalid/);
+    layout('separate');
+    assert.throws(() => assign('__proto__', null), /appearance_invalid/);
+    assign('-19', null);
+    assign('2');
+    assign('3', profile.id);
+    layout('span');
+    const savedLayout = new LocalAppearanceStore(library.directory).load().workspace;
+    assert.equal(savedLayout.wallpaperMode, 'span');
+    assert.deepEqual(layout('separate').workspace.wallpaperScreens, { '-19': null, '2': '', '3': profile.id });
+    layout('mirror');
     assert.equal(new LocalAppearanceStore(library.directory).load().workspace.wallpaperId, profile.id);
     const deleted = library.change({ action: 'delete', id: profile.id, revision: library.load().appearance.revision });
     assert.equal(deleted.workspace.wallpaperId, null);

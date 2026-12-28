@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "Použít pozadí Windows jen na vybraném monitoru.",
+    "mirror": "Stejné",
+    "separate": "Samostatné",
+    "span": "Panorama",
+    "mirrorHelp": "Stejné pozadí na každém monitoru.",
+    "spanHelp": "Jedno pozadí přes všechny monitory.",
     "pausedLabel": "Pozastaveno",
     "pauseFullscreen": "Pozastavit tapety při maximalizaci okna",
     "pauseHelp": "Maximalizované nebo celoobrazovkové okno pozastaví tapety na všech monitorech. Po ukončení režimu se automaticky obnoví.",

@@ -1,3 +1,4 @@
+import { usesWallpaper } from '../../main/wallpaper-selection';
 import { useMemo, useState } from 'react';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -108,7 +109,8 @@ export function useThemeLibrary(
 ) {
   const widgets = target.kind === 'widget';
   const wallpapers = target.kind === 'wallpaper';
-  const activeId = workspace && 'activeId' in workspace ? (wallpapers ? workspace.wallpaperId : workspace.activeId) : null;
+  const isSelected = (id: string) => !!workspace && 'activeId' in workspace &&
+    (wallpapers ? usesWallpaper(workspace, id) : workspace.activeId === id);
   const widgetCommand = async (action: string, projectId: string, args: object = {}) => {
     if (target.kind !== 'widget') throw Error('theme_invalid');
     try {
@@ -210,7 +212,7 @@ export function useThemeLibrary(
         if (link.version === version) return;
         const state = await stateFor(theme.id);
         if (!current()) return;
-        if (state.active !== (activeId === theme.id) || (token && state.token !== token))
+        if (state.active !== isSelected(theme.id) || (token && state.token !== token))
           throw Error('appearance_conflict');
         // Older installations have no baseline. Offer a safe copy instead of guessing.
         const changed = widgets ? link.hash !== (state.draftHash ?? state.hash) : link.hash !== state.hash || state.editedDraft;
@@ -344,7 +346,7 @@ export function useThemeLibrary(
     },
     linked: (id: string) => links.has(id),
     forget: (id: string) => remember(id),
-    active: (id: string) => activeId === id,
+    active: isSelected,
     pull(theme: Local, { version }: Pick<Version, 'version'>) {
       if (!busy) mutation.mutate({ kind: 'pull', theme, version, progress: createChatAtom<Transfer>(null) });
     },

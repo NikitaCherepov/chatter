@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "選択した画面だけ Windows の背景にします。",
+    "mirror": "同じ壁紙",
+    "separate": "個別",
+    "span": "パノラマ",
+    "mirrorHelp": "各画面に同じ壁紙を表示します。",
+    "spanHelp": "すべての画面にわたって 1 枚の壁紙を表示します。",
     "pausedLabel": "一時停止中",
     "pauseFullscreen": "ウィンドウの最大化時に壁紙を一時停止",
     "pauseHelp": "いずれかの画面でウィンドウを最大化または全画面表示すると、すべての壁紙が停止します。解除すると自動的に再開します。",

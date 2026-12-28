@@ -13,8 +13,9 @@ import { previewAppearance, queueShellReturnHint } from './appearance-runtime';
 import { THEME_ARCHIVE_BYTES } from './appearance-project';
 import type { AppearanceWorkspace, DraftChanges, LocalAppearanceSnapshot, LibraryUpdate } from '../../main/local-appearance';
 export type AppearanceCommand =
-  | { action: 'wallpaper'; id?: string | null; revision: number }
-  | { action: 'save'; profile: AppearanceProfile; apply: boolean; keepShell?: boolean; libraryUpdate?: LibraryUpdate }
+  | { action: 'wallpaper-layout'; mode: import('./wallpaper-layout').WallpaperMode; revision: number }
+  | { action: 'wallpaper'; displayId?: string; id?: string | null; revision: number }
+  | { action: 'save'; displayId?: string; profile: AppearanceProfile; apply: boolean; keepShell?: boolean; libraryUpdate?: LibraryUpdate }
   | { action: 'activate'; id: string | null; revision: number; keepShell?: boolean }
   | { action: 'delete' | 'rollback'; id: string; revision: number };
 
@@ -189,7 +190,7 @@ export function summarizeLocalAppearance(workspace: AppearanceWorkspace, kind?: 
   const activeAppearanceId = activeShellId ? workspace.baseId ?? null : activeId;
   const selected = (item: { shell?: boolean }) => item.shell === (kind === 'shell');
   const describe = ({ id, name, wallpaper }: { id: string; name?: string; wallpaper?: true }) => ({ id, name, kind, ...(wallpaper && { wallpaper }) });
-  return { ...paths, kind, activeAppearanceId, activeShellId, wallpaperId: workspace.wallpaperId,
+  return { ...paths, kind, activeAppearanceId, activeShellId, wallpaperId: workspace.wallpaperId, wallpaperMode: workspace.wallpaperMode ?? 'mirror',
     activeId: kind === 'shell' ? activeShellId : activeAppearanceId,
     profiles: profiles.filter(selected).map(describe),
     drafts: drafts.filter(selected).slice(0, 128).map(describe),

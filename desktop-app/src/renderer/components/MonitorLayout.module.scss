@@ -1,0 +1,29 @@
+.monitors {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+  button {
+    background: var(--bg-input);
+    border: 1px solid var(--border-light);
+    border-radius: 8px;
+    color: var(--text-primary);
+    font: inherit;
+    padding: 7px 12px;
+    cursor: pointer;
+    &:hover { border-color: var(--accent-icon); }
+    &[aria-pressed='true'] {
+      border-color: var(--accent-icon);
+      background: color-mix(in srgb, var(--accent-icon) 14%, var(--bg-input));
+    }
+  }
+}
+.modes { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.map {
+  position: relative;
+  width: 100%;
+  margin: auto;
+  button { position: absolute; padding: 0; font-size: 16px; font-weight: 600; }
+}

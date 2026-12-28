@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "仅在所选显示器上使用 Windows 背景。",
+    "mirror": "相同",
+    "separate": "分别设置",
+    "span": "全景",
+    "mirrorHelp": "每台显示器使用同一张壁纸。",
+    "spanHelp": "将一张壁纸横跨所有显示器。",
     "pausedLabel": "已暂停",
     "pauseFullscreen": "窗口最大化时暂停壁纸",
     "pauseHelp": "任一显示器有最大化或全屏窗口时，暂停所有显示器的壁纸。退出后自动恢复。",

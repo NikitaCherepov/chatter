@@ -1,5 +1,11 @@
 {
   "desktopWallpaper": {
+    "systemHere": "Windows arka planını yalnızca seçilen ekranda kullan.",
+    "mirror": "Aynı",
+    "separate": "Ayrı",
+    "span": "Panorama",
+    "mirrorHelp": "Her ekranda aynı arka planı göster.",
+    "spanHelp": "Tek bir arka planı tüm ekranlara yay.",
     "pausedLabel": "Duraklatıldı",
     "pauseFullscreen": "Pencere büyütüldüğünde duvar kâğıtlarını duraklat",
     "pauseHelp": "Herhangi bir ekranda büyütülmüş veya tam ekran bir pencere varsa tüm ekranlarda duvar kâğıtları durur. Bu moddan çıkıldığında otomatik olarak devam eder.",

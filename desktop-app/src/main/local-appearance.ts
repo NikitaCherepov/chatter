@@ -1,3 +1,4 @@
+import { usesWallpaper, type WallpaperSelection } from './wallpaper-selection';
 import {UI_COMPONENT_TYPES,UI_PRIMITIVE_TYPES,SELECT_CONTROL_TYPES,UI_COMPONENT_EXPORTS} from './ui-components-declarations';
 import {RUNTIME_TOOLS_GUIDE} from './runtime-tools-documentation';
 import {RUNTIME_SDK_TYPES,RUNTIME_SERVICES_TYPES,RUNTIME_SDK_UI_EXPORTS} from './runtime-sdk-declarations';
@@ -41,13 +42,11 @@ import {
 } from './appearance-schema';
 import { EFFECT_ENTRY, isEffectModule, isLocalAppearanceImport, resolveAppearanceImport, rejectedShellDiagnostics, isAppearanceFilePath, APPEARANCE_PROJECT_LIMITS, APPEARANCE_ASSET_LIMITS, APPEARANCE_ASSET_MIME, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project';
 
-export type AppearanceWorkspace = {
+export type AppearanceWorkspace = WallpaperSelection & {
   directory: string;
   draftsDirectory: string;
   documentation: string;
   activeId: string | null;
-  /** Omitted follows extensions, null keeps the system wallpaper. */
-  wallpaperId?: string | null;
   /** Native appearance to show when the shell is closed. */
   baseId?: string | null;
   profiles: Array<{
@@ -75,11 +74,10 @@ export type DraftChanges = {
   changes: Array<{ id: string; draft?: AppearanceWorkspace['drafts'][number] }>;
 };
 type RecordEntry = { current: string; previous?: string };
-type Index = {
+type Index = WallpaperSelection & {
   version: 1;
   revision: number;
   activeId: string | null;
-  wallpaperId?: string | null;
   baseId?: string | null;
   records: Record<string, RecordEntry>;
   migrationComplete: boolean;
@@ -357,6 +355,10 @@ export class LocalAppearanceStore {
       Array.isArray(value.records) ||
       (value.activeId !== null && !validId(value.activeId)) ||
       (value.baseId != null && !validId(value.baseId)) ||
+      (value.wallpaperMode !== undefined && !['mirror', 'span', 'separate'].includes(value.wallpaperMode)) ||
+      (value.wallpaperScreens !== undefined && (!value.wallpaperScreens || typeof value.wallpaperScreens !== 'object' ||
+        Array.isArray(value.wallpaperScreens) || Object.entries(value.wallpaperScreens).some(([screen, id]) =>
+          !/^-?\d{1,16}$/.test(screen) || (id !== null && id !== '' && !validId(id))))) ||
       (value.wallpaperId != null && !validId(value.wallpaperId)) ||
       (value.deletedIds !== undefined && (!Array.isArray(value.deletedIds) || value.deletedIds.some(id => !validId(id))))
     )
@@ -874,7 +876,7 @@ export class LocalAppearanceStore {
         directory: this.directory,
         draftsDirectory: this.location('.drafts'),
         documentation: this.location('THEMES.md'),
-        activeId, baseId, wallpaperId: index.wallpaperId,
+        activeId, baseId, wallpaperId: index.wallpaperId, wallpaperMode: index.wallpaperMode, wallpaperScreens: index.wallpaperScreens,
         migrationComplete: index.migrationComplete,
         migrationErrors: index.migrationErrors,
         issues,
@@ -1112,7 +1114,7 @@ export class LocalAppearanceStore {
     if (!local) throw Error('appearance_not_found');
     const hash = fingerprint(local);
     const working = draft && fingerprint(draft);
-    const active = index.activeId === id || !!local.wallpaper && index.wallpaperId === id;
+    const active = index.activeId === id || !!local.wallpaper && usesWallpaper(index, id);
     const token = JSON.stringify([record?.current, hash, working, active]);
     return { saved, draft, state: { hash, token, active, shell: Boolean(local.shell),
       revision: saved?.revision ?? 0, draftHash: working, editedDraft: !!working && working !== hash } };
@@ -1138,7 +1140,17 @@ export class LocalAppearanceStore {
     }
     return this.save(profile, apply, false, true);
   }
-  save(profile: AppearanceProfile, apply: boolean, keepShell = false, replaceDraft = false): LocalAppearanceSnapshot {
+  private chooseWallpaper(index: Index, id: string | null | undefined, displayId?: string) {
+    if (displayId !== undefined) {
+      if (index.wallpaperMode !== 'separate' || typeof displayId !== 'string' || !/^-?\d{1,16}$/.test(displayId)) throw Error('appearance_invalid');
+      // Empty string means automatic. Missing entries inherit the common choice.
+      (index.wallpaperScreens ??= {})[displayId] = id === undefined ? '' : id;
+    } else {
+      index.wallpaperId = id;
+    }
+  }
+
+  save(profile: AppearanceProfile, apply: boolean, keepShell = false, replaceDraft = false, displayId?: string): LocalAppearanceSnapshot {
     profile = parseAppearanceProfile(profile);
     const index = this.index(),
       previous = index.records[profile.id];
@@ -1152,7 +1164,7 @@ export class LocalAppearanceStore {
       refreshDraft = Boolean(current && (replaceDraft || draftBefore === profileContent(current)) && draftBefore !== profileContent(profile));
     } catch { /* An unfinished or invalid external draft must be retained. */ }
     if ((current?.revision ?? 0) !== profile.revision) throw new Error('appearance_conflict');
-    if ((index.activeId === profile.id || index.wallpaperId === profile.id && profile.wallpaper) && !apply)
+    if ((index.activeId === profile.id || usesWallpaper(index, profile.id) && profile.wallpaper) && !apply)
       throw new Error('appearance_active_requires_apply');
     const published = { ...profile, revision: (current?.revision ?? 0) + 1 };
     const snapshot = this.snapshot(published);
@@ -1161,7 +1173,9 @@ export class LocalAppearanceStore {
       ...(previous ? { previous: previous.current } : {}),
     };
     if (profile.wallpaper) {
-      if (apply) index.wallpaperId = profile.id;
+      if (apply) {
+        if (displayId !== undefined || !usesWallpaper(index, profile.id)) this.chooseWallpaper(index, profile.id, displayId);
+      }
     } else if (apply) this.activate(index, profile.id, Boolean(profile.shell), keepShell);
     else if (profile.shell && index.baseId === profile.id) index.baseId = null;
     index.revision++;
@@ -1183,17 +1197,20 @@ export class LocalAppearanceStore {
     if (command?.action === 'save' && command.libraryUpdate)
       return this.applyLibraryUpdate(parseAppearanceProfile(command.profile), command.apply, command.libraryUpdate);
     if (command?.action === 'save' && typeof command.apply === 'boolean')
-      return this.save(command.profile, command.apply, command.keepShell === true);
+      return this.save(command.profile, command.apply, command.keepShell === true, false, command.displayId);
     const index = this.index();
     if (command?.revision !== index.revision) throw new Error('appearance_conflict');
-    if (command.action === 'wallpaper') {
+    if (command.action === 'wallpaper-layout') {
+      if (!['mirror', 'span', 'separate'].includes(command.mode)) throw Error('appearance_invalid');
+      index.wallpaperMode = command.mode;
+    } else if (command.action === 'wallpaper') {
       if (command.id != null && (!validId(command.id) || !index.records[command.id]))
         throw new Error('appearance_not_found');
       if (command.id != null) {
         const info = this.projectInfo(index.records[command.id].current);
         if (!info || info.shell || !info.wallpaper && !info.hasEffectCode) throw Error('appearance_kind_mismatch');
       }
-      index.wallpaperId = command.id;
+      this.chooseWallpaper(index, command.id, command.displayId);
     } else if (command.action === 'activate') {
       if (command.id !== null && (!validId(command.id) || !index.records[command.id]))
         throw new Error('appearance_not_found');
@@ -1209,6 +1226,8 @@ export class LocalAppearanceStore {
       index.deletedIds = [...new Set([...(index.deletedIds ?? []), command.id])];
       if (index.baseId === command.id) index.baseId = null;
       if (index.wallpaperId === command.id) index.wallpaperId = null;
+      for (const [screen, id] of Object.entries(index.wallpaperScreens ?? {}))
+        if (id === command.id) index.wallpaperScreens![screen] = null;
       if (index.activeId === command.id) {
         index.activeId = index.baseId ?? null;
         delete index.baseId;
@@ -1226,7 +1245,7 @@ export class LocalAppearanceStore {
       const record = index.records[command.id];
       const current = this.readProject(record.current),
         previous = this.readProject(record.previous!);
-      return this.save({ ...previous, revision: current.revision }, index.activeId === command.id || !!current.wallpaper && index.wallpaperId === command.id);
+      return this.save({ ...previous, revision: current.revision }, index.activeId === command.id || !!current.wallpaper && usesWallpaper(index, command.id));
     } else throw new Error('appearance_invalid');
     index.revision++;
     this.commit(index);

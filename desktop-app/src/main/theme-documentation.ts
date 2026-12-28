@@ -36,7 +36,7 @@ const APPEARANCE_GUIDE = `# Chatter themes and live wallpapers · Settings → E
 
 ${EXTENSION_CHOICES}
 
-For a standalone desktop wallpaper, follow docs/live-wallpapers.md in state.directory. Use wallpaper:true in theme.json. For a combined theme and wallpaper, omit this flag and export DesktopWallpaper alongside the theme's effects. See docs/native-effects.md for the effects SDK.
+For a standalone desktop wallpaper, use read_file on docs/live-wallpapers.md in state.directory. This is a local file, not a skill. Use wallpaper:true in theme.json. For a combined theme and wallpaper, omit this flag and export DesktopWallpaper alongside the theme's effects. See docs/native-effects.md for the effects SDK.
 
 ${DESKTOP_LAYERS}
 

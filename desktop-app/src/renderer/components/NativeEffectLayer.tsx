@@ -243,9 +243,10 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     const win = marker.current.ownerDocument.defaultView!;
     const motion = win.matchMedia('(prefers-reduced-motion: reduce)');
     const area = overlay === 'DesktopWallpaper' ? display.rect : display.workArea;
-    const resize = () => update({ visible: true, width: win.innerWidth, height: win.innerHeight,
+    const box = marker.current.parentElement!;
+    const resize = () => update({ visible: true, width: box.clientWidth, height: box.clientHeight,
       reducedMotion: motion.matches, view: { id: display.id, x: area.x, y: area.y,
-        scale: area.width / Math.max(1, win.innerWidth) } });
+        scale: area.width / Math.max(1, box.clientWidth) } });
     resize();
     win.addEventListener('resize', resize);
     motion.addEventListener('change', resize);

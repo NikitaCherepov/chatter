@@ -6,7 +6,8 @@ import type { DesktopClient, DisplayLayer } from '../lib/desktop-runtime';
 import { DesktopContext, DesktopLayer } from './DesktopLayer';
 
 // undefined follows the active extensions, null leaves Windows in charge.
-export const WallpaperChoice = createContext<string | null | undefined>(undefined);
+type Choice = string | null | undefined;
+export const WallpaperChoice = createContext<{ id?: Choice; span?: boolean; screens?: Map<number, Choice> }>({});
 
 function subscribe(listener: () => void) {
   window.addEventListener(APPEARANCE_STYLE_EVENT, listener);
@@ -29,7 +30,11 @@ export function EffectDisplays({ runtime, desktop, layers, access, children, wid
   }, [workspace, runtime, offers, name, widget, standalone]);
   const winner = useSyncExternalStore(workspace.subscribe, () =>
     workspace.wallpaperSources().find(item => !item.denied && !item.standalone)?.client === runtime);
-  const selected = offers && (choice === undefined ? winner : !widget && choice === id);
+  const matches = (value: Choice) => value === undefined ? winner : !widget && value === id;
+  const monitors = useMemo(() => offers && choice.screens
+    ? [...choice.screens].filter(([, value]) => matches(value)).map(([key]) => key)
+    : undefined, [offers, choice.screens, winner, widget, id]);
+  const selected = offers && (monitors ? monitors.length > 0 : matches(choice.id));
   useLayoutEffect(() => {
     if (offers) workspace.updateWallpaper(runtime, denied, selected);
   }, [workspace, runtime, offers, denied, selected, name, widget, standalone]);
@@ -53,5 +58,5 @@ export function EffectDisplays({ runtime, desktop, layers, access, children, wid
     if (!preview && needsDesktop && window.electronAPI?.platform === 'win32') void access.request('desktop');
   }, [access, needsDesktop, preview]);
   if (preview) return null;
-  return <DesktopLayer client={client} desktop={needsDesktop && allowed} layers={visible}>{children}</DesktopLayer>;
+  return <DesktopLayer monitors={monitors} span={choice.span} client={client} desktop={needsDesktop && allowed} layers={visible}>{children}</DesktopLayer>;
 }

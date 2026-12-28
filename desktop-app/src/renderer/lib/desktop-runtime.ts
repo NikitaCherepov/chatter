@@ -23,7 +23,7 @@ const sameDisplay = (a: ScreenDisplay, b: ScreenDisplay) => a.id === b.id && a.s
 export class DesktopRuntime {
   readonly objects = new WorldObjects();
   readonly input: DesktopInput = {};
-  private clients = new Map<DesktopClient, Set<DisplayLayer>>();
+  private clients = new Map<DesktopClient, Set<DisplayLayer> & { monitors?: number[] }>();
   private backgrounds: WallpaperSource[] = [];
   wallpaperSources = () => this.backgrounds;
   updateWallpaper(client: DesktopClient, denied: boolean, selected: boolean) {
@@ -84,7 +84,7 @@ export class DesktopRuntime {
     for (const hit of [...this.input.attached].reverse()) if (hit(e, owner.id)) break;
   };
 
-  connect(client: DesktopClient, desktop: boolean, layers: readonly string[] = ['DesktopOverlay']) {
+  connect(client: DesktopClient, desktop: boolean, layers: readonly string[] = ['DesktopOverlay'], monitors?: number[]) {
     const api = window.electronAPI;
     if (!api?.effectScreenSession) return;
     if (!this.clients.size) {
@@ -96,7 +96,7 @@ export class DesktopRuntime {
     if (desktop) for (const layer of layers) {
       if (layer === 'DesktopOverlay' || layer === 'DesktopWallpaper') requested.add(layer);
     }
-    this.clients.set(client, requested);
+    this.clients.set(client, Object.assign(requested, { monitors }));
     this.sync();
     if (this.state) this.send(client, requested, this.state);
     return () => this.disconnect(client);
@@ -273,8 +273,14 @@ export class DesktopRuntime {
       const plane = this.plane(kind, display);
       if (plane) return { display, host: plane.host, rect };
     };
+    const backgrounds = [...this.clients.values()].filter(client => client.has('DesktopWallpaper'));
+    let expected = 0;
     for (const display of this.displays) {
       for (const layer of requested) {
+        if (layer === 'DesktopWallpaper') {
+          if (!backgrounds.some(client => !client.monitors || client.monitors.includes(display.id))) continue;
+          expected++;
+        }
         const view = resolve(layer === 'DesktopWallpaper' ? 'wallpaper' : 'effect', display);
         if (view) effects.push({ ...view, layer });
       }
@@ -315,7 +321,7 @@ export class DesktopRuntime {
     this.interactive = projections;
     if (changed) this.placementObservers.forEach(fn => fn());
     const unavailable = requested.has('DesktopWallpaper') &&
-      effects.filter(view => view.layer === 'DesktopWallpaper').length < this.displays.length;
+      effects.filter(view => view.layer === 'DesktopWallpaper').length < expected;
     if (this.paused !== paused || this.missingWallpaper !== unavailable || !same(this.surfaces, effects)) {
       this.paused = paused;
       this.missingWallpaper = unavailable;
@@ -329,6 +335,17 @@ export class DesktopRuntime {
           plane.signature = '[]';
           void window.electronAPI.desktopWidgetRects(this.token, plane.host.ownerDocument.defaultView!.name, []);
         }
+        continue;
+      }
+      // A single React commit may hand a monitor from one project to another.
+      // Reusing its document avoids opening a duplicate Electron window while
+      // the previous owner is still being unmounted.
+      if (key.startsWith('wallpaper') && this.clients.size) {
+        queueMicrotask(() => {
+          if (this.planes.get(key) !== plane || this.surfaces.some(s => s.host === plane.host)) return;
+          this.planes.delete(key);
+          plane.close();
+        });
         continue;
       }
       this.planes.delete(key);
