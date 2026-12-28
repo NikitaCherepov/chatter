@@ -16,9 +16,13 @@ export const DESKTOP_LAYERS = `For requested desktop effects, choose how other w
 - A passive background behind icons uses DesktopWallpaper. Read docs/live-wallpapers.md.
 - Raw elements in DesktopOverlay paint over apps. Reserve unmasked drawings, depth="topmost", elevation="floating" and bringToFront() for explicit requests to stay above other windows. Desktop access alone does not imply this. Never use them to fix a disappearing object.`;
 
+export const IMAGE_GENERATION_RULE = 'For images, use files the user provided for this task or search the web for existing images. Do not use generate_image or any other image generator unless the user explicitly asks you to generate images. A request to add a wallpaper or illustration alone does not count. If the search fails, ask before generating.';
+
 export const WALLPAPER_GUIDE = `# Live wallpapers · Settings → Extensions → Live wallpapers
 
 Use get_theme_docs for a standalone desktop background. For a chat background follow docs/appearance.md. For a movable or clickable companion follow get_widget_docs. If the background itself should react to the companion, put both in the same widget or theme. Separate projects do not share publish/useShared.
+
+${IMAGE_GENERATION_RULE}
 
 ## Standalone project
 

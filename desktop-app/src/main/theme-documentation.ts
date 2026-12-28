@@ -1,4 +1,4 @@
-import { DESKTOP_LAYERS, EXTENSION_CHOICES, WALLPAPER_GUIDE } from './extension-documentation';
+import { DESKTOP_LAYERS, EXTENSION_CHOICES, IMAGE_GENERATION_RULE, WALLPAPER_GUIDE } from './extension-documentation';
 import {THEME_NOTIFICATIONS_GUIDE} from './theme-notifications-documentation';
 import {DESKTOP_SESSIONS_GUIDE} from './theme-desktop-sessions-documentation';
 import {CHANNELS_GUIDE, CUSTOM_TOOLS_GUIDE, CUSTOM_TOOL_GUIDANCE} from './theme-custom-tools-documentation';
@@ -28,7 +28,7 @@ const WORKSPACE_FILES = `For a new project, design an original solution from the
 
 Unless the user explicitly asks, never search for or inspect the Chatter installation, processes, application source or build files, including via shell commands. Never reverse engineer Chatter to fill gaps in the documentation. A request to create, fix or test a project does not authorize inspecting Chatter itself. If the docs are incomplete or contradict what you observe in inspect_ui, tell the user exactly what is missing or inconsistent. Give a short example with expected and observed behavior so the developer can reproduce and fix it. Distinguish undocumented behavior from a confirmed API limitation. Offer a documented alternative if available.
 
-For images, use files the user provided for this task or search the web for existing images. Do not use generate_image or any other image generator unless the user explicitly asks you to generate images. A request to add a wallpaper or illustration alone does not count. If the search fails, ask before generating.
+${IMAGE_GENERATION_RULE}
 
 Resolve paths from state.directory and state.draftsDirectory. Use IDs in state.profiles and state.drafts only to avoid collisions or locate an explicitly requested project. Check the exact new draft path before writing. For an edit, read only the requested project's files and preserve unrelated work. Never scan .saved.`;
 
