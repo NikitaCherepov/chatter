@@ -30,6 +30,7 @@ async function main() {
     },
   });
   for (const [entry, name, global] of [
+    ['card', 'card', 'ChatterCard'],
     ['three', 'three', 'ChatterThree'],
     ['motion', 'motion', 'ChatterMotion'],
     ['gsap', 'gsap', 'ChatterGsap'],

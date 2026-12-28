@@ -3,7 +3,7 @@ import type { AppearanceProfile } from './appearance-schema';
 import { EFFECT_ENTRY, isEffectModule } from './appearance-project';
 
 // Runtime only. The main process inspects the entry before sending a snapshot or preview.
-export type WidgetProfile = AppearanceProfile & { definedWidget?: { view: [number, number] } };
+export type WidgetProfile = AppearanceProfile & { definedWidget?: { view: [number, number]; isolated?: boolean } };
 
 export function overlayOnly(profile: AppearanceProfile) {
   return profile.shell?.entry === EFFECT_ENTRY;
@@ -32,7 +32,7 @@ export function widgetEffectProfile(profile: WidgetProfile) {
   // The card's default supplies the controller. Named visual layers are the
   // same exports as in effects.tsx. Never mount the card as a foreground.
   const { [EFFECT_ENTRY]: effectSource = `export { default as SharedRuntime } from './${shell.entry}'; export * from './${shell.entry}'`, ...files } = shell.files;
-  if (profile.definedWidget) {
+  if (profile.definedWidget && !profile.definedWidget.isolated) {
     // Let the TS loader drop imports used only by the view, including components
     // with DOM initialization. Keep line numbers for controller diagnostics.
     const [start, end] = profile.definedWidget.view;

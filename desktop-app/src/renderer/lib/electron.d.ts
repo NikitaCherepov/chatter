@@ -26,7 +26,7 @@ declare global {
       onWidgetNativeEvent: (callback: (event: import('../../main/widget-native-tools-types').WidgetNativeEvent) => void) => () => void;
       openWidgetView?: (token: string, connect: import('../../main/embedded-widgets').ConnectWidgetView, fail: (error: unknown) => void) => () => void;
       watchWidgetViews?: (key: string, connect: import('../../main/embedded-widgets').ConnectWidgetView) => () => void;
-      prepareEmbeddedWidget: (payload: { scope?: string; instanceId?: string; preview?: { projectId: string; version: string; session: string } }) => Promise<{token: string; viewKey: string; nativeToken?: string; channelPeer?: string; widget?: import('../../main/widget-native-tools-types').WidgetIdentity; url: string; assetBase: string; hostVisible: boolean; imports: string[]; assets: Record<string,string>}>;
+      prepareEmbeddedWidget: (payload: { scope?: string; instanceId?: string; preview?: { projectId: string; version: string; session: string } }) => Promise<{token: string; isolated?: boolean; viewKey: string; nativeToken?: string; channelPeer?: string; widget?: import('../../main/widget-native-tools-types').WidgetIdentity; url: string; assetBase: string; hostVisible: boolean; imports: string[]; assets: Record<string,string>}>;
       embeddedWidgetStorage: (token: string, request: import('../../main/theme-storage-types').ThemeStorageRequest) => Promise<import('../../main/theme-storage-types').ThemeStorageSnapshot>;
       releaseEmbeddedWidget: (token: string) => Promise<void>;
       onEmbeddedWidgetStorage: (callback: (event: {token:string;snapshot:import('../../main/theme-storage-types').ThemeStorageSnapshot})=>void)=>()=>void;

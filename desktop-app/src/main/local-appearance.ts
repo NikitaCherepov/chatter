@@ -1559,6 +1559,8 @@ declare module '@chatter/ui' {
     [K in keyof T]: T[K] extends (...args: infer A) => unknown ? (...args: A) => void : T[K]
   };
   export function defineWidget<T extends object>(definition: {
+    /** Execute view in the controller. Declarative elements only, no DOM refs. */
+    render?: 'controller';
     controller(): T;
     view(props: WidgetViewProps<T>): import('react').ReactNode;
   }): () => import('react').ReactNode;

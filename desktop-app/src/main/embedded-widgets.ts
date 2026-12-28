@@ -70,7 +70,11 @@ function widgetDefinition({ entry, files }: AppearanceProject): WidgetProfile['d
     return ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isIdentifier(value) || ts.isPropertyAccessExpression(value);
   });
   const view = method('view');
-  if (view && method('controller')) return { view: [view.pos, view.end] };
+  const render = config.properties.find(item => item.name && (ts.isIdentifier(item.name) ||
+    ts.isStringLiteral(item.name)) && item.name.text === 'render');
+  if (render && (!ts.isPropertyAssignment(render) || !ts.isStringLiteral(render.initializer)
+    || render.initializer.text !== 'controller')) return;
+  if (view && method('controller')) return { view: [view.pos, view.end], ...(render && { isolated: true }) };
 }
 
 export function runtimeWidgetProfile(profile: AppearanceProfile): WidgetProfile {
@@ -93,9 +97,11 @@ export function widgetCardError(profile: WidgetProfile): string | undefined {
 
 export function buildEmbeddedWidget(project: AppearanceProject, packages?: import('./appearance-packages').AppearancePackageBundle) {
   const result = compileAppearanceProject(project, ts);
-  const message = cardEntryError(result.project);
+  const definition = widgetDefinition(result.project);
+  const message = cardEntryError(result.project, definition);
   if (message) throw widgetBuildError([{ file: project.entry, message }, ...result.diagnostics]);
   if (result.diagnostics.length) throw widgetBuildError(result.diagnostics);
+  if (definition?.isolated) return { code: '', imports: [], project: result.project };
   const resolutions: Record<string, Record<string, string>> = {};
   const imports = new Set<string>();
   for (const [file, code] of Object.entries(result.compiled)) {
@@ -166,10 +172,11 @@ export class EmbeddedWidgets {
   }
   prepare(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: WidgetBinding, storage = this.storage, packages?: import('./appearance-packages').AppearancePackageBundle) {
     const built = buildEmbeddedWidget(project, packages);
+    const isolated = !built.code;
     const { code, imports } = built;
     const token = randomUUID().replace(/-/g, "");
     const hash = createHash("sha256").update(code).digest("hex");
-    this.modules.set(hash, code);
+    if (!isolated) this.modules.set(hash, code);
     const nativeToken = identity && this.nativeTools ? randomUUID() : undefined;
     const entry: Entry = {
       nativeToken, desktop: identity?.desktop,
@@ -213,7 +220,7 @@ export class EmbeddedWidgets {
     return {
       token,
       nativeToken, ...connection, viewKey: entry.view?.key,
-      url: `${EMBEDDED_WIDGET_SCHEME}://modules/${hash}.js`,
+      isolated, url: isolated ? '' : `${EMBEDDED_WIDGET_SCHEME}://modules/${hash}.js`,
       assetBase: `${EMBEDDED_WIDGET_SCHEME}://${token}/`,
       hostVisible: identity?.desktop || (this.visibility.get(owner) ?? true),
       imports,

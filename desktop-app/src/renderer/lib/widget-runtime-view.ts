@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { layerEvents } from '../../interactive/layer-events';
+import { cardProjection } from './card-projection';
 import { widgetCard } from '../../interactive/widget-definition';
 import type { ConnectWidgetView } from '../../main/embedded-widgets';
 
@@ -98,6 +99,7 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
       else if (data.emit && !disposed) queued.push(data);
     },
   });
+  const projection = cardProjection(events.emit, fail);
   const connect: ConnectWidgetView = post => {
     send = post;
     if (visible) post({ widgetVisible: true });
@@ -106,11 +108,17 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
     for (const message of queued.splice(0)) post(message);
     return {
       receive(data) {
-        if (data.snapshot !== undefined) setShared(data.snapshot === null ? null : JSON.parse(data.snapshot));
+        if (data.cardError) fail(Error('Invalid controller view or tree larger than 65536 JSON characters'));
+        else if (data.card) projection.update(data.card);
+        else if (data.snapshot !== undefined) {
+          if (data.snapshot === null) projection.reset();
+          setShared(data.snapshot === null ? null : JSON.parse(data.snapshot));
+        }
         else events.receive(data);
       },
       close() {
         send = undefined;
+        projection.reset();
         events.reset();
         setShared(null);
       },
@@ -121,6 +129,7 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
   const controllerOnly = () => { throw Error('Call this hook in defineWidget.controller() and pass its result to view() as JSON. Send actions from the card.'); };
   const define = widgetCard(useShared, (name, payload) => shared === null ? Promise.resolve(0) : emit(name, payload));
   return {
+    projection,
     // Mount the card and both readiness signals together, without a Suspense
     // fallback delay on each handoff.
     Content({ children }: React.PropsWithChildren) {
@@ -159,6 +168,7 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
       disposed = true;
       observers.clear();
       queued.length = 0;
+      projection.reset();
       events.reset();
       stop();
     },

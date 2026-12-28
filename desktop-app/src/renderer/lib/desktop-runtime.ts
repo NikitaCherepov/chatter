@@ -2,7 +2,7 @@ import { contains, projection, project, type Box } from '../../interactive/spati
 import { syncAppearance } from './sync-appearance';
 type Projection = { id: string; rect: Box; held: boolean; local: boolean };
 export type PositionedSurface = DesktopSurface & { rect: Box };
-type Plane = DesktopSurface & { close(): void; signature?: string };
+type Plane = DesktopSurface & { close(): void; signature?: string; warming?: boolean };
 import type { ScreenDisplay, ScreenState } from '../../main/effect-desktop';
 import { WorldObjects } from './world-objects';
 import { captureSpatialPointer, type DesktopInput } from './native-effect-interaction';
@@ -219,8 +219,9 @@ export class DesktopRuntime {
     const width = Math.round(pickup ? pickup.width * zoom : origin.width);
     const height = Math.round(pickup ? pickup.height * zoom : origin.height);
     const offset = pickup ? { x: pickup.offset.x * zoom, y: pickup.offset.y * zoom } : { x: down.x - origin.x, y: down.y - origin.y };
-    return captureSpatialPointer(this.input, doc.documentElement, event, view, doc === document ? '' : doc.defaultView!.name,
+    const cancel = captureSpatialPointer(this.input, doc.documentElement, event, view, doc === document ? '' : doc.defaultView!.name,
       (position, type, moved) => {
+        if (type !== 'drag') queueMicrotask(() => this.reconcile());
         if (!moved || type === 'cancel') {
           if (type !== 'drag') receive();
           return;
@@ -230,6 +231,26 @@ export class DesktopRuntime {
         const inside = !!this.workspace && local.x >= 0 && local.y >= 0 && local.x < innerWidth && local.y < innerHeight;
         receive({ position, rect, local, inside, projected: this.needsProjection(rect), released: type === 'up' }, offset);
       });
+    // Start the transparent plane before crossing the workspace edge. The
+    // capture keeps it alive without adding any hit regions.
+    if (!surface) for (const display of this.displays) {
+      if (!projection(origin, display.workArea)) continue;
+      const plane = this.plane('widget', display);
+      if (!plane || plane.signature !== undefined) continue;
+      const child = plane.host.ownerDocument.defaultView!;
+      plane.signature = '[]';
+      plane.warming = true;
+      const ready = () => {
+        if (this.planes.get('widget' + display.id) !== plane) return;
+        plane.warming = false;
+        this.reconcile();
+      };
+      void window.electronAPI.desktopWidgetRects(this.token, child.name, []).then(ok => {
+        if (!ok || child.closed) return ready();
+        child.requestAnimationFrame(() => child.requestAnimationFrame(ready));
+      }, ready);
+    }
+    return cancel;
   }
   async dropTarget(id: string, point: {x: number; y: number}) {
     const plane = this.surfacesFor(id)?.find(v => contains(v.display.workArea, { ...point, width: 0, height: 0 }));
@@ -287,7 +308,7 @@ export class DesktopRuntime {
       const regions = [];
       for (const { id, rect, held } of items) {
         const view = resolve('widget', display, rect);
-        if (!view) continue;
+        if (!view || (held && this.planes.get('widget' + display.id)?.warming)) continue;
         let views = projections.get(id);
         if (!views) projections.set(id, views = []);
         views.push(view);

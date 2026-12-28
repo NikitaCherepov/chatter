@@ -46,7 +46,13 @@ try {
     assert.deepEqual(built.layers, ['WindowOverlay'], 'one controller without a foreground card');
     assert.ok(built.shared && built.runtime && !built.desktop);
     assert.match(built.code, /SharedRuntime/);
-    assert.doesNotMatch(built.code, /card-only|WidgetSurface|<input/);
+    assert.ok(draft.profile.definedWidget.isolated);
+    assert.match(built.code, /card-only/);
+    const dom = { ...draft.profile, shell: { ...draft.profile.shell, files: {
+      ...draft.profile.shell.files, 'App.tsx': source.replace("render: 'controller',", ''),
+    } } };
+    const { runtimeWidgetProfile } = require('../src/main/embedded-widgets');
+    assert.doesNotMatch((await compileController(runtimeWidgetProfile(dom))).code, /card-only|WidgetSurface|<input/);
     const applied = store.manage('controller', { action: 'apply', projectId: project.id, version: draft.version });
     assert.ok(applied.profiles[0].definedWidget);
     assert.equal(store.preview(project.id, true).version, draft.version);

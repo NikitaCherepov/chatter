@@ -2,14 +2,24 @@ import * as React from 'react';
 import type { layerEvents } from './layer-events';
 
 type Events = ReturnType<typeof layerEvents>;
-type Definition = { controller(): object; view(props: Record<string, unknown>): React.ReactNode };
+import type { controllerView } from './controller-view';
+import { cardInput } from './card-tree';
+type Definition = { render?: 'controller'; controller(): object; view(props: Record<string, unknown>): React.ReactNode };
 type Snapshot = { state: Record<string, unknown>; actions: string[] };
 const actionEvent = 'chatter:widget-action';
 
-// The same default export is loaded in both environments. Only SharedRuntime
-// runs the controller, and only the mounted card calls the view.
-export function widgetController(useEvent: Events['useEvent'], publish?: (value: Snapshot) => void) {
-  return function defineWidget({ controller: useController }: Definition) {
+// The controller always owns actions. An isolated card also owns its React view.
+export function widgetController(useEvent: Events['useEvent'], publish?: (value: Snapshot) => void, createView?: () => ReturnType<typeof controllerView>) {
+  return function defineWidget({ controller: useController, render, view: View }: Definition) {
+    const isolated = render === 'controller' ? createView?.() : undefined;
+    function IsolatedView({ model }: { model: object }) {
+      useEvent(cardInput, (payload, source) => {
+        if (source.layer === 'Widget') isolated!.input(payload);
+      });
+      React.useLayoutEffect(() => { isolated!.render(React.createElement(View, model as Record<string, unknown>)); });
+      React.useLayoutEffect(() => () => isolated!.render(null), []);
+      return null;
+    }
     return function SharedRuntime() {
       const model = useController();
       if (!model || typeof model !== 'object' || Array.isArray(model) || model instanceof Promise)
@@ -26,7 +36,7 @@ export function widgetController(useEvent: Events['useEvent'], publish?: (value:
         actions.get(name)?.(...args);
       });
       React.useLayoutEffect(() => publish?.({ state, actions: [...actions.keys()] }));
-      return null;
+      return isolated ? React.createElement(IsolatedView, { model }) : null;
     };
   };
 }

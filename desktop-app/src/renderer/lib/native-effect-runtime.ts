@@ -1,3 +1,4 @@
+import { CardTree } from '../../interactive/card-tree';
 import type { MessagePose, MessageTransforms } from './message-transforms';
 import type { EffectOverlay, Scene } from './native-effect-scene';
 
@@ -53,6 +54,7 @@ class EffectRuntime {
   private destinations = new Set<Destination>();
   private connections = new Map<MessagePort, Destination>();
   private surfaces = new Map<number, Surface>();
+  private card?: CardTree;
   private snapshot: string | null = null;
   private bubbles = new Map<number, MessageTransforms>();
 
@@ -207,7 +209,10 @@ class EffectRuntime {
       this.owner = port;
       if (this.screens) this.syncScreens();
       for (const surface of this.surfaces.values()) port.postMessage({ surfaceUpdate: surface });
-    } else if (this.snapshot !== null) port.postMessage({ snapshot: this.snapshot });
+    } else {
+      if (this.snapshot !== null) port.postMessage({ snapshot: this.snapshot });
+      if (layer === 'Widget' && this.card) port.postMessage({ card: { full: true, rows: [...this.card.rows.values()] } });
+    }
   }
 
   listen(port: MessagePort, name: string, enabled: boolean) {
@@ -261,6 +266,18 @@ class EffectRuntime {
     if (!paused && this.snapshot !== null) port.postMessage({ snapshot: this.snapshot });
   }
 
+  updateCard(port: MessagePort, json: unknown) {
+    if (port !== this.owner || typeof json !== 'string' || json.length > 65536) return;
+    try {
+      const card = JSON.parse(json);
+      (this.card ??= new CardTree()).apply(card);
+      for (const [view, dest] of this.connections) if (dest.layer === 'Widget') view.postMessage({ card });
+    } catch {
+      this.card = undefined;
+      for (const [view, dest] of this.connections) if (dest.layer === 'Widget') view.postMessage({ cardError: true });
+    }
+  }
+
   publish(port: MessagePort, snapshot: unknown) {
     if (port !== this.owner || typeof snapshot !== 'string' || snapshot.length > 65536 || this.snapshot === snapshot) return;
     this.snapshot = snapshot;
@@ -280,6 +297,7 @@ class EffectRuntime {
     if (this.owner !== port) return;
     this.owner = undefined;
     for (const [surface, messages] of this.bubbles) messages.clear(surface);
+    this.card = undefined;
     this.snapshot = null;
     for (const dest of this.destinations) dest.queue.length = 0;
     for (const view of this.connections.keys()) view.postMessage({ snapshot: null });

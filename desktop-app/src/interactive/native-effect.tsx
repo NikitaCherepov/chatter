@@ -1,9 +1,10 @@
 import { projection, project } from './spatial';
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
-import { loadNamedLibraries, themeLibrary } from './theme-libraries';
+import { loadLibrary, loadNamedLibraries, themeLibrary } from './theme-libraries';
 import type { Scene, EffectEvent, Point, Anchor } from '../renderer/lib/native-effect-scene';
 import { layerEvents } from './layer-events';
+import { cardControls } from './card-tree';
 import { widgetController } from './widget-definition';
 import type { Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction, Proximity } from '../renderer/lib/native-effect-interaction';
@@ -435,6 +436,15 @@ window.addEventListener('message', async event => {
   };
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
   try {
+    if (event.data.controllerCard && control && events) {
+      await loadLibrary('card');
+      const { controllerView } = (window as Window & typeof globalThis & {
+        ChatterCard: typeof import('./controller-view');
+      }).ChatterCard;
+      const card = controllerView(port, report);
+      expose({ ...Object.fromEntries(cardControls.map(name => [name, name])), useWidget: card.useWidget,
+        defineWidget: widgetController(events.useEvent, control.publish, () => card) });
+    }
     if (libraries.length) {
       await loadNamedLibraries(libraries);
       Object.assign(window, { __effectLibraries: Object.fromEntries(libraries.map((name: string) => {

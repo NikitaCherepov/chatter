@@ -366,6 +366,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       else if (data?.listen) runtime?.listen(port1, data.listen, data.enabled);
       else if (data?.transform) runtime?.transform(port1, data.transform);
       else if (data?.emit) runtime?.emit(port1, data.emit);
+      else if (data?.card !== undefined && widget) runtime?.updateCard(port1, data.card);
       else if (data?.snapshot !== undefined) runtime?.publish(port1, data.snapshot);
       else if (data?.zone && layer !== 'DesktopWallpaper' && !wallpaperScope && !wallpaperPreview) {
         channel.interaction ??= effectInteraction(frame, scene.current, port1, undefined, desktop?.input);
@@ -393,6 +394,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     };
     const { code, css, libraries, images } = program;
     frame.contentWindow?.postMessage({ layer, controller, wallpaper: wallpaperView || dedicated,
+      controllerCard: isController && !!widget && !!(profile as import('../../main/widget-effects').WidgetProfile).definedWidget?.isolated,
       controllerOnly: !!(wallpaperScope || wallpaperPreview) && isController,
       preview: widget?.preview, runtime: !!runtime, tools: !!sdkActions, targets, code, css, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);

@@ -3,6 +3,24 @@ import { test } from 'node:test';
 import { createRequire } from 'node:module';
 const { DesktopRuntime } = createRequire(import.meta.url)('../src/renderer/lib/desktop-runtime');
 
+test('a late projection receives the current tree, never a partial update or another owner’s card', () => {
+  const { effectRuntime } = createRequire(import.meta.url)('../src/renderer/lib/native-effect-runtime');
+  const runtime = effectRuntime({}, {});
+  const owner = { postMessage() {} }, messages = [];
+  runtime.mount(1, ['WindowOverlay']);
+  runtime.connect(owner, 1, 'WindowOverlay');
+  const root = [0, 'root', {}, [1]];
+  const text = value => [1, '#', { text: value }, []];
+  runtime.updateCard(owner, JSON.stringify({ full: true, rows: [root, text('old')] }));
+  runtime.updateCard(owner, JSON.stringify({ full: false, rows: [text('new')] }));
+  runtime.updateCard({}, JSON.stringify({ full: false, rows: [text('wrong')] }));
+  runtime.mount(2, ['Widget'], undefined, '', false);
+  runtime.connect({ postMessage: data => messages.push(data) }, 2, 'Widget');
+  assert.deepEqual(messages, [{ card: { full: true, rows: [root, text('new')] } }]);
+  runtime.disconnect(owner);
+  assert.deepEqual(messages.at(-1), { snapshot: null });
+});
+
 test('message transforms are scoped to their chat surface even with identical bubble IDs', () => {
   const { effectRuntime } = createRequire(import.meta.url)('../src/renderer/lib/native-effect-runtime');
   const doc = {}, calls = [];

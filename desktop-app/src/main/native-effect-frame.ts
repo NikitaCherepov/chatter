@@ -9,7 +9,7 @@ export const EFFECT_SCHEME = 'chatter-effect';
 let runtime: string | undefined;
 
 // Only the bundled renderer is served here. No theme data, Chatter preload or shell bridge.
-const effectUrl = /^chatter-effect:\/\/(fx-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.invalid)\/(?:_library\/(three|motion|gsap)\.js)?$/;
+const effectUrl = /^chatter-effect:\/\/(fx-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.invalid)\/(?:_library\/(three|motion|gsap|card)\.js)?$/;
 export function isEffectUrl(url: string) { return effectUrl.test(url); }
 
 export function effectDocument(url: string) {

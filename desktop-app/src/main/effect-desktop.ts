@@ -270,11 +270,9 @@ export class EffectDesktop {
     const held = items.some(item => item.held);
     if (held !== win.isAlwaysOnTop()) win.setAlwaysOnTop(held, 'floating');
     this.widgetRects.set(name, items);
-    if (!items.length) this.widgetHit(win, name);
-    else {
-      this.widgetHit(win, name);
-      if (!win.isVisible()) win.showInactive();
-    }
+    this.widgetHit(win, name);
+    // An initial empty region warms a click-through compositor surface.
+    if (!win.isVisible()) win.showInactive();
     if (this.enabled) this.change();
     return true;
   }

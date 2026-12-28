@@ -135,6 +135,18 @@ const program = await compileEffect(effect.effectSource, effect.effectFiles, tru
 assert.deepEqual(program.layers, ['ContentOverlay', 'WindowOverlay', 'DesktopOverlay']);
 assert.ok(program.shared && program.desktop);
 
+// The card's view and imports stay in the same isolated frame as its controller.
+const remote = { ...project, language: 'tsx', files: { ...project.files,
+  'App.tsx': project.files['App.tsx'].replace('defineWidget({', "defineWidget({render: 'controller',"),
+} };
+const prepared = manager.prepare(a, remote, 'counter', identity);
+assert.equal(prepared.isolated, true);
+assert.equal(prepared.url, '');
+const isolatedProfile = widgetEffectProfile(runtimeWidgetProfile({ id: 'remote', shell: remote }));
+assert.match(isolatedProfile.effectFiles['App.tsx'], /<b>/);
+assert.ok((await compileEffect(isolatedProfile.effectSource, isolatedProfile.effectFiles, true)).shared);
+manager.release(a, prepared.token);
+
 const projection = widgetEffectProfile(runtimeWidgetProfile({ id: 'glow', shell: {
   entry: 'effects.tsx', language: 'tsx', files: {
     'effects.tsx': "export { WindowOverlay, DesktopOverlay } from './layers/Glow'",

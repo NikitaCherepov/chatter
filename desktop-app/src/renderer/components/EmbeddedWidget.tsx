@@ -350,40 +350,49 @@ export function EmbeddedWidget(props: {
           <React.Suspense fallback={null}><Control {...controlProps} /></React.Suspense>
         );
       }
-      const modules = new Map<string, any>([
-        ["react", { ...React, default: React, __esModule: true }],
-        ["@chatter/ui", ui],
-        ["react-dom", ReactDOM], ["react-dom/client", ReactDOMClient],
-        ["react/jsx-runtime", ReactJSX], ["react/jsx-dev-runtime", { ...ReactJSX, jsxDEV: ReactJSX.jsx }],
-      ]);
-      await Promise.all(
-        prepared.imports.map(async (name: string) => {
-          if (modules.has(name)) return;
-          if (!libraries[name])
-            throw Error("widget_import_unavailable: " + name);
-          const value = await libraries[name]();
-          modules.set(name, {
-            ...value,
-            default: "default" in value ? value.default : value,
-            __esModule: true,
-          });
-        }),
-      );
-      const { default: mount } = await import(/* @vite-ignore */ prepared.url);
-      if (disposed) return;
-      const result = mount(environment.window, environment.document, {
-        module: (name: string) => modules.get(name),
-        style: environment.style,
-      });
-      const Content = view.Content;
+      const loadView = async () => {
+        if (prepared.isolated) {
+          for (const [file, css] of Object.entries(props.project.files)) if (file.endsWith('.css')) environment!.style(css);
+          return view!.projection.component(ui, sdk.useWidget);
+        }
+        const modules = new Map<string, any>([
+          ["react", { ...React, default: React, __esModule: true }],
+          ["@chatter/ui", ui],
+          ["react-dom", ReactDOM], ["react-dom/client", ReactDOMClient],
+          ["react/jsx-runtime", ReactJSX], ["react/jsx-dev-runtime", { ...ReactJSX, jsxDEV: ReactJSX.jsx }],
+        ]);
+        await Promise.all(
+          prepared.imports.map(async (name: string) => {
+            if (modules.has(name)) return;
+            if (!libraries[name])
+              throw Error("widget_import_unavailable: " + name);
+            const value = await libraries[name]();
+            modules.set(name, {
+              ...value,
+              default: "default" in value ? value.default : value,
+              __esModule: true,
+            });
+          }),
+        );
+        const { default: mount } = await import(/* @vite-ignore */ prepared.url);
+        if (disposed) return;
+        const result = mount(environment!.window, environment!.document, {
+          module: (name: string) => modules.get(name),
+          style: environment!.style,
+        });
+        return result.Component;
+      };
+      const Component = await loadView();
+      if (disposed || !Component) return;
+      const Content = prepared.isolated ? view.projection.Content : view.Content;
       const viewNode = <WidgetErrorBoundary fail={fail}>
-        <React.Suspense fallback={null}><Content><result.Component /></Content></React.Suspense>
+        <React.Suspense fallback={null}><Content><Component /></Content></React.Suspense>
       </WidgetErrorBoundary>;
       setContent({ view: viewNode, primary: ReactDOM.createPortal(
         <WidgetErrorBoundary fail={fail}>
           <React.Suspense fallback={null}>
             <Content>
-              <result.Component />
+              <Component />
               <WidgetRuntimeReady ready={() => {
                 if (disposed || element.hasAttribute("data-widget-ready")) return;
                 view?.ready();
