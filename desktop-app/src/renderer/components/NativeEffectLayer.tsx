@@ -16,6 +16,7 @@ import { subscribeWidgetViews } from '../lib/widget-runtime-view';
 import type { WorldObjects } from '../lib/world-objects';
 import { subscribeEffectScene, type Scene, type EffectOverlay } from '../lib/native-effect-scene';
 import { effectRuntime } from '../lib/native-effect-runtime';
+import { holdWallpaperFrame } from '../lib/wallpaper-frame';
 import { connectEffectTools, effectNavigation, NativeEffectActions } from '../lib/native-effect-actions';
 import { effectInteraction } from '../lib/native-effect-interaction';
 import { useChatWindow } from '../lib/chat-window-context';
@@ -88,15 +89,17 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   const owner = overlay === 'WindowOverlay' && !detached ? access : undefined;
   const dedicated = overlay === 'WindowOverlay' && !wallpaperPreview && !actions?.inspection &&
     (!!wallpaperScope || !!program?.wallpaper?.only);
-  // Keep the host, permission and display subscription alive across auto-pause.
-  // The actual controller (and any workers it owns) only runs while painting.
+  const wallpaperView = !!display && overlay === 'DesktopWallpaper';
+  const selectedController = () => dedicated && desktop?.wallpaperSources().some(source => source.client === runtime && source.selected);
   const painting = useSyncExternalStore(dedicated && desktop ? desktop.subscribe : idle, () => {
     if (!dedicated) return true;
     if (!program?.wallpaper?.controller || !desktop) return false;
-    const selected = desktop.wallpaperSources().some(source => source.client === runtime && source.selected);
     // A running theme may still offer tools while another background is selected.
-    return wallpaperScope ? selected && desktop.wallpaperVisible() : !(selected && desktop.wallpaperPaused());
+    return !wallpaperScope || !!selectedController() && desktop.wallpaperVisible();
   });
+  // Mixed themes/widgets must keep their controller and all non-wallpaper layers running.
+  const paused = useSyncExternalStore((wallpaperView || dedicated) && desktop ? desktop.subscribe : idle,
+    () => !!desktop?.wallpaperPaused() && (wallpaperView || !!selectedController()));
   const permitted = useSyncExternalStore(owner ? subscribePermissions : idle, () => !wallpaperScope || !!owner?.allowed('desktop'));
   const running = painting && (!!display || permitted);
   const surface = useMemo(() => ++nextSurface, [chatId]);
@@ -104,6 +107,32 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   useLayoutEffect(() => owner?.mount(surface), [owner, surface]);
   const marker = useRef<HTMLDivElement>(null);
   const channels = useRef(new Map<HTMLIFrameElement, Channel>());
+  const [playback, setPlayback] = useState<{ frame: HTMLIFrameElement; port: MessagePort; ready: number }>();
+  useLayoutEffect(() => {
+    if (!paused || !running || !playback) return;
+    const { frame, port, ready } = playback;
+    if (channels.current.get(frame)?.port !== port) return;
+    let release: (() => void) | undefined;
+    function held({ data }: MessageEvent) {
+      if (data?.wallpaperHeld && wallpaperView && !release) release = holdWallpaperFrame(frame);
+    }
+    port.addEventListener('message', held);
+    // On cold start the component mounts before its first draw or worker reply.
+    const delay = ready + 250 - performance.now();
+    const pause = () => {
+      runtime?.setWallpaperPaused(port, true);
+      port.postMessage({ wallpaperPaused: true });
+    };
+    const timer = delay > 0 ? window.setTimeout(pause, delay) : undefined;
+    if (!timer) pause();
+    return () => {
+      window.clearTimeout(timer);
+      port.removeEventListener('message', held);
+      release?.();
+      runtime?.setWallpaperPaused(port, false);
+      port.postMessage({ wallpaperPaused: false });
+    };
+  }, [paused, running, playback, wallpaperView, runtime]);
   const retarget = useRef<((next: number, id?: number) => void) | undefined>(undefined);
   const scene = useRef<Scene>({ surface, origin: { x: 0, y: 0 }, scrollTop: 0, cursor: null, anchors: [], width: 0, height: 0, visible: false,
     intensity, mode, palette: profile[mode], reducedMotion: false });
@@ -223,7 +252,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     return () => { win.removeEventListener('resize', resize); motion.removeEventListener('change', resize); };
   }, [display, program, overlay]);
   useLayoutEffect(() => {
-    if (!program || !marker.current || !(wallpaperPreview || overlay === 'DesktopWallpaper')) return;
+    if (paused || !program || !marker.current || !(wallpaperPreview || overlay === 'DesktopWallpaper')) return;
     // The preview also hosts a hidden controller. Only the drawing frame sees motion.
     const send = (data: unknown) => {
       for (const [frame, { port }] of channels.current) {
@@ -234,7 +263,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       scene.current.cursor = patch.cursor ?? null;
       send(patch);
     }, event => send({ event }), 'DesktopWallpaper');
-  }, [program, overlay, wallpaperPreview]);
+  }, [program, overlay, wallpaperPreview, paused]);
   useLayoutEffect(() => {
     if (!observing || !marker.current || wallpaperScope || !painting) return;
     if (wallpaperPreview && runtime) {
@@ -260,6 +289,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     };
   }, [program, overlay, observing, surface, wallpaperScope, painting]);
   useLayoutEffect(() => () => {
+    if (wallpaperView || dedicated) setPlayback(undefined);
     channels.current.forEach(disconnect);
     channels.current.clear();
     Object.assign(scene.current, { visible: false, anchors: [], cursor: null });
@@ -297,6 +327,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       }
       if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
       else if (data?.ready) {
+        if (wallpaperView || dedicated) setPlayback({ frame, port: port1, ready: performance.now() });
         if (layer === 'SettingsOverlay') frame.dataset.ready = '';
         runtime?.ready(port1);
         inspection?.ready(layer);
@@ -334,7 +365,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
     };
     const { code, css, libraries, images } = program;
-    frame.contentWindow?.postMessage({ layer, controller, controllerOnly: !!(wallpaperScope || wallpaperPreview) && isController,
+    frame.contentWindow?.postMessage({ layer, controller, wallpaper: wallpaperView || dedicated,
+      controllerOnly: !!(wallpaperScope || wallpaperPreview) && isController,
       preview: widget?.preview, runtime: !!runtime, tools: !!sdkActions, targets, code, css, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);
   }

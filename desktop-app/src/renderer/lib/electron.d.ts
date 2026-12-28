@@ -10,6 +10,7 @@ export {};
 declare global {
   interface Window {
     electronAPI: {
+      wallpaperFrame: (name: string) => Promise<{ width: number; height: number; pixels: Uint8Array } | undefined>;
       effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop', controllers?: string[]) => Promise<void>;
       controlEffectWindow: (token: string, id: number, command: import('../../main/effect-window-command').WindowCommand) => Promise<boolean>;
       effectScreenHit: (name: string, hit: boolean) => void;
@@ -70,7 +71,7 @@ declare global {
       onWidgetsChanged:(callback:()=>void)=>()=>void;
       inspectUi: (scope: string, payload: unknown) => Promise<any>;
       localAppearance: (payload: unknown) => Promise<any>;
-      onLocalAppearanceChanged: (callback: () => void) => () => void;
+      onLocalAppearanceChanged: (callback: (change?: import('../../main/local-appearance').DraftChanges) => void) => () => void;
       interactiveSnapshot:(id:string)=>Promise<string|null>;
       interactivePlace: (placement: InteractivePlacement) => Promise<void>;
       interactiveStop: (id: string) => Promise<void>;

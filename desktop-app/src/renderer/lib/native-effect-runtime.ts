@@ -20,6 +20,7 @@ type Destination = {
   surface: number; layer: string; controller: boolean; chatId?: number; port?: MessagePort;
   attachments?: Map<number, string>;
   widgetVisible?: boolean;
+  wallpaperPaused?: boolean;
   ready: boolean; names: Set<string>; queue: { event: LayerEvent; expires: number }[];
 };
 const MAX_PENDING = 64;
@@ -251,10 +252,19 @@ class EffectRuntime {
     port.postMessage({ emitted: id, accepted });
   }
 
+  setWallpaperPaused(port: MessagePort, paused: boolean) {
+    const dest = this.connections.get(port);
+    if (dest?.layer !== 'DesktopWallpaper' || !!dest.wallpaperPaused === paused) return;
+    dest.wallpaperPaused = paused;
+    // A shared controller can publish every frame for other views. Catch up
+    // once, before resuming the wallpaper, without replaying intermediate frames.
+    if (!paused && this.snapshot !== null) port.postMessage({ snapshot: this.snapshot });
+  }
+
   publish(port: MessagePort, snapshot: unknown) {
     if (port !== this.owner || typeof snapshot !== 'string' || snapshot.length > 65536 || this.snapshot === snapshot) return;
     this.snapshot = snapshot;
-    for (const view of this.connections.keys()) if (view !== port) view.postMessage({ snapshot });
+    for (const [view, dest] of this.connections) if (view !== port && !dest.wallpaperPaused) view.postMessage({ snapshot });
   }
 
   disconnect(port: MessagePort) {
@@ -263,6 +273,7 @@ class EffectRuntime {
     this.connections.delete(port);
     entry.port = undefined;
     entry.ready = false;
+    entry.wallpaperPaused = false;
     entry.attachments?.clear();
     entry.names.clear();
     entry.queue.length = 0;

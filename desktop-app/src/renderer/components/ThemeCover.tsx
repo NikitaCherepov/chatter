@@ -28,17 +28,18 @@ function CachedCover({ profile, children }: CoverProps) {
   const [nearby, setNearby] = useState(false);
   const mode = useSyncExternalStore(subscribeMode, getResolvedTheme);
   const client = useQueryClient();
-  const query = useQuery({ ...coverOptions(profile, mode), enabled: nearby });
+  const [unavailable, setUnavailable] = useState('');
+  const bg = modeBackground(profile, mode);
+  const video = !profile.wallpaper && bg.type === 'video' && unavailable !== bg.image;
+  // Use an already cached image on the first render. Only new reads need visibility.
+  const { data: image, isFetching, isError } = useQuery({ ...coverOptions(profile, mode), enabled: nearby && !video });
   useEffect(() => {
     if (!root.current) return;
     const observer = new IntersectionObserver(([entry]) => setNearby(entry.isIntersecting), { rootMargin: '320px 0px' });
     observer.observe(root.current);
     return () => observer.disconnect();
   }, []);
-  const image = nearby && query.data;
-  const [unavailable, setUnavailable] = useState('');
-  const bg = modeBackground(profile, mode);
-  if (!profile.wallpaper && bg.type === 'video' && unavailable !== bg.image) return <div ref={root} className={s.cover}>
+  if (video) return <div ref={root} className={s.cover}>
     {nearby && <video src={bg.image} muted playsInline preload="metadata" disablePictureInPicture
       style={{ objectPosition: bg.position }} aria-label={t('appearance.coverAlt', { name: profile.name })}
       onError={() => setUnavailable(bg.image)} />}
@@ -46,9 +47,9 @@ function CachedCover({ profile, children }: CoverProps) {
   return <div ref={root} className={s.cover}>
     {image ? <img src={image} alt={t('appearance.coverAlt', { name: profile.name })} decoding="async" />
       : nearby && children}
-    <button className={s.refresh} type="button" disabled={query.isFetching}
-      title={t(query.isError ? 'appearance.coverRetry' : 'appearance.coverRefresh')}
-      aria-label={t(query.isError ? 'appearance.coverRetry' : 'appearance.coverRefresh')}
+    <button className={s.refresh} type="button" disabled={isFetching}
+      title={t(isError ? 'appearance.coverRetry' : 'appearance.coverRefresh')}
+      aria-label={t(isError ? 'appearance.coverRetry' : 'appearance.coverRefresh')}
       onClick={() => { void client.prefetchQuery(coverOptions(profile, mode, true)); }}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

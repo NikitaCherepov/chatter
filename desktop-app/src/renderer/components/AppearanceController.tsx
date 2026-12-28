@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { draftStatusKey, useAppearance, readLocalDraft } from '../lib/appearance-service';
+import { refreshDrafts, useAppearance, readLocalDraft } from '../lib/appearance-service';
 import { DEFAULT_APPEARANCE } from '../lib/appearance-schema';
 import {
   configureAppearance,
@@ -33,11 +33,11 @@ export function AppearanceController() {
   useEffect(() => {
     if (!window.electronAPI?.onLocalAppearanceChanged) return;
     let generation = 0;
-    const unsubscribe = window.electronAPI.onLocalAppearanceChanged(() => {
-      const current = ++generation, draft = getAppearancePreviewDraft();
-      void query.refetch();
-      void client.invalidateQueries({ queryKey: draftStatusKey });
-      if (!draft) return;
+    const unsubscribe = window.electronAPI.onLocalAppearanceChanged(change => {
+      refreshDrafts(client, change);
+      const draft = getAppearancePreviewDraft();
+      if (!draft || (change && !change.changes.some(item => item.id === draft))) return;
+      const current = ++generation;
       void readLocalDraft(draft, getAppearancePreview()?.shell ? 'shell' : 'appearance').then(profile => {
         if (generation === current && getAppearancePreviewDraft() === draft) {
           if (JSON.stringify(getAppearancePreview()) !== JSON.stringify(profile)) previewAppearance(profile, draft);

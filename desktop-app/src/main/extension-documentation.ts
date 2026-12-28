@@ -70,7 +70,7 @@ An ordinary theme can also export DesktopWallpaper from effects.tsx without the 
 
 ## Performance and automatic pause
 
-The optional pause setting in Live wallpapers stops playback on all displays when any window is maximized or fullscreen. Chatter removes the wallpaper frames, stops standalone controllers and their workers, and restarts the selected background automatically. Expect fresh component state on resume. A theme or widget may still need its shared controller for other layers. Keep wallpaper-only animation and expensive work inside DesktopWallpaper. Keep a single simulation shared across monitors in SharedRuntime when the wallpaper is a standalone project.
+The optional pause setting in Live wallpapers holds the last frame on all displays when any window is maximized or fullscreen. DesktopWallpaper and standalone wallpaper controllers stay mounted. Their animation frames and timers pause and resume with the same component state. Use useFrame and its dt for animation. Date.now() still reflects real time. A theme or widget sharing a controller with other layers keeps that controller running. Keep wallpaper-only animation and expensive work inside DesktopWallpaper. Keep a single simulation shared across monitors in SharedRuntime when the wallpaper is a standalone project.
 
 For heavy math in effects.tsx use useComputeWorker from @chatter/ui (example in docs/native-effects.md). The function must be self-contained. Submit the latest inputs when free and render the last completed result while it works. Cache static drawing when the size or palette changes. Avoid starting one worker per particle or rebuilding canvases on every frame.
 

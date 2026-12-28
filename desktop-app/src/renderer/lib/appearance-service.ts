@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useAuth } from './auth';
 import * as api from './api';
@@ -11,7 +11,7 @@ import { carryDraftPermissions } from './theme-permissions';
 import { validateAppearanceCode } from './appearance-validation';
 import { previewAppearance, queueShellReturnHint } from './appearance-runtime';
 import { THEME_ARCHIVE_BYTES } from './appearance-project';
-import type { AppearanceWorkspace, LocalAppearanceSnapshot, LibraryUpdate } from '../../main/local-appearance';
+import type { AppearanceWorkspace, DraftChanges, LocalAppearanceSnapshot, LibraryUpdate } from '../../main/local-appearance';
 export type AppearanceCommand =
   | { action: 'wallpaper'; id?: string | null; revision: number }
   | { action: 'save'; profile: AppearanceProfile; apply: boolean; keepShell?: boolean; libraryUpdate?: LibraryUpdate }
@@ -56,14 +56,37 @@ export async function exportProfile(profile: AppearanceProfile) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export const draftStatusKey = ['appearance-draft'] as const;
-export function useDraftTimes() {
-  return useQuery({
-    queryKey: [...draftStatusKey, 'times'],
-    staleTime: Infinity, // AppearanceController invalidates this when the workspace changes.
-    queryFn: async () => (await localAppearance('draft-times')).times as Record<string, number>,
-    networkMode: 'always',
+export function useDraftTimes(drafts: AppearanceWorkspace['drafts']) {
+  const results = useQueries({ queries: drafts.map(({ id, directory }) => ({
+    queryKey: [...draftStatusKey, id, 'time', directory],
+    staleTime: Infinity,
+    queryFn: () => localAppearance('draft-time', { id }) as Promise<number>,
+    networkMode: 'always' as const,
     retry: false,
-  });
+  })) });
+  return new Map(drafts.map(({ id }, index) => [id, results[index].data ?? 0]));
+}
+
+export function refreshDrafts(client: QueryClient, change?: DraftChanges) {
+  const key = ['appearance'];
+  const current = client.getQueryData<LocalAppearanceSnapshot>(key);
+  if (change && current && change.directory !== current.workspace.directory) return;
+  const ids = change && new Set(change.changes.map(item => item.id));
+  if (change && current) {
+    const drafts = new Map(current.workspace.drafts.map(draft => [draft.id, draft]));
+    for (const { id, draft } of change.changes) {
+      if (draft) drafts.set(id, draft);
+      else drafts.delete(id);
+    }
+    client.setQueryData(key, { ...current, workspace: { ...current.workspace, drafts: [...drafts.values()] } });
+  } else {
+    void client.invalidateQueries({ queryKey: key });
+  }
+  const filter = { queryKey: draftStatusKey, predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+    !ids || ids.has(queryKey[1] as string) };
+  // An edit can arrive while a card is still waiting for its very first result.
+  void client.cancelQueries(filter);
+  void client.invalidateQueries(filter);
 }
 export const themePackagesKey = ['appearance-packages'] as const;
 export function useThemePackageSettings() {
@@ -257,22 +280,18 @@ export function useAppearance() {
     saving: mutation.isPending,
     importBundle: async (file: File): Promise<AppearanceProfile> => {
       if (file.size > THEME_ARCHIVE_BYTES) throw new Error('appearance_archive_limit');
-      const profile = await localAppearance('import-bundle', { data: new Uint8Array(await file.arrayBuffer()) });
-      await client.invalidateQueries({ queryKey: key });
-      return profile;
+      return localAppearance('import-bundle', { data: new Uint8Array(await file.arrayBuffer()) });
     },
     manage: async (action: string, payload: Record<string, unknown> = {}) => {
       const result = await localAppearance(action, payload);
-      if (['prepare', 'import-bundle', 'choose-directory', 'write-draft'].includes(action)) {
-        await client.invalidateQueries({ queryKey: key });
-        void client.invalidateQueries({ queryKey: draftStatusKey });
+      if (action === 'choose-directory' || action === 'prepare') {
+        client.setQueryData(key, result);
+        if (action === 'choose-directory') void client.invalidateQueries({ queryKey: draftStatusKey });
       }
       return result;
     },
     previewDraft: previewLocalDraft,
-    saveDraft: async (profile: AppearanceProfile) => {
-      await localAppearance('write-draft', { profile });
-      await client.invalidateQueries({ queryKey: key });
-    },
+    // Both imports and in-app writes publish the same file events as external editors.
+    saveDraft: (profile: AppearanceProfile) => localAppearance('write-draft', { profile }),
   };
 }

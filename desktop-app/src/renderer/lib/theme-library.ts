@@ -93,8 +93,9 @@ const inspect = (id: string): Promise<ReturnType<LocalAppearanceStore['librarySt
 
 export function useDraftStatus(id: string, snapshot: string) {
   return useQuery({
-    queryKey: [...draftStatusKey, id, snapshot],
-    queryFn: async () => (await inspect(id)).editedDraft,
+    queryKey: [...draftStatusKey, id, 'status', snapshot],
+    queryFn: () => localAppearance('draft-status', { id }) as Promise<boolean>,
+    gcTime: 30 * 60_000,
     networkMode: 'always',
     staleTime: Infinity,
     retry: false,

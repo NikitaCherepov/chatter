@@ -70,6 +70,7 @@ import { BrowserPreviewSession, type BrowserPreviewPayload, type BrowserPreviewS
 import { InteractivePreviews } from './interactive-preview';
 import { AppearancePackages } from './appearance-packages';
 import { ThemeThumbnailCache, thumbnailIdentity } from './theme-thumbnail-cache';
+import { AppearanceDraftReader } from './appearance-draft-reader';
 import { thumbnailPreviewInput } from './theme-thumbnail-input';
 import { thumbnailDemoState } from './theme-thumbnail-demo';
 import { UiInspections, inspectionSize } from './ui-inspection';
@@ -98,15 +99,19 @@ ipcMain.handle('clipboard:write-text', (event, text: unknown) => {
   if (typeof text !== 'string') throw new Error('clipboard_invalid_text');
   clipboard.writeText(text);
 });
-let localAppearanceStore: { store: LocalAppearanceStore; close: () => void } | undefined;
+let localAppearanceStore: { store: LocalAppearanceStore; reader: AppearanceDraftReader; close: () => void } | undefined;
 function themeStore(owner: Electron.WebContents) {
-  if (localAppearanceStore) return localAppearanceStore.store;
+  if (localAppearanceStore) return localAppearanceStore;
   const store = openAppearanceWorkspace(app.getPath('userData'));
-  const close = store.watch(() => { if (!owner.isDestroyed()) owner.send('themes:changed', {}); });
-  const entry = { store, close };
+  const reader = new AppearanceDraftReader(store.directory);
+  const stop = store.watch(ids => {
+    if (!owner.isDestroyed()) owner.send('themes:changed', ids && store.draftChanges(ids));
+  });
+  const close = () => { stop(); reader.close(); };
+  const entry = { store, reader, close };
   localAppearanceStore = entry;
   owner.once('destroyed', () => { close(); if (localAppearanceStore === entry) localAppearanceStore = undefined; });
-  return store;
+  return entry;
 }
 const widgetRecovery = new WeakMap<Electron.WebContents, RendererRecovery>();
 function watchWidgetOwner(owner: Electron.WebContents) {
@@ -240,7 +245,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
       return { error: 'appearance_build_failed', diagnostics: [diagnostic] };
     }
   }
-  const store = themeStore(event.sender);
+  const { store, reader } = themeStore(event.sender);
   switch (payload?.action) {
     case 'read-thumbnail': {
       const { key } = thumbnailIdentity(payload.profile, payload.mode);
@@ -263,7 +268,8 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
       return bytes && themeThumbnails.write(key, bytes);
     }
     case 'load': return store.load();
-    case 'draft-times': return { times: store.draftTimes() };
+    case 'draft-time':
+    case 'draft-status': return reader.read(payload.action, payload.id).catch(error => ({ error: error.message }));
     case 'package-settings': return appearancePackages.settings();
     case 'set-package-settings': return appearancePackages.setDownloadsAllowed(payload.downloadsAllowed);
     case 'prepare-packages': { try { const bundle = await appearancePackages.prepare(payload.project); return { lock: bundle?.lock }; } catch (error: any) { return { error: error.message, diagnostics: error.diagnostics }; } }
@@ -317,12 +323,11 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
         if (error) throw new Error('appearance_open_failed');
         return { opened: true };
       }
-      const snapshot = store.load();
-      const target = payload.id ? snapshot.workspace.drafts.find(draft => draft.id === payload.id)?.directory : store.directory;
+      const target = store.findDraft(payload.id)?.directory;
       if (!target) throw new Error('appearance_not_found');
       const error = await shell.openPath(target);
       if (error) throw new Error('appearance_open_failed');
-      return snapshot;
+      return { opened: true };
     }
     case 'choose-directory': {
       const owner = BrowserWindow.fromWebContents(event.sender);
@@ -335,7 +340,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
       saveAppearanceLocation(app.getPath('userData'), target);
       localAppearanceStore?.close();
       localAppearanceStore = undefined;
-      return themeStore(event.sender).load();
+      return themeStore(event.sender).store.load();
     }
     default: throw new Error('appearance_invalid');
   }
@@ -456,7 +461,7 @@ const widgetCaptures = new WidgetCaptures({
 });
 const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
   const widget = input.surface === 'widget';
-  const store = widget ? widgetStore(owner).projects : themeStore(owner);
+  const store = widget ? widgetStore(owner).projects : themeStore(owner).store;
   const profile = store.readDraft(input.id);
   const mode = input.dark === true ? 'dark' : 'light';
   const versionOf = () => createHash('sha256').update(JSON.stringify(store.readDraft(input.id))).digest('hex');
@@ -527,6 +532,11 @@ ipcMain.handle('effects:screen-session', (event, token: string, mode: string, co
     if (!Array.isArray(controllers) || !controllers.every(id => typeof id === 'string' && /^effect:[a-f0-9-]{36}$/.test(id))) return;
     effectDesktop.start(token, mode === 'desktop', controllers);
   }
+});
+ipcMain.handle('effects:wallpaper-frame', (event, name: string) => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+  return effectDesktop.wallpaperFrame(name);
 });
 ipcMain.handle('effects:control-window', (event, token, id, command) => {
   assertTrustedIpcSender(event);
@@ -813,7 +823,7 @@ ipcMain.handle('widgets:native-resource', (event, raw: unknown) => {
   if (resource) nativeWidgets.publish('widgets:native-resource', resource);
 });
 
-const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, themeStorage,themeToolHosts,extensionChannels);
+const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).store.readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, themeStorage,themeToolHosts,extensionChannels);
 // Preview state uses the same storage implementation in a disposable namespace.
 const widgetPreviewStores = new Map<string, { storage: ThemeStorage; id: string; owner: Electron.WebContents; tokens: Set<string> }>();
 let widgetPreviewDirectory: string | undefined;

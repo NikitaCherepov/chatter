@@ -258,11 +258,10 @@ export class DesktopRuntime {
     if (this.state?.desktop) for (const layers of this.clients.values()) {
       for (const layer of layers) requested.add(layer);
     }
-    // Keep the existing desktop subscription, so restoring the window can
-    // restart playback even when the wallpaper was the only desktop client.
+    // Pausing changes playback only. Releasing a plane would discard its
+    // document, the last frame and the state of the running extension.
     const paused = this.pauseFullscreen && requested.has('DesktopWallpaper') &&
       !!(this.state?.wallpaperCovered ?? this.state?.tracking);
-    if (paused) requested.delete('DesktopWallpaper');
     const projections = new Map<string, PositionedSurface[]>();
     const items = [...this.placements.values()].filter(p => !p.local || this.needsProjection(p.rect));
     // Both drawing layers and cards acquire exactly the planes intersected by

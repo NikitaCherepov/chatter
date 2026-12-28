@@ -72,17 +72,17 @@ function selectedMotionPreset(motion: AppearanceMotion): MotionPreset | 'custom'
 
 const STANDARD_SAMPLE = newAppearance();
 function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
-  drafts: { id: string; name?: string; hasEffectCode?: boolean }[]; profiles: AppearanceProfile[];
+  drafts: import('../../main/local-appearance').AppearanceWorkspace['drafts']; profiles: AppearanceProfile[];
   onEdit: (id: string) => void; onPreview: (id: string) => void; onFiles: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const term = search.trim().toLocaleLowerCase();
-  const { data: times } = useDraftTimes();
+  const times = useDraftTimes(drafts);
   const names = new Map(profiles.map(profile => [profile.id, profile.name]));
   const visible = drafts.map(({ id, name, hasEffectCode }) => ({ id, name: name || names.get(id) || id, saved: names.has(id), hasEffectCode }))
     .filter(({ id, name }) => !term || [id, name].some(value => value.toLocaleLowerCase().includes(term)))
-    .sort((a, b) => (times?.[b.id] ?? 0) - (times?.[a.id] ?? 0) || a.id.localeCompare(b.id));
+    .sort((a, b) => (times.get(b.id) ?? 0) - (times.get(a.id) ?? 0) || a.id.localeCompare(b.id));
   return <div className={s.draftContent}>
     {(drafts.length > 8 || search) && <input className={a.fieldInput} type="search" value={search}
       aria-label={t('appearance.localDrafts') + ' · ' + t('common.search')} placeholder={t('common.searchPlaceholder')}

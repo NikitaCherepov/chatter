@@ -1386,7 +1386,7 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 
 - app: language, theme, lightFrom, darkFrom, zoom, modalAnimation (standard or center),
   sendAnimation (standard or flight), renderPerf, showFps (local main-window frame counter), showTokens, diceRoll,
-  pauseWallpaperFullscreen (local toggle in Live wallpapers, stops playback on all displays for maximized or fullscreen windows).
+  pauseWallpaperFullscreen (local toggle in Live wallpapers, holds the last frame on all displays while a window is maximized or fullscreen and resumes in place).
 - voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
   GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage, dictationWarmOnStartup,
   modelId, voiceId, warmOnStartup, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and

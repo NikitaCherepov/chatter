@@ -70,6 +70,10 @@ export type LocalAppearanceSnapshot = {
   appearance: AppearanceSettings;
   workspace: AppearanceWorkspace;
 };
+export type DraftChanges = {
+  directory: string;
+  changes: Array<{ id: string; draft?: AppearanceWorkspace['drafts'][number] }>;
+};
 type RecordEntry = { current: string; previous?: string };
 type Index = {
   version: 1;
@@ -202,12 +206,16 @@ export function copyAppearanceWorkspace(store: LocalAppearanceStore, selected: s
 /** Files are confined to a local workspace. Published snapshots are immutable. */
 export class LocalAppearanceStore {
   readonly assetHost: string;
-  constructor(readonly directory: string, private readonly appearanceDefaults?: Partial<AppearanceProfile>) {
-    fs.mkdirSync(directory, { recursive: true });
+  constructor(readonly directory: string, private readonly appearanceDefaults?: Partial<AppearanceProfile>,
+    private readonly inspectOnly = false) {
+    if (!inspectOnly) fs.mkdirSync(directory, { recursive: true });
     const marker = ['.workspace.json', '.scope.json'].find(name => fs.existsSync(this.location(name)));
     this.assetHost = marker ? JSON.parse(this.read(marker)).key
       : createHash('sha256').update(path.resolve(directory)).digest('hex').slice(0, 24);
     if (!/^[a-f0-9]{24}$/.test(this.assetHost)) throw new Error('appearance_invalid');
+    // The background reader shares the project parser, but never initializes
+    // the workspace or populates its media cache while comparing two versions.
+    if (inspectOnly) return;
     if (!marker) this.write('.workspace.json', JSON.stringify({ version: 1, key: this.assetHost }));
     this.ensureDirectory('.drafts');
     this.ensureDirectory('.saved');
@@ -276,7 +284,7 @@ export class LocalAppearanceStore {
     const stamp = [stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size].join(':');
     const cached = this.mediaCache.get(file);
     if (cached?.stamp === stamp && fs.existsSync(cachedPath(cached.name))) return cached.name;
-    const name = video ? cacheVideo(file, key => this.videoAsset(key))
+    const name = video ? cacheVideo(file, this.inspectOnly ? undefined : key => this.videoAsset(key))
       : new URL(this.storeImage(fs.readFileSync(file))).pathname.slice(1);
     if (this.mediaCache.size > 256) this.mediaCache.clear();
     this.mediaCache.set(file, { stamp, name });
@@ -301,7 +309,7 @@ export class LocalAppearanceStore {
     if (!extension) throw new Error('appearance_image_invalid');
     const name = createHash('sha256').update(data).digest('hex') + '.' + extension;
     const target = this.location('.assets/' + name);
-    if (!fs.existsSync(target)) fs.writeFileSync(target, data);
+    if (!this.inspectOnly && !fs.existsSync(target)) fs.writeFileSync(target, data);
     return 'chatter-theme://' + this.assetHost + '/' + name;
   }
   readImage(name: string) {
@@ -326,7 +334,7 @@ export class LocalAppearanceStore {
     if(!isAppearanceAssetPath(name)||!data.length||data.length>APPEARANCE_ASSET_LIMITS.fileBytes)throw new Error('appearance_asset_invalid');
     const file=createHash('sha256').update(data).digest('hex')+'.'+name.split('.').at(-1);
     const target=this.location('.assets/'+file);
-    if(!fs.existsSync(target))fs.writeFileSync(target,data);
+    if(!this.inspectOnly && !fs.existsSync(target))fs.writeFileSync(target,data);
     return 'chatter-theme://'+this.assetHost+'/'+file;
   }
   private index(): Index {
@@ -476,25 +484,20 @@ export class LocalAppearanceStore {
     return files;
   }
 
-  draftTimes(): Record<string, number> {
-    const times: Record<string, number> = Object.create(null);
-    for (const item of fs.readdirSync(this.location('.drafts'), { withFileTypes: true })) {
-      if (!item.isDirectory() || !validId(item.name)) continue;
-      const directory = this.draft(item.name);
-      let latest = 0;
-      try {
-        const root = this.location(directory);
-        this.walkProject(directory, name => {
-          // SDK declarations and build metadata can change without an author edit.
-          if (name.endsWith('.d.ts') || name === 'tsconfig.json' || name === 'package-lock.json') return;
-          if (name !== 'README.md' && !isAppearanceFilePath(name) && !isAppearanceAssetPath(name) && !isWallpaperVideoPath(name)) return;
-          const file = fs.lstatSync(path.join(root, name), { throwIfNoEntry: false });
-          if (file?.isFile()) latest = Math.max(latest, file.mtimeMs);
-        });
-      } catch { /* Keep partial results for unreadable or unfinished projects. */ }
-      times[item.name] = latest;
-    }
-    return times;
+  draftTime(id: string) {
+    const directory = this.draft(id);
+    let latest = 0;
+    try {
+      const root = this.location(directory);
+      this.walkProject(directory, name => {
+        // SDK declarations and build metadata can change without an author edit.
+        if (name.endsWith('.d.ts') || name === 'tsconfig.json' || name === 'package-lock.json') return;
+        if (name !== 'README.md' && !isAppearanceFilePath(name) && !isAppearanceAssetPath(name) && !isWallpaperVideoPath(name)) return;
+        const file = fs.lstatSync(path.join(root, name), { throwIfNoEntry: false });
+        if (file?.isFile()) latest = Math.max(latest, file.mtimeMs);
+      });
+    } catch { /* Keep partial results for unreadable or unfinished projects. */ }
+    return latest;
   }
 
   private readProject(directory: string, { importedVideos, diagnoseShell = false }: {
@@ -856,9 +859,7 @@ export class LocalAppearanceStore {
     const drafts = fs
       .readdirSync(this.location('.drafts'), { withFileTypes: true })
       .filter((item) => item.isDirectory() && validId(item.name))
-      .map(({ name: id }) => ({
-        id, directory: this.location(this.draft(id)), ...this.projectInfo(this.draft(id)),
-      }));
+      .map(({ name }) => this.draftInfo(name));
     const active = profiles.find(profile => profile.id === index.activeId);
     const baseId = (active && !active.shell ? active : profiles.find(p => p.id === index.baseId && !p.shell))?.id ?? null;
     const activeId = active?.id ?? baseId;
@@ -909,7 +910,7 @@ export class LocalAppearanceStore {
     // Widget drafts may omit theme styling. Validate all explicit fields as usual.
     return parseAppearanceProfile(this.appearanceDefaults && value?.shell ? { ...this.appearanceDefaults, ...value } : value);
   }
-  writeDraft(profile: AppearanceProfile): LocalAppearanceSnapshot {
+  writeDraft(profile: AppearanceProfile) {
     profile = this.parseProject(profile);
     const staging = '.editing/' + randomUUID();
     this.writeProject(staging, profile);
@@ -927,7 +928,6 @@ export class LocalAppearanceStore {
       if (exists) fs.renameSync(this.location(backup), this.location(draft));
       throw error;
     }
-    return this.load();
   }
   private projectFiles(profile: AppearanceProfile) {
     const files = new Set(['theme.json', ...Object.keys(profile.shell?.files ?? {}), ...Object.keys(profile.shell?.assets ?? {})]);
@@ -1132,7 +1132,10 @@ export class LocalAppearanceStore {
         name: saved && draft.name !== saved.name ? draft.name : copy.name });
       if (this.libraryState(profile.id).token !== update.token) throw Error('appearance_conflict');
     }
-    if (!saved || draftOnly) return this.writeDraft(profile);
+    if (!saved || draftOnly) {
+      this.writeDraft(profile);
+      return this.load();
+    }
     return this.save(profile, apply, false, true);
   }
   save(profile: AppearanceProfile, apply: boolean, keepShell = false, replaceDraft = false): LocalAppearanceSnapshot {
@@ -1232,13 +1235,38 @@ export class LocalAppearanceStore {
   wasDeleted(id: string): boolean {
     return this.index().deletedIds?.includes(id) ?? false;
   }
-  watch(callback: () => void) {
+  private draftInfo(id: string) {
+    const folder = this.draft(id);
+    return { id, directory: this.location(folder), ...this.projectInfo(folder) };
+  }
+  findDraft(id: string) {
+    try {
+      const draft = this.draftInfo(id);
+      if (fs.lstatSync(draft.directory, { throwIfNoEntry: false })?.isDirectory()) return draft;
+    } catch { /* Removed, replaced or no longer safe to read. */ }
+  }
+  draftChanges(ids: string[]): DraftChanges {
+    return { directory: this.directory, changes: ids.map(id => ({ id, draft: this.findDraft(id) })) };
+  }
+  watch(callback: (ids?: string[]) => void) {
     let timeout: ReturnType<typeof setTimeout> | undefined;
-    const watcher = fs.watch(this.location('.drafts'), { recursive: true }, () => {
+    const changed = new Set<string>();
+    let unknown = false;
+    const flush = () => {
+      const ids = unknown ? undefined : [...changed];
+      changed.clear();
+      unknown = false;
+      callback(ids);
+    };
+    const watcher = fs.watch(this.location('.drafts'), { recursive: true }, (_, filename) => {
+      const id = filename?.split(/[\\/]/, 1)[0];
+      if (!id) unknown = true;
+      else if (validId(id)) changed.add(id);
+      else return;
       clearTimeout(timeout);
-      timeout = setTimeout(callback, 180);
+      timeout = setTimeout(flush, 180);
     });
-    watcher.on('error', callback);
+    watcher.on('error', () => { clearTimeout(timeout); unknown = true; flush(); });
     return () => {
       clearTimeout(timeout);
       watcher.close();

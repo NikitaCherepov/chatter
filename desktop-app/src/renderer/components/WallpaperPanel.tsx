@@ -8,7 +8,7 @@ import { formatSize } from '../lib/attachment-files';
 import { useThemeLibrary } from '../lib/theme-library';
 import { DesktopContext } from './DesktopLayer';
 import { getPauseWallpaperFullscreen, saveAppLocalSetting, subscribeAppSettings } from '../lib/app-settings';
-import Checkbox from './Checkbox';
+import switches from './MemoryPopover.module.scss';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { Loader } from './Loader';
@@ -211,12 +211,17 @@ export default function WallpaperPanel() {
               </button>;
             })}
           </div>
-          <div className={s.pause}>
-            <Checkbox checked={pause} label={t('desktopWallpaper.pauseFullscreen')} onChange={value => {
-              try { saveAppLocalSetting('pauseWallpaperFullscreen', value); }
-              catch { setError(t('common.error')); }
-            }} />
-            <p className={s.hint} role="status">{t(paused ? 'desktopWallpaper.paused' : 'desktopWallpaper.pauseHelp')}</p>
+          <div className={rows.row}>
+            <div className={rows.text}>
+              <span className={rows.label} id="wallpaper-pause-label">{t('desktopWallpaper.pauseFullscreen')}</span>
+              <p id="wallpaper-pause-help" role="status">{t(paused ? 'desktopWallpaper.paused' : 'desktopWallpaper.pauseHelp')}</p>
+            </div>
+            <button type="button" role="switch" aria-checked={pause} aria-labelledby="wallpaper-pause-label"
+              aria-describedby="wallpaper-pause-help" className={`${switches.toggle} ${pause ? switches.toggleActive : ''}`}
+              onClick={() => {
+                try { saveAppLocalSetting('pauseWallpaperFullscreen', !pause); }
+                catch { setError(t('common.error')); }
+              }}><span /></button>
           </div>
           {unavailable && <div className={gallery.libraryInfo} role="alert">
             <p className={s.error}>{t('desktopWallpaper.unavailable')}</p>

@@ -15,6 +15,7 @@ import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
 import { createBehavior, type BehaviorOptions } from './behavior';
 import { useComputeWorker } from './compute-worker';
+import { wallpaperClock } from './wallpaper-clock';
 
 // Runs only in the opaque-origin effect frame. The parent owns the scene.
 const observers = new Set<() => void>();
@@ -362,6 +363,7 @@ window.addEventListener('message', async event => {
   window.addEventListener('error', e => report(e.error || e.message));
   window.addEventListener('unhandledrejection', e => report(e.reason));
   const { code, layer, initial, images, libraries = [], runtime, tools } = event.data;
+  const clock = event.data.wallpaper ? wallpaperClock() : undefined;
   const controlsWorld = runtime && layer === 'WindowOverlay' && event.data.controller !== false;
   const sdk = effectSdk(port, !!controlsWorld && tools, initial.visible || !!initial.widgetVisible);
   const control = controlsWorld ? controller(port, event.data.targets ?? [], sdk) : undefined;
@@ -387,6 +389,15 @@ window.addEventListener('message', async event => {
     Attached, toWindow, toLocal, toScreen, fromScreen, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
   layoutScene = scene = initial;
   port.onmessage = ({ data }) => {
+    if (clock && typeof data.wallpaperPaused === 'boolean') {
+      clock.setPaused(data.wallpaperPaused);
+      if (clock.paused) port.postMessage({ wallpaperHeld: true });
+      else {
+        for (const notify of observers) notify();
+        requestFrame();
+      }
+      return;
+    }
     if (data.sdk) return sdk?.receive(data.sdk, data.value);
     if (data.layerEvent || data.emitted) return events?.receive(data);
     if (data.interaction) return interact.receive(data.interaction);
@@ -407,6 +418,7 @@ window.addEventListener('message', async event => {
     }
     if (data.visible !== undefined || data.widgetVisible !== undefined)
       sdk?.receive('visible', scene.visible || !!scene.widgetVisible);
+    if (clock?.paused) return;
     if (!scene.visible && !scene.keepAlive) {
       cancelAnimationFrame(frame);
       frame = last = 0;

@@ -37,7 +37,7 @@ export async function importVideo(file: string, asset: (name: string) => string)
 }
 
 // Drafts and ZIP imports use the synchronous project reader. Bound the scratch buffer.
-export function cacheVideo(file: string, asset: (name: string) => string) {
+export function cacheVideo(file: string, asset?: (name: string) => string) {
   const { ext, size } = videoInfo(file);
   const fd = fs.openSync(file, 'r');
   const hash = createHash('sha256');
@@ -51,7 +51,7 @@ export function cacheVideo(file: string, asset: (name: string) => string) {
     }
   } finally { fs.closeSync(fd); }
   const name = hash.digest('hex') + ext;
-  if (!fs.existsSync(asset(name))) fs.copyFileSync(file, asset(name), fs.constants.COPYFILE_EXCL);
+  if (asset && !fs.existsSync(asset(name))) fs.copyFileSync(file, asset(name), fs.constants.COPYFILE_EXCL);
   return name;
 }
 

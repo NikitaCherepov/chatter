@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
+import { deliverComputeResult } from './wallpaper-clock';
 
 // The effect compiler has already stripped TypeScript. Only the function body
 // travels to the worker, never the component's scope or its host connections.
@@ -58,12 +59,12 @@ export function useComputeWorker<Input, Output>(
             if (worker) fail(new Error(event.message || 'Worker failed'));
           };
           worker.onmessageerror = () => { if (worker) fail(new Error('Invalid worker result')); };
-          worker.onmessage = ({ data }) => {
+          worker.onmessage = ({ data }) => deliverComputeResult(() => {
             if (!worker) return;
             busy = false;
             if ('error' in data) fail(new Error(data.error));
             else callbacks.current.onResult(data.value);
-          };
+          });
         }
         busy = true;
         worker.postMessage(input, transfer);

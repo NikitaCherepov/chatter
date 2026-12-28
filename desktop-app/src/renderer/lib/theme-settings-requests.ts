@@ -175,8 +175,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
           }
         } guard();
         if (operation === 'checkTheme') return { result: { valid: true, id: profile.id, diagnostics: [] } };
-        if (operation === 'writeDraft') { await localAppearance('write-draft', { profile }); guard(); return { result: { written: true, id: profile.id },
-          afterReply: () => { if (current()) void client.invalidateQueries({ queryKey: ['appearance'] }); } }; }
+        if (operation === 'writeDraft') { await localAppearance('write-draft', { profile }); guard(); return { result: { written: true, id: profile.id } }; }
         const snapshot = await updateAppearance({ action: 'save', profile, apply: params.apply === true });
         if (current() && operationCurrent()) observedThemeRevision = snapshot.appearance.revision;
         return { result: { saved: true, id: profile.id, activeId: snapshot.appearance.activeId }, afterReply: () => { if (current()) client.setQueryData(['appearance'], snapshot); } };
@@ -184,7 +183,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
       if (operation === 'importTheme') {
         const profile = params.format === 'zip' ? parseAppearanceProfile(await localAppearance('import-bundle', { data: decode(String(params.content)) }))
           : { ...parseAppearanceProfile(JSON.parse(String(params.content).replace(/^\uFEFF/, ''))), id: crypto.randomUUID(), revision: 0 };
-        guard(); await localAppearance('write-draft', { profile }); guard(); return { result: { profile }, afterReply: () => { if (current()) void client.invalidateQueries({ queryKey: ['appearance'] }); } };
+        guard(); await localAppearance('write-draft', { profile }); guard(); return { result: { profile } };
       }
       const snapshot = await themes(guard), id = params.id as string;
       const profile = snapshot.appearance.profiles.find(theme => theme.id === id);
@@ -196,8 +195,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
           afterReply: operation === 'retryThemeMigration' ? () => { if (current()) client.setQueryData(['appearance'], data); } : undefined };
       }
       if (operation === 'getTheme') { if (!profile) throw new Error('appearance_not_found'); observedThemeRevision = snapshot.appearance.revision; return { result: { profile } }; }
-      if (operation === 'prepareDraft') { await localAppearance('prepare', { id, project: params.project === true }); guard(); return { result: { prepared: true, id },
-        afterReply: () => { if (current()) void client.invalidateQueries({ queryKey: ['appearance'] }); } }; }
+      if (operation === 'prepareDraft') { await localAppearance('prepare', { id, project: params.project === true }); guard(); return { result: { prepared: true, id } }; }
       if (operation === 'openThemeFiles') {
         if (id && !draftExists) throw new Error('appearance_not_found');
         await localAppearance('open', id ? { id } : {}); guard(); return { result: { opened: true } };

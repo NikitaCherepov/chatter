@@ -20,6 +20,7 @@ let dragId = 0;
 let windowVisible = true;
 ipcRenderer.on('window:visibility', (_, visible: boolean) => { windowVisible = visible; });
 contextBridge.exposeInMainWorld('electronAPI', {
+  wallpaperFrame: (name: string) => ipcRenderer.invoke('effects:wallpaper-frame', name),
   effectScreenSession: (token: string, mode: string, controllers?: string[]) =>
     ipcRenderer.invoke('effects:screen-session', token, mode, controllers),
   controlEffectWindow: (token: string, id: number, command: import('./effect-window-command').WindowCommand) =>
@@ -140,8 +141,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onWidgetsChanged:(callback:()=>void)=>{const listener=()=>callback();ipcRenderer.on('widgets:changed',listener);return()=>ipcRenderer.removeListener('widgets:changed',listener);},
   inspectUi: (scope: string, payload: unknown) => ipcRenderer.invoke('ui-inspection:command', scope, payload),
   localAppearance: (payload: unknown) => ipcRenderer.invoke('themes:manage', payload),
-  onLocalAppearanceChanged: (callback: () => void) => {
-    const listener = () => callback();
+  onLocalAppearanceChanged: (callback: (change?: import('./local-appearance').DraftChanges) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, change?: import('./local-appearance').DraftChanges) => callback(change);
     ipcRenderer.on('themes:changed', listener);
     return () => ipcRenderer.removeListener('themes:changed', listener);
   },

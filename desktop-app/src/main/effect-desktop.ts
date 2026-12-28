@@ -1,6 +1,7 @@
 import { screen, type BrowserWindow, type Rectangle, type WindowOpenHandlerResponse } from 'electron';
 import type { WidgetIdentity, WidgetSceneData } from './widget-native-tools-types';
 import { parseWindowCommand } from './effect-window-command';
+import { capturePreviewFrame } from './preview-capture';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
@@ -126,6 +127,17 @@ export class EffectDesktop {
     if (!this.token || (widgets ? process.platform !== 'win32' : !this.enabled)) return;
     const prefix = widgets ? widgetPrefix : name.startsWith(wallpaperPrefix) ? wallpaperPrefix : portalPrefix;
     return screen.getAllDisplays().find(d => name === prefix + this.token + '-' + d.id);
+  }
+
+  async wallpaperFrame(name: string) {
+    if (typeof name !== 'string' || !name.startsWith(wallpaperPrefix) || !this.display(name)) return;
+    const win = this.portals.get(name);
+    if (!win || win.isDestroyed()) return;
+    // Capture only our own wallpaper even when the desktop is fully covered.
+    const image = await capturePreviewFrame(win.webContents, () => !win.isDestroyed() && win === this.portals.get(name));
+    if (!image) return;
+    const scaleFactor = image.getScaleFactors()[0] || 1;
+    return { ...image.getSize(scaleFactor), pixels: image.toBitmap({ scaleFactor }) };
   }
 
   portal(name: string): WindowOpenHandlerResponse | undefined {

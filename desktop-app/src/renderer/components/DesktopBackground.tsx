@@ -1,4 +1,5 @@
-import { useContext, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { holdWallpaperFrame } from '../lib/wallpaper-frame';
 import { useAppearance } from '../lib/appearance-service';
 import { APPEARANCE_STYLE_EVENT, getAppearancePreview, visibleAppearance } from '../lib/appearance-runtime';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
@@ -18,16 +19,40 @@ function subscribe(listener: () => void) {
 }
 
 function MediaBackground({ profile }: { profile: AppearanceProfile }) {
-  const { t } = useTranslation();
   const client = useMemo(() => ({ controllerToken: 'effect:' + crypto.randomUUID(), setScreens() {} }), []);
+  return <DesktopLayer client={client} desktop layers={wallpaper}>{() =>
+    <MediaDisplay key={profile.background.image} profile={profile} />}</DesktopLayer>;
+}
+
+function MediaDisplay({ profile }: { profile: AppearanceProfile }) {
+  const { t } = useTranslation();
+  const desktop = useContext(DesktopContext)!;
+  const paused = useSyncExternalStore(desktop.subscribe, desktop.wallpaperPaused);
+  const video = useRef<HTMLVideoElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
   const { image, position, type } = profile.background;
+  useLayoutEffect(() => {
+    // A paused video already holds its exact decoded frame, including on seek.
+    if (video.current) {
+      if (paused) video.current.pause();
+      else void video.current.play().catch(() => {});
+      return;
+    }
+    const img = picture.current;
+    if (!paused || !img) return;
+    let release: (() => void) | undefined;
+    const hold = () => { release = holdWallpaperFrame(img); };
+    if (img.complete) hold();
+    else img.addEventListener('load', hold, { once: true });
+    return () => { img.removeEventListener('load', hold); release?.(); };
+  }, [paused, type, position]);
   const props = {
     src: image, style: { display: 'block', width: '100%', height: '100%', objectFit: 'cover' as const, objectPosition: position },
     onError: () => toast.error(t('desktopWallpaper.mediaError'), { id: 'desktop-media' }),
   };
-  return <DesktopLayer client={client} desktop layers={wallpaper}>{() => type === 'video'
-    ? <video key={image} {...props} muted autoPlay loop playsInline disablePictureInPicture />
-    : <img {...props} alt="" />}</DesktopLayer>;
+  return type === 'video'
+    ? <video ref={video} {...props} muted preload="auto" loop playsInline disablePictureInPicture />
+    : <img ref={picture} {...props} alt="" />;
 }
 
 export function DesktopBackground({ scope, shell, children }: { scope: string | null; shell: boolean; children: ReactNode }) {

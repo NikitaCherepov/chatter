@@ -42,10 +42,6 @@
   overflow-wrap: anywhere;
 }
 .error { color: var(--danger, var(--text-primary)); }
-.pause {
-  margin-block: 16px;
-  .hint { margin: 4px 0 0; }
-}
 .library .controls > button:not([popovertarget]) {
   padding-inline: calc(7px * var(--appearance-density, 1));
 }

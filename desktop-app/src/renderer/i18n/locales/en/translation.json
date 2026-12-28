@@ -2,8 +2,8 @@
   "desktopWallpaper": {
     "pausedLabel": "Paused",
     "pauseFullscreen": "Pause wallpapers for maximized windows",
-    "pauseHelp": "A maximized or fullscreen window on any display stops wallpapers on all displays. They restart automatically when the last one leaves that mode.",
-    "paused": "Wallpapers paused on all displays. Restore or minimize maximized and fullscreen windows to resume.",
+    "pauseHelp": "When a window is maximized or fullscreen on any display, wallpapers on all displays hold their last frame.",
+    "paused": "All displays are showing the last frame. Playback resumes when no window is maximized or fullscreen.",
     "catalogHint": "Wallpapers are saved under Local. You choose when to apply and update them.",
     "shareHelp": "The saved wallpaper, including its code and assets, will be uploaded to the server. Drafts stay on this device.",
     "auto": "From extensions",

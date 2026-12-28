@@ -60,6 +60,30 @@ test('a passive wallpaper keeps its controller alive without hiding local object
   assert.deepEqual(messages.filter(m => 'desktop' in m).map(m => m.desktop), [true, false]);
 });
 
+test('a paused wallpaper catches up once while its sibling overlay keeps receiving snapshots', () => {
+  const { effectRuntime } = createRequire(import.meta.url)('../src/renderer/lib/native-effect-runtime');
+  const runtime = effectRuntime({}, {});
+  const background = [], overlay = [];
+  function connect(surface, layer, received) {
+    const port = { postMessage: m => { if (m.snapshot) received.push(m.snapshot); } };
+    runtime.mount(surface, [layer]);
+    runtime.connect(port, surface, layer);
+    return port;
+  }
+  const owner = connect(1, 'WindowOverlay', []);
+  const wallpaper = connect(2, 'DesktopWallpaper', background);
+  connect(3, 'DesktopOverlay', overlay);
+  runtime.publish(owner, '1');
+  runtime.setWallpaperPaused(wallpaper, true);
+  runtime.publish(owner, '2');
+  runtime.publish(owner, '3');
+  assert.deepEqual(background, ['1']);
+  assert.deepEqual(overlay, ['1', '2', '3']);
+  runtime.setWallpaperPaused(wallpaper, false);
+  runtime.publish(owner, '4');
+  assert.deepEqual(background, ['1', '3', '4']);
+});
+
 test('desktop clients share a lazy session and only authorized clients see desktop windows', async () => {
   let receive, subscriptions = 0, opened = 0, closed = 0;
   const calls = [];
@@ -128,25 +152,27 @@ test('desktop clients share a lazy session and only authorized clients see deskt
   runtime.setPauseWallpaperFullscreen(true);
   await Promise.resolve();
   assert.equal(runtime.wallpaperPaused(), true);
-  assert.deepEqual(layers(), ['DesktopOverlay']);
+  assert.deepEqual(layers(), withWallpaper);
+  assert.equal(runtime.snapshot()[1].host, normal[1].host);
   assert.equal(runtime.snapshot()[0].host, overlay);
   receive({ ...frame, wallpaperCovered: false });
   assert.equal(runtime.wallpaperPaused(), false);
   assert.deepEqual(layers(), withWallpaper);
+  assert.equal(runtime.snapshot()[1].host, normal[1].host);
   assert.equal(runtime.snapshot()[0].host, overlay);
   receive({ ...frame, wallpaperCovered: true });
   detach();
   await Promise.resolve();
-  assert.equal(closed, 5);
+  assert.equal(closed, 4);
   assert.equal(runtime.wallpaperPaused(), false);
   assert.equal(subscriptions, 1);
   receive(frame); // Last desktop frame still in transit after switching to workspace only.
-  assert.equal(opened, 5);
+  assert.equal(opened, 4);
   local.detach();
   assert.equal(subscriptions, 0);
   assert.deepEqual(calls.at(-1), [token, 'stop']);
   receive(frame);
-  assert.equal(opened, 5);
+  assert.equal(opened, 4);
 });
 
 test('a down delivered to Chatter hits the attached display zone once without a prior hover', () => {
