@@ -9,16 +9,20 @@ export const EFFECT_SCHEME = 'chatter-effect';
 let runtime: string | undefined;
 
 // Only the bundled renderer is served here. No theme data, Chatter preload or shell bridge.
+const effectUrl = /^chatter-effect:\/\/(fx-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.invalid)\/(?:_library\/(three|motion|gsap)\.js)?$/;
+export function isEffectUrl(url: string) { return effectUrl.test(url); }
+
 export function effectDocument(url: string) {
-  const library = /^chatter-effect:\/\/layer\/_library\/(three|motion|gsap)\.js$/.exec(url);
+  const match = effectUrl.exec(url);
+  if (!match) return new Response(null, { status: 404 });
+  const [, host, library] = match;
   if (library) {
     try {
-      return new Response(readFileSync(join(__dirname, '../theme-libraries', library[1] + '.js'), 'utf8'), {
+      return new Response(readFileSync(join(__dirname, '../theme-libraries', library + '.js'), 'utf8'), {
         headers: { 'Content-Type': 'text/javascript', 'X-Content-Type-Options': 'nosniff' },
       });
     } catch { return new Response(null, { status: 404 }); }
   }
-  if (url !== EFFECT_SCHEME + '://layer/') return new Response(null, { status: 404 });
   runtime ??= readFileSync(join(__dirname, '../theme-libraries/native-effect.js'), 'utf8')
     .replace(/<\/script/gi, '<\\/script');
   const nonce = randomBytes(18).toString('base64');
@@ -28,7 +32,7 @@ export function effectDocument(url: string) {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       // Local blob workers inherit this opaque frame's CSP, including default-src 'none' for connections.
-      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: chatter-effect://layer/_library/; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; base-uri 'none'; form-action 'none'`,
+      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: chatter-effect://${host}/_library/; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; base-uri 'none'; form-action 'none'`,
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), display-capture=(), autoplay=()',
     },
   });

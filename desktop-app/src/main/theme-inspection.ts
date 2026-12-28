@@ -7,7 +7,7 @@ import type { InspectionSurface } from './ui-inspection';
 import { widgetCaptureWindowOptions } from './widget-capture';
 import { InteractiveSample } from './interactive-sample';
 import { parseCustomToolRegistration } from './custom-tool-registration';
-import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-frame';
+import { compileEffect, EFFECT_SCHEME, effectDocument, isEffectUrl } from './native-effect-frame';
 
 // Run the same effect frames as the chat, with only draft assets and disposable SDK data.
 export async function inspectTheme(store: LocalAppearanceStore, profile: AppearanceProfile, dark: boolean,
@@ -37,7 +37,7 @@ export async function inspectTheme(store: LocalAppearanceStore, profile: Appeara
     const local = origin === 'null' ? target.protocol === 'file:' : target.origin === origin ||
       (target.protocol === 'ws:' && 'http://' + target.host === origin && target.pathname === '/');
     callback({ cancel: !(local || target.protocol === 'data:' || target.protocol === 'blob:' ||
-      (program && target.protocol === EFFECT_SCHEME + ':' && target.host === 'layer') ||
+      (program && isEffectUrl(url)) ||
       (target.protocol === 'chatter-theme:' && resources.has(url))) });
   });
   session.protocol.handle('chatter-theme', request => appearanceImageResponse(request,

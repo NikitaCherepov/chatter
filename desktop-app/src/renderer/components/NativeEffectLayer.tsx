@@ -14,6 +14,7 @@ import { localAppearance } from '../lib/appearance-service';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
 import { subscribeWidgetViews } from '../lib/widget-runtime-view';
 import type { WorldObjects } from '../lib/world-objects';
+import { effectSite } from '../lib/effect-site';
 import { observeEffect, recordEffect } from '../lib/effect-metrics';
 import { subscribeEffectScene, type Scene, type EffectOverlay } from '../lib/native-effect-scene';
 import { effectRuntime } from '../lib/native-effect-runtime';
@@ -38,6 +39,7 @@ type Channel = {
   tools?: ReturnType<typeof connectEffectTools>;
   sdk?: ReturnType<typeof connectEffectSdk>;
   objects?: ReturnType<WorldObjects['connect']>;
+  stopWatch?: () => void;
   stopMetrics?: () => void;
   stopTargets?: () => void;
 };
@@ -86,6 +88,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
   const runtime = program && prepared?.runtime;
+  const site = program ? effectSite(runtime || widget || program) : undefined;
+  const src = useSyncExternalStore(site?.subscribe ?? idle, () => site?.snapshot());
   const key = wallpaperScope ?? actions;
   const access = key && program?.sessions.get(key);
   const owner = overlay === 'WindowOverlay' && !detached ? access : undefined;
@@ -147,7 +151,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       port.postMessage(patch);
     }
   }
-  function disconnect({ port, interaction, tools, sdk, objects, stopTargets, stopMetrics }: Channel) {
+  function disconnect({ port, interaction, tools, sdk, objects, stopTargets, stopMetrics, stopWatch }: Channel) {
+    stopWatch?.();
     stopMetrics?.();
     objects?.dispose();
     stopTargets?.();
@@ -302,16 +307,26 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     if (wallpaperView || dedicated) setPlayback(undefined);
     channels.current.forEach(disconnect);
     channels.current.clear();
+  }, [program, overlay, permitted, painting, src]);
+  // A new process reconnects to the existing surface and needs its latest geometry.
+  useLayoutEffect(() => () => {
     Object.assign(scene.current, { visible: false, anchors: [], cursor: null });
   }, [program, overlay, permitted, painting]);
   function connect(frame: HTMLIFrameElement, layer: string) {
-    if (!program) return;
+    if (!program || !site || !src || src !== site.snapshot() || !frame.isConnected) return;
     frame.removeAttribute('data-visiting-settings');
     const previous = channels.current.get(frame);
     if (previous) disconnect(previous);
     const { port1, port2 } = new MessageChannel();
     const channel: Channel = { port: port1, stopMetrics: observeEffect(port1) };
     channels.current.set(frame, channel);
+    channel.stopWatch = site.watch(port1, () => {
+      const reason = t(widget ? 'widgets.stopped' : 'appearance.failure.reason.unresponsive');
+      inspection?.failed(reason);
+      toast.error(profile.name + ' · ' + reason, {
+        duration: Infinity, action: { label: t('common.tryAgain'), onClick: site.retry },
+      });
+    });
     if (display && desktop && layer !== 'DesktopWallpaper') channel.interaction = effectInteraction(frame, scene.current, port1, desktop.input);
     const isController = !!runtime && layer === 'WindowOverlay';
     const tools = isController && !!actions;
@@ -331,6 +346,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       });
     }
     port1.onmessage = ({ data }) => {
+      if (data?.alive !== undefined) return site.alive(port1, data.alive);
       if (data?.metrics) return recordEffect(port1, profile.name + ' · ' + layer + (display ? ' #' + display.id : ''), data.metrics);
       if (data?.sdk && sdkActions) {
         channel.sdk ??= connectEffectSdk(port1, sdkActions, widget ? 'widget:' + widget.instanceId : profile.id, scene.current, access, runtime);
@@ -408,14 +424,14 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       onCancel={() => owner.decide(permission.kind, false)} onConfirm={() => owner.decide(permission.kind, true)}
     />, document.body)}
     <div ref={marker} hidden data-decoration-wallpaper={observing ? '' : undefined} />
-    {running && layers.map(layer => {
+    {running && src && layers.map(layer => {
       const element = (
-        <iframe key={layer} className={s.layer} data-effect-layer={layer} data-widget-effect={widget?.instanceId} aria-hidden="true" inert tabIndex={-1}
+        <iframe key={src + layer} className={s.layer} data-effect-layer={layer} data-widget-effect={widget?.instanceId} aria-hidden="true" inert tabIndex={-1}
           // A display:none iframe cannot drive SharedRuntime's requestAnimationFrame.
           style={(wallpaperScope || wallpaperPreview) && layer === 'WindowOverlay' ? { width: 1, height: 1, opacity: 0 } : display || wallpaperPreview ? { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
             background: 'transparent', pointerEvents: 'none' } : undefined}
           name={detached ? 'chatter-detached-effect' : undefined}
-          sandbox="allow-scripts" referrerPolicy="no-referrer" src="chatter-effect://layer/"
+          sandbox="allow-scripts" referrerPolicy="no-referrer" src={src}
           onLoad={event => connect(event.currentTarget, layer)} />
       );
       if (layer !== 'ContentOverlay') return element;

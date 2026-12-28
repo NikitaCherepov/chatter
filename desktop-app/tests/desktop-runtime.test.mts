@@ -210,3 +210,35 @@ test('a down delivered to Chatter hits the attached display zone once without a 
   assert.equal(runtime.input.attached.size, 0);
   detach();
 });
+
+test('layers share one site per extension, recover together and reject stale replies', () => {
+  const { effectSite } = createRequire(import.meta.url)('../src/renderer/lib/effect-site');
+  const { isEffectUrl } = createRequire(import.meta.url)('../src/main/native-effect-frame');
+  const owner = {}, site = effectSite(owner), first = site.snapshot();
+  assert.equal(effectSite(owner), site);
+  assert.notEqual(effectSite({}).snapshot(), first);
+  assert(isEffectUrl(first) && isEffectUrl(first + '_library/three.js'));
+  assert(!isEffectUrl(first + 'other.js') && !isEffectUrl('chatter-effect://other/'));
+  const original = globalThis.window;
+  let tick, stopped = 0;
+  globalThis.window = { setInterval(fn) { tick = fn; return 1; }, clearInterval() { tick = undefined; } };
+  try {
+    const port = { postMessage() {} };
+    const close = site.watch(port, () => stopped++);
+    for (let i = 0; i < 5; i++) tick();
+    assert(site.snapshot() && site.snapshot() !== first);
+    assert.equal(stopped, 0);
+    const next = { postMessage() {} };
+    site.watch(next, () => stopped++);
+    close();
+    for (let i = 0; i < 5; i++) { tick(); site.alive(port, 5 + i); }
+    assert.equal(stopped, 1);
+    assert.equal(site.snapshot(), '');
+    assert.equal(tick, undefined);
+    site.retry();
+    assert(isEffectUrl(site.snapshot()));
+  } finally {
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  }
+});

@@ -394,6 +394,7 @@ window.addEventListener('message', async event => {
     Attached, toWindow, toLocal, toScreen, fromScreen, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
   layoutScene = scene = initial;
   port.onmessage = ({ data }) => {
+    if (typeof data.probe === 'number') return port.postMessage({ alive: data.probe });
     if (typeof data.measureEffects === 'boolean') return measureEffects(data.measureEffects ? port : undefined);
     if (clock && typeof data.wallpaperPaused === 'boolean') {
       clock.setPaused(data.wallpaperPaused);
