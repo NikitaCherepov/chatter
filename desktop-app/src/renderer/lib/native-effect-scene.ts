@@ -307,6 +307,26 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
     const { type, role, duration, delay } = (e as CustomEvent<MessageEffect>).detail;
     emit({ kind: 'message', type, role, duration, delay, anchor: measure(target, box, r) });
   }
+  // Wallpaper geometry comes from the display (or the preview frame). Reuse
+  // the scene's frame-coalesced cursor and velocity, without observing the UI.
+  host.addEventListener('pointermove', move);
+  host.addEventListener('pointerleave', leave);
+  win.addEventListener('blur', leave);
+  function stopCursor() {
+    win.cancelAnimationFrame(raf);
+    host.removeEventListener('pointermove', move);
+    host.removeEventListener('pointerleave', leave);
+    win.removeEventListener('blur', leave);
+  }
+  if (overlay === 'DesktopWallpaper') {
+    visible = true;
+    dirty = false;
+    reduced.addEventListener('change', leave);
+    return { subscribers, get latest() { return latest; }, bindMessages, stop() {
+      reduced.removeEventListener('change', leave);
+      stopCursor();
+    } };
+  }
   const resize = new ResizeObserver(entries => {
     if (content && viewport) {
       // Extend across the gutters without changing the scrollable range.
@@ -366,11 +386,8 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
   workspace?.addEventListener('scroll', geometry);
   if (!windowLayer) host.addEventListener(MESSAGE_EFFECT, message);
   host.addEventListener('scroll', scroll, true);
-  host.addEventListener('pointermove', move);
-  host.addEventListener('pointerleave', leave);
-  win.addEventListener('blur', leave);
   function stop() {
-    win.cancelAnimationFrame(raf);
+    stopCursor();
     resize.disconnect();
     workspace?.removeEventListener('scroll', geometry);
     changes.disconnect();
@@ -384,9 +401,6 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
     for (const name of presses) host.removeEventListener(name, press, true);
     host.removeEventListener(MESSAGE_EFFECT, message);
     host.removeEventListener('scroll', scroll, true);
-    host.removeEventListener('pointermove', move);
-    host.removeEventListener('pointerleave', leave);
-    win.removeEventListener('blur', leave);
   }
   return { subscribers, get latest() { return latest; }, bindMessages, stop };
 }

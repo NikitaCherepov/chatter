@@ -27,7 +27,7 @@
     "mediaError": "Não foi possível abrir o papel de parede. Confira o formato e o conteúdo do arquivo.",
     "unsupported": "Os papéis de parede estão disponíveis no Chatter para Windows.",
     "accessTitle": "Permitir papel de parede?",
-    "accessText": "“{{name}}” pode desenhar atrás dos ícones do Windows e usar as dimensões das telas.",
+    "accessText": "“{{name}}” pode desenhar atrás dos ícones do Windows, usar as dimensões das telas e acompanhar o cursor. Os cliques passam pelo papel de parede.",
     "permission": "Esse código exige acesso à área de trabalho. Você pode ativá-lo em Permissões.",
     "unavailable": "O Windows não conseguiu criar uma camada de fundo atrás dos ícones da área de trabalho. Selecione o papel de parede novamente.",
     "busy": "Carregando papel de parede…",

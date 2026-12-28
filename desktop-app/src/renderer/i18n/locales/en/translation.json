@@ -27,7 +27,7 @@
     "mediaError": "Unable to open the wallpaper. Check the file format and contents.",
     "unsupported": "Desktop wallpapers are available in Chatter for Windows.",
     "accessTitle": "Allow desktop wallpaper?",
-    "accessText": "“{{name}}” can draw behind the Windows icons and use display dimensions.",
+    "accessText": "“{{name}}” can draw behind Windows icons, use display dimensions and follow the cursor. Clicks pass through the wallpaper.",
     "permission": "Running this code requires desktop access. You can enable it in Permissions.",
     "unavailable": "Windows could not provide a background layer behind the desktop icons. Try selecting the wallpaper again.",
     "busy": "Loading wallpaper…",

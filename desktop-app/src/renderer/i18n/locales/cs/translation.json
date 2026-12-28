@@ -27,7 +27,7 @@
     "mediaError": "Tapetu nelze otevřít. Zkontrolujte formát a obsah souboru.",
     "unsupported": "Tapety plochy jsou dostupné v aplikaci Chatter pro Windows.",
     "accessTitle": "Povolit tapetu plochy?",
-    "accessText": "„{{name}}“ může vykreslovat obsah za ikonami Windows a používat rozměry monitorů.",
+    "accessText": "„{{name}}“ může vykreslovat obsah za ikonami Windows, používat rozměry monitorů a sledovat polohu kurzoru. Kliknutí procházejí skrz tapetu.",
     "permission": "Tento kód potřebuje přístup k ploše. Povolte ho v sekci Oprávnění.",
     "unavailable": "Windows nemůže zobrazit pozadí za ikonami na ploše. Zkuste tapetu vybrat znovu.",
     "busy": "Načítání tapety…",

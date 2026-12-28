@@ -27,7 +27,7 @@
     "mediaError": "无法打开壁纸。请检查文件格式和内容。",
     "unsupported": "Windows 版 Chatter 支持桌面壁纸。",
     "accessTitle": "允许使用桌面壁纸吗？",
-    "accessText": "“{{name}}”可以在 Windows 图标后方绘制内容并使用屏幕尺寸。",
+    "accessText": "“{{name}}”可以在 Windows 图标后方绘制内容、使用屏幕尺寸并跟踪光标位置。壁纸不会拦截点击。",
     "permission": "运行此代码需要桌面访问权限。可在“权限”中启用。",
     "unavailable": "Windows 无法在桌面图标后方创建背景图层。请重新选择壁纸。",
     "busy": "正在加载壁纸…",

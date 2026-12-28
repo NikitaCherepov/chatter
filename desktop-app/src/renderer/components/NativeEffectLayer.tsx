@@ -210,6 +210,19 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     return () => { win.removeEventListener('resize', resize); motion.removeEventListener('change', resize); };
   }, [display, program, overlay]);
   useLayoutEffect(() => {
+    if (!program || !marker.current || !(wallpaperPreview || overlay === 'DesktopWallpaper')) return;
+    // The preview also hosts a hidden controller. Only the drawing frame sees motion.
+    const send = (data: unknown) => {
+      for (const [frame, { port }] of channels.current) {
+        if (frame.dataset.effectLayer === 'DesktopWallpaper') port.postMessage(data);
+      }
+    };
+    return subscribeEffectScene(marker.current.parentElement!, patch => {
+      scene.current.cursor = patch.cursor ?? null;
+      send(patch);
+    }, event => send({ event }), 'DesktopWallpaper');
+  }, [program, overlay, wallpaperPreview]);
+  useLayoutEffect(() => {
     if (!observing || !marker.current || wallpaperScope) return;
     if (wallpaperPreview && runtime) {
       const box = marker.current.parentElement!;

@@ -27,7 +27,7 @@
     "mediaError": "Impossibile aprire lo sfondo. Controlla il formato e il contenuto del file.",
     "unsupported": "Gli sfondi del desktop sono disponibili in Chatter per Windows.",
     "accessTitle": "Consentire lo sfondo del desktop?",
-    "accessText": "«{{name}}» può disegnare dietro le icone di Windows e usare le dimensioni degli schermi.",
+    "accessText": "«{{name}}» può disegnare dietro le icone di Windows, usare le dimensioni degli schermi e seguire il cursore. I clic attraversano lo sfondo.",
     "permission": "Questo codice richiede l’accesso al desktop. Puoi attivarlo in Autorizzazioni.",
     "unavailable": "Windows non ha potuto creare un livello di sfondo dietro le icone del desktop. Seleziona di nuovo lo sfondo.",
     "busy": "Caricamento dello sfondo…",

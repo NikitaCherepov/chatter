@@ -27,7 +27,7 @@
     "mediaError": "No se puede abrir el fondo. Comprueba el formato y el contenido del archivo.",
     "unsupported": "Los fondos de escritorio están disponibles en Chatter para Windows.",
     "accessTitle": "¿Permitir el fondo de escritorio?",
-    "accessText": "«{{name}}» podrá dibujar detrás de los iconos de Windows y usar las dimensiones de las pantallas.",
+    "accessText": "«{{name}}» podrá dibujar detrás de los iconos de Windows, usar las dimensiones de las pantallas y seguir el cursor. Los clics atraviesan el fondo.",
     "permission": "Este código requiere acceso al escritorio. Puedes activarlo en Permisos.",
     "unavailable": "Windows no pudo crear una capa de fondo detrás de los iconos del escritorio. Vuelve a seleccionar el fondo.",
     "busy": "Cargando fondo…",

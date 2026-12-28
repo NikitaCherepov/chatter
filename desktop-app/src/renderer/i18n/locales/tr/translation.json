@@ -27,7 +27,7 @@
     "mediaError": "Duvar kâğıdı açılamadı. Dosya biçimini ve içeriğini kontrol edin.",
     "unsupported": "Masaüstü duvar kâğıtları Windows için Chatter’da kullanılabilir.",
     "accessTitle": "Masaüstü duvar kâğıdına izin verilsin mi?",
-    "accessText": "“{{name}}” Windows simgelerinin arkasında çizim yapabilir ve ekran boyutlarını kullanabilir.",
+    "accessText": "“{{name}}” Windows simgelerinin arkasında çizim yapabilir, ekran boyutlarını kullanabilir ve imleci takip edebilir. Duvar kâğıdı tıklamaları engellemez.",
     "permission": "Bu kodu çalıştırmak için masaüstü erişimi gerekir. İzinler bölümünden etkinleştirebilirsiniz.",
     "unavailable": "Windows, masaüstü simgelerinin arkasında bir arka plan katmanı oluşturamadı. Duvar kâğıdını yeniden seçin.",
     "busy": "Duvar kâğıdı yükleniyor…",

@@ -27,7 +27,7 @@
     "mediaError": "Nie można otworzyć tapety. Sprawdź format i zawartość pliku.",
     "unsupported": "Tapety pulpitu są dostępne w aplikacji Chatter dla systemu Windows.",
     "accessTitle": "Zezwolić na tapetę pulpitu?",
-    "accessText": "„{{name}}” może rysować za ikonami systemu Windows i korzystać z wymiarów ekranów.",
+    "accessText": "„{{name}}” może rysować za ikonami systemu Windows, korzystać z wymiarów ekranów i śledzić położenie kursora. Tapeta przepuszcza kliknięcia.",
     "permission": "Ten kod wymaga dostępu do pulpitu. Możesz go włączyć w sekcji Uprawnienia.",
     "unavailable": "System Windows nie mógł utworzyć warstwy tła za ikonami pulpitu. Wybierz tapetę ponownie.",
     "busy": "Wczytywanie tapety…",

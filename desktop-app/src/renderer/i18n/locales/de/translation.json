@@ -27,7 +27,7 @@
     "mediaError": "Der Hintergrund kann nicht geöffnet werden. Prüfe Dateiformat und Inhalt.",
     "unsupported": "Desktophintergründe sind in Chatter für Windows verfügbar.",
     "accessTitle": "Desktophintergrund erlauben?",
-    "accessText": "„{{name}}“ darf hinter den Windows-Symbolen zeichnen und die Bildschirmmaße verwenden.",
+    "accessText": "„{{name}}“ darf hinter den Windows-Symbolen zeichnen, die Bildschirmmaße verwenden und der Maus folgen. Klicks werden durchgelassen.",
     "permission": "Dieser Code benötigt Zugriff auf den Desktop. Du kannst ihn unter „Berechtigungen“ erlauben.",
     "unavailable": "Windows konnte keine Hintergrundebene hinter den Desktopsymbolen bereitstellen. Wähle den Hintergrund erneut aus.",
     "busy": "Hintergrund wird geladen…",

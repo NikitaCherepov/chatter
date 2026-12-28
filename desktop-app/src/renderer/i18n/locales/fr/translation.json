@@ -27,7 +27,7 @@
     "mediaError": "Impossible d’ouvrir ce fond. Vérifiez le format et le contenu du fichier.",
     "unsupported": "Les fonds de bureau sont disponibles dans Chatter pour Windows.",
     "accessTitle": "Autoriser le fond du bureau ?",
-    "accessText": "« {{name}} » peut dessiner derrière les icônes Windows et utiliser les dimensions des écrans.",
+    "accessText": "« {{name}} » pourra dessiner derrière les icônes Windows, utiliser les dimensions des écrans et suivre le pointeur. Le fond laisse passer les clics.",
     "permission": "L’exécution de ce code nécessite un accès au bureau. Vous pouvez l’activer dans Autorisations.",
     "unavailable": "Windows n’a pas pu créer de calque derrière les icônes du bureau. Sélectionnez à nouveau le fond.",
     "busy": "Chargement du fond…",

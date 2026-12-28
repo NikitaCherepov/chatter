@@ -50,7 +50,7 @@ Add effects.tsx beside theme.json. For example, draw a sky with a slow glow that
       </div>
     }
 
-DesktopWallpaper is passive. Windows needs a compatible desktop host and the user grants desktop access for code. Use only DesktopWallpaper and optionally SharedRuntime for shared state. Use world.displays() there for display geometry and publish/useShared for a common clock or layout. Leave tools, navigation, window control and input out of wallpaper projects.
+DesktopWallpaper is click-through. Windows needs a compatible desktop host and the user grants desktop access for code. Use only DesktopWallpaper and optionally SharedRuntime for shared state. Use world.displays() there for display geometry and publish/useShared for a common clock or layout. Leave tools, navigation, window control and mouse capture out of wallpaper projects.
 
 Each display renders its full area. Read width and height from useScene(). For a panorama convert local coordinates with toScreen({x,y}) to account for scale and negative display origins. Cache static scenery, limit pixel density and keep reducedMotion frames still.
 
@@ -68,7 +68,14 @@ An ordinary theme can also export DesktopWallpaper from effects.tsx without the 
 
 ## Parallax and input
 
-For standalone parallax, animate several planes in DesktopWallpaper with a common clock. Shift distant scenery less than the foreground. The chat's parallax setting does not drive desktop layers. A standalone wallpaper has no pointer feed, click targets or window tracking.
+For cursor parallax, read useCursor() directly inside DesktopWallpaper. It returns local {x,y} or null before movement, on leave or with reduced motion. In the preview the coordinates are relative to the preview. usePointer(handler) receives only move and leave. Clicks go through to Windows. No overlay or hit target is needed.
 
-For reactive parallax use a running theme or widget that supplies the selected wallpaper. Read Chatter input in WindowOverlay. For desktop proximity, project the same SpatialObject in WindowOverlay and DesktopOverlay with depth="desktop", proximity and onProximity only. This keeps icons clickable. Pass events to SharedRuntime with emit/useEvent, publish a small offset there and read it with useShared() in DesktopWallpaper. Default to zero before the first snapshot. Never cover the screen with a hit target. If clicks are requested, only the small interactive controls should intercept them.
+    const { width, height } = useScene()
+    const p = useCursor()
+    const dx = p && width ? p.x / width - 0.5 : 0
+    const dy = p && height ? p.y / height - 0.5 : 0
+
+Shift distant scenery by dx * 8 and dy * 8 pixels and the foreground by dx * 32 and dy * 32. Leave a margin around each plane to hide its edges. The chat's parallax setting does not drive desktop layers.
+
+For interaction with a companion, use a running theme or widget that supplies the selected wallpaper. Read Chatter input in WindowOverlay. For desktop proximity, project the same SpatialObject in WindowOverlay and DesktopOverlay with depth="desktop", proximity and onProximity only. This keeps icons clickable. Pass events to SharedRuntime with emit/useEvent, publish a small offset there and read it with useShared() in DesktopWallpaper. Default to zero before the first snapshot. Never cover the screen with a hit target. If clicks are requested, only the small interactive controls should intercept them.
 `;

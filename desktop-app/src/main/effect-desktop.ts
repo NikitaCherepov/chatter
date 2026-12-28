@@ -79,7 +79,8 @@ export class EffectDesktop {
         }
       });
       if (wallpaper) {
-        child.setIgnoreMouseEvents(true);
+        // Forward motion only. Wallpaper windows are never hit or capture targets.
+        child.setIgnoreMouseEvents(true, { forward: true });
         void this.placeWallpaper(child, display, true);
         return;
       }
