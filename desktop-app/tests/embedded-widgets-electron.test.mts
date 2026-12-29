@@ -37,7 +37,10 @@ export function AgentControl({agent,run}) {
     {agent.result && <><Markdown messageId={1} content="**Ready**" /><MessageImages message={{id:1,images:[]}} /><MessageList conversation={chat} Message={Row}/></>}
   </section>;
 }`,
-    "App.tsx": `import {AgentControl} from './AgentControl';import React from 'react';import{defineWidget,useAgent,useClock,useThemeStorage,useWidget,assetSource,Button,Toggle,WidgetSurface,WidgetRow,WidgetMetric,Select}from'@chatter/ui';import{motion}from'framer-motion';import './styles.css';export default defineWidget({${controller},view({title,agent,run}){const[n,set,meta]=useThemeStorage('count',0),now=useClock(50),widget=useWidget(),[choice,setChoice]=React.useState('auto');if(widget?.instanceId==='select')return <Select className="selector" ariaLabel="Mode" value={choice} onChange={setChoice} options={[{value:'auto',label:'Auto'},{value:'blocked',label:'Unavailable',disabled:true},{value:'quiet',label:'Quiet'},{value:'high',label:'High'}]} />;return <motion.main><WidgetSurface title={title} actions={<Toggle label="Power" checked={n>0} onCheckedChange={()=>set(0)}/> }><WidgetRow><WidgetMetric label="Humidity" value={50} unit="%"/><Button variant="primary" className="counter" data-counter onClick={()=>set(x=>x+1)}>{meta.ready?n:'loading'}</Button></WidgetRow></WidgetSurface><div data-expansion style={{height:n>0?140:0}}/><output data-clock>{now.getTime()}</output><img data-asset src={assetSource('assets/pixel.png')}/><span data-layout>{widget?.layout.width}</span><div className="compact">Details</div>{widget?.instanceId==="b" && <AgentControl agent={agent} run={run}/>}</motion.main>}})`,
+    "App.tsx": `import {AgentControl} from './AgentControl';import React from 'react';import{defineWidget,useAgent,useClock,useProperties,useRegions,useThemeStorage,useWidget,assetSource,Button,Toggle,WidgetSurface,WidgetRow,WidgetMetric,Select}from'@chatter/ui';import{motion}from'framer-motion';import './styles.css';export default defineWidget({${controller},view({title,agent,run}){
+  useProperties({kind:'clock'});
+  useRegions([{id:'face',rect:{x:1,y:1,width:12,height:12}}]);
+  const[n,set,meta]=useThemeStorage('count',0),now=useClock(50),widget=useWidget(),[choice,setChoice]=React.useState('auto');if(widget?.instanceId==='select')return <Select className="selector" ariaLabel="Mode" value={choice} onChange={setChoice} options={[{value:'auto',label:'Auto'},{value:'blocked',label:'Unavailable',disabled:true},{value:'quiet',label:'Quiet'},{value:'high',label:'High'}]} />;return <motion.main><WidgetSurface title={title} actions={<Toggle label="Power" checked={n>0} onCheckedChange={()=>set(0)}/> }><WidgetRow><WidgetMetric label="Humidity" value={50} unit="%"/><Button variant="primary" className="counter" data-counter onClick={()=>set(x=>x+1)}>{meta.ready?n:'loading'}</Button></WidgetRow></WidgetSurface><div data-expansion style={{height:n>0?140:0}}/><output data-clock>{now.getTime()}</output><img data-asset src={assetSource('assets/pixel.png')}/><span data-layout>{widget?.layout.width}</span><div className="compact">Details</div>{widget?.instanceId==="b" && <AgentControl agent={agent} run={run}/>}</motion.main>}})`,
   },
 };
 fs.writeFileSync(
@@ -53,6 +56,18 @@ import { useAgent } from ${JSON.stringify(path.join(desktop, "src/interactive/ai
 import { layerEvents } from ${JSON.stringify(path.join(desktop, "src/interactive/layer-events.ts").replaceAll("\\", "/"))};
 import { widgetController } from ${JSON.stringify(path.join(desktop, "src/interactive/widget-definition.ts").replaceAll("\\", "/"))};
 const project=${JSON.stringify(project)};
+import { appendWidgetRegions } from ${JSON.stringify(path.join(desktop, "src/renderer/lib/widget-scene.ts").replaceAll("\\", "/"))};
+function SpanningCard(props) {
+  const [split, setSplit] = React.useState(false);
+  window.setSplit = setSplit;
+  return <EmbeddedWidget {...props} projections={view => split && <div data-id="copy">{view}</div>} />;
+}
+window.readFields = () => {
+  const el = document.querySelector('[data-id="a"] [data-embedded-widget]');
+  const parent = {rect:el.getBoundingClientRect()}, regions = [];
+  appendWidgetRegions(regions, el, parent, parent.rect, () => 1);
+  return [parent.properties?.kind, regions[0]?.regionId];
+};
 // This fixture forbids frames. Mount the real controller locally and deliver its
 // snapshot on the same MessagePort used for an installed card and its remounts.
 function Controller({id}) {
@@ -96,7 +111,7 @@ window.chatter = {
   subscribe(cb){cb(b);return ()=>{}},
   runAgent(params,onProgress){return workspace.onRequest({operation:'runAgent',params},{onProgress})},
 };
-function App(){const[key,setKey]=React.useState(0),[visible,setVisible]=React.useState(true),[height,setHeight]=React.useState(160),[fit,setFit]=React.useState(true);window.setFit=setFit;window.heights??=[];window.restart=()=>setKey(k=>k+1);window.setVisible=setVisible;return <><div data-id="a" style={{width:120,height}}><EmbeddedWidget key={key} scope="fixture" instanceId="a" fitContent={fit} onContentHeight={h=>{window.heights.push(h);setHeight(h)}} project={project} state={a} visible={visible} onFailure={e=>window.failures.push(e)}/></div><div data-id="b" style={{width:320,height:160}}><EmbeddedWidget scope="fixture" instanceId="b" bridge={workspace} project={project} state={b} visible onFailure={e=>window.failures.push(e)}/></div><div data-id="select" style={{width:120,height:22}}><EmbeddedWidget scope="fixture" instanceId="select" project={project} state={select} visible onFailure={e=>window.failures.push(e)}/></div><button id="outside" style={{position:"absolute",top:20,right:20}}>Outside</button></>};createRoot(document.getElementById('root')).render(<App/>);
+function App(){const[key,setKey]=React.useState(0),[visible,setVisible]=React.useState(true),[height,setHeight]=React.useState(160),[fit,setFit]=React.useState(true);window.setFit=setFit;window.heights??=[];window.restart=()=>setKey(k=>k+1);window.setVisible=setVisible;return <><div data-id="a" style={{width:120,height}}><SpanningCard key={key} scope="fixture" instanceId="a" fitContent={fit} onContentHeight={h=>{window.heights.push(h);setHeight(h)}} project={project} state={a} visible={visible} onFailure={e=>window.failures.push(e)}/></div><div data-id="b" style={{width:320,height:160}}><EmbeddedWidget scope="fixture" instanceId="b" bridge={workspace} project={project} state={b} visible onFailure={e=>window.failures.push(e)}/></div><div data-id="select" style={{width:120,height:22}}><EmbeddedWidget scope="fixture" instanceId="select" project={project} state={select} visible onFailure={e=>window.failures.push(e)}/></div><button id="outside" style={{position:"absolute",top:20,right:20}}>Outside</button></>};createRoot(document.getElementById('root')).render(<App/>);
 `,
 );
 await build({
@@ -156,7 +171,7 @@ for (const name of [
 fs.writeFileSync(
   path.join(directory, "preload.cjs"),
   `
-const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('electronAPI',{prepareEmbeddedWidget:p=>ipcRenderer.invoke('prepare',p),embeddedWidgetStorage:(token,request)=>ipcRenderer.invoke('storage',token,request),releaseEmbeddedWidget:token=>ipcRenderer.invoke('release',token),onEmbeddedWidgetStorage:cb=>{const f=(_e,value)=>cb(value);ipcRenderer.on('widgets:storage-changed',f);return()=>ipcRenderer.removeListener('widgets:storage-changed',f)}});
+const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('electronAPI',{prepareEmbeddedWidget:async p=>({...await ipcRenderer.invoke('prepare',p),channelPeer:p.instanceId,widget:{instanceId:p.instanceId,projectId:'clock',name:'Clock'}}),embeddedWidgetStorage:(token,request)=>ipcRenderer.invoke('storage',token,request),releaseEmbeddedWidget:token=>ipcRenderer.invoke('release',token),onEmbeddedWidgetStorage:cb=>{const f=(_e,value)=>cb(value);ipcRenderer.on('widgets:storage-changed',f);return()=>ipcRenderer.removeListener('widgets:storage-changed',f)}});
 `,
 );
 fs.writeFileSync(
@@ -180,6 +195,13 @@ app.whenReady().then(async()=>{
  await win.loadFile(path.join(__dirname,'out/index.html'));
  await wait(q('a')+'?.querySelector("[data-counter]")?.textContent==="0" && '+q('b')+'?.querySelector("[data-counter]")?.textContent==="0"');
  assert(await js(q('a')+'.textContent.includes("Readings")'), 'view renders the controller snapshot');
+ await wait(q('a')+'.host.clientHeight > 14');
+ assert.deepEqual(await js('window.readFields()'), ['clock','face']);
+ await js('window.setSplit(true)');
+ await wait(q('copy')+'?.querySelector("[data-counter]")?.textContent==="0"');
+ await js('window.setSplit(false)');
+ await wait('!'+q('copy'));
+ assert.deepEqual(await js('window.readFields()'), ['clock','face'], 'removing the second display preserves both fields');
  await wait(q('a')+'.querySelector("[data-asset]").naturalWidth===1');
  await wait(q('b')+'.querySelector("[data-file]")?.textContent==="File"');
  await wait(q('b')+'.querySelectorAll(".chatter-sortable--grid [data-drag-handle]").length===2');

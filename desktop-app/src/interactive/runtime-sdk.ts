@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useChatterState } from './chatter-state';
+import { WidgetReplica } from './widget-definition';
 import { useThemeEffects } from './effects-sdk';
 import { matchesRuntimeResource, type RuntimeOperation, type RuntimeResourceEvent, type RuntimeServiceContext } from '../main/runtime-services-types';
 export type { RuntimeOperation } from '../main/runtime-services-types';
@@ -207,7 +208,7 @@ export type WidgetRegion = {
 
 // One publisher per field in the widget root. Stable JSON skips unchanged React renders.
 function useWidgetField(field: 'properties' | 'regions', value: WidgetProperties | WidgetRegion[]) {
-  const publish = (window as any).chatter?.publishWidgetField;
+  const publish = React.useContext(WidgetReplica) ? undefined : (window as any).chatter?.publishWidgetField;
   const json = publish && JSON.stringify(value);
   React.useLayoutEffect(() => {
     publish?.(field, json);

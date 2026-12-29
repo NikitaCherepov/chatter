@@ -8,6 +8,9 @@ type Definition = { render?: 'controller'; controller(): object; view(props: Rec
 type Snapshot = { state: Record<string, unknown>; actions: string[] };
 const actionEvent = 'chatter:widget-action';
 
+// A card spanning displays has one owner and additional visual copies.
+export const WidgetReplica = React.createContext(false);
+
 // The controller always owns actions. An isolated card also owns its React view.
 export function widgetController(useEvent: Events['useEvent'], publish?: (value: Snapshot) => void, createView?: () => ReturnType<typeof controllerView>) {
   return function defineWidget({ controller: useController, render, view: View }: Definition) {

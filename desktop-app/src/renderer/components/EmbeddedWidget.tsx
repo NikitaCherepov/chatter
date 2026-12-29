@@ -324,7 +324,7 @@ export function EmbeddedWidget(props: {
         },
       };
       const components = { useSyncExternalStoreWithSelector };
-      const sdk = createWidgetSdk(
+      const { WidgetReplica, ...sdk } = createWidgetSdk(
         environment.window,
         environment.document,
         React,
@@ -386,7 +386,9 @@ export function EmbeddedWidget(props: {
       if (disposed || !Component) return;
       const Content = prepared.isolated ? view.projection.Content : view.Content;
       const viewNode = <WidgetErrorBoundary fail={fail}>
-        <React.Suspense fallback={null}><Content><Component /></Content></React.Suspense>
+        <WidgetReplica.Provider value={true}>
+          <React.Suspense fallback={null}><Content><Component /></Content></React.Suspense>
+        </WidgetReplica.Provider>
       </WidgetErrorBoundary>;
       setContent({ view: viewNode, primary: ReactDOM.createPortal(
         <WidgetErrorBoundary fail={fail}>
