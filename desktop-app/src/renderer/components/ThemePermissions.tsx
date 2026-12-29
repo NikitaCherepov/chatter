@@ -69,30 +69,35 @@ export function ThemePermissions({ scope }: { scope: string }) {
   const { data: mixed = [] } = useDesktopWallpaperSources(query);
   const themes = query.data?.profiles.filter(p => !p.shell && p.effectSource) ?? [];
   const widgets = useWidgets(false);
-  for (const project of widgets.data?.profiles ?? []) {
-    const effect = widgetEffectProfile(project);
-    if (effect) themes.push(effect);
-  }
+  const groups = [
+    ['themes', themes.filter(p => !p.wallpaper)],
+    ['widgets', (widgets.data?.profiles ?? []).flatMap(p => widgetEffectProfile(p) ?? [])],
+    ['wallpapers', themes.filter(p => p.wallpaper)],
+  ] as const;
   const activeTheme = (profile: AppearanceProfile) => !query.shellActive && profile.id === query.baseId;
-  const selected = (profile: AppearanceProfile) => activeTheme(profile) || usesWallpaper(query.workspace, profile.id);
+  const selected = (profile: AppearanceProfile) => profile.shell
+    ? !!widgets.data?.instances.some(i => 'widget:' + i.projectId === profile.id)
+    : activeTheme(profile) || usesWallpaper(query.workspace, profile.id);
   return <div className={panel.panel}>
     <div className={panel.panelTitle}>{t('settings.sections.themePermissions')}</div>
-    <p className={rows.intro}>{t('settings.extensions.themePermissions')} {t('themePermissions.help')}</p>
+    <p className={rows.intro}>{t('themePermissions.help')}</p>
     {query.isPending ? <Loader>{t('common.loading')}</Loader>
       : query.isError ? <div role="alert" className={rows.error}>
         <p>{t('appearance.localReadFailed')}</p>
         <button className={panel.cancelBtn} onClick={() => void query.refetch()}>{t('common.tryAgain')}</button>
       </div>
-      : !themes.length ? <p className={styles.hint}>{t('themePermissions.empty')}</p>
+      : !groups.some(([, profiles]) => profiles.length) ? <p className={styles.hint}>{t('themePermissions.empty')}</p>
       : <div className={styles.compactEditor}>
-        {themes.sort((a, b) => Number(selected(b)) - Number(selected(a))).map(profile =>
-          <LibrarySection key={profile.id} title={profile.wallpaper ? t('settings.sections.wallpapers') + ' · ' + profile.name
-            : profile.shell ? t('themePermissions.widget', { name: profile.name }) : profile.name} initiallyOpen={selected(profile)}
+        {groups.map(([group, profiles]) => profiles.length > 0 && <section key={group}>
+          <h3 className={rows.label}>{t('settings.sections.' + group)} · {profiles.length}</h3>
+          {profiles.sort((a, b) => Number(selected(b)) - Number(selected(a))).map(profile =>
+          <LibrarySection key={profile.id} title={profile.name} initiallyOpen={!profile.shell && selected(profile)}
             badge={activeTheme(profile) ? t('themePermissions.active') : selected(profile)
-              ? t(profile.wallpaper ? 'settings.extensions.activeWallpaper' : 'settings.sections.wallpapers') : undefined}>
+              ? t(profile.shell ? 'themePermissions.activeWidget' : profile.wallpaper ? 'settings.extensions.activeWallpaper' : 'settings.sections.wallpapers') : undefined}>
             <Permissions scope={profile.shell ? widgets.scope : scope} profile={profile}
               hasWallpaper={!!profile.wallpaper || mixed.includes(profile.id)} />
           </LibrarySection>)}
+        </section>)}
       </div>}
   </div>;
 }

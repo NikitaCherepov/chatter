@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './auth';
 import { API_BASE } from './api';
 import { normalizeWidgetShape, widgetPreset } from '../../main/widget-shape';
-import { withWidgetLayout } from '../../main/widget-effects';
+import { carryDraftPermissions } from './theme-permissions';
+import { widgetEffectProfile, withWidgetLayout } from '../../main/widget-effects';
 import type { WidgetSnapshot } from '../../main/widgets';
 const commandVersions = new Map<string, number>();
 /** Use the existing shared query cache so a drop is visible before disk IPC completes. */
@@ -84,6 +85,14 @@ export function useWidgets(enabled = true) {
       const snapshot: WidgetSnapshot = action === 'layout'
         ? previous ? withWidgetLayout(client.getQueryData<WidgetSnapshot>(key) ?? previous, result.instances) : await load()
         : result;
+      if (user?.id && previous && (action === 'apply' || action === 'install')) {
+        const { projectId, installedOnly } = params as { projectId?: string; installedOnly?: boolean };
+        const saved = !installedOnly && previous.profiles.find(p => p.id === projectId);
+        const updated = saved && snapshot.profiles.find(p => p.id === projectId);
+        const before = saved && widgetEffectProfile(saved);
+        const after = updated && widgetEffectProfile(updated);
+        if (before && after) await carryDraftPermissions(scope, before, after).catch(() => {});
+      }
       if (commandVersions.get(scope) === version) client.setQueryData(key, snapshot);
       return snapshot;
     } catch (error) {

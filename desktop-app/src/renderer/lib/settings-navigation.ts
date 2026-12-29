@@ -1,4 +1,5 @@
 import { CHAT_LAYOUT_OPTIONS, CHAT_LAYOUT_SIDEBAR_WIDTH } from './chat-layout-schema';
+import { themePermissions } from './theme-permissions';
 import fieldEntries from './settings-search-entries.json';
 
 export type SettingsSection =
@@ -63,7 +64,7 @@ export function agentSessionsHelp(t: (key: string) => string): string {
 export function settingsSectionHelp(section: SettingsSection, t: (key: string) => string): string | undefined {
   if (section === 'agentSessions') return agentSessionsHelp(t);
   if (section === 'themePermissions')
-    return [t('settings.extensions.themePermissions'), ...['navigate', 'desktop', 'windows'].map(key => t('themePermissions.' + key))].join(' ');
+    return [t('settings.extensions.themePermissions'), ...themePermissions.map(key => t('themePermissions.' + key))].join(' ');
   if (section === 'themes' || section === 'shells' || section === 'widgets' || section === 'wallpapers') {
     const help = [t('settings.extensions.' + section), t('appearance.library.catalog')];
     if (section === 'themes') help.push(t('settings.app.layout.appearance'), t('settings.extensions.themePreferences'));

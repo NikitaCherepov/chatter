@@ -35,7 +35,7 @@ export class EffectDesktop {
   private tracked = new Map<BrowserWindow, Tracked>();
   private portals = new Map<string, BrowserWindow>();
   private widgetRects = new Map<string, WidgetRect[]>();
-  private widgetInput = new WeakMap<BrowserWindow, { hit: boolean; pressed: boolean; testing?: boolean }>();
+  private widgetInput = new WeakMap<BrowserWindow, { hit: boolean; pressed: boolean; ready: boolean; testing?: boolean }>();
   private widgetIds = new Map<string, number>();
   private external = new Map<number, { id: number; pid: number; rect: Rectangle }>();
   private nextId = 0;
@@ -214,9 +214,16 @@ export class EffectDesktop {
   private bindWidgetInput(child: BrowserWindow, frameName: string) {
     // Like DesktopOverlay, forward motion through transparent space. Changing
     // the Win32 clipping region repaints exposed strips white during a drag.
-    const input = { hit: false, pressed: false };
+    // Electron starts with input enabled. On Windows, enabling click-through
+    // before showing the window can leave an opaque white backing over the display.
+    const input = { hit: true, pressed: false, ready: false };
     this.widgetInput.set(child, input);
-    child.setIgnoreMouseEvents(true, { forward: true });
+    // Hit regions can arrive before Chromium has submitted a transparent frame.
+    child.once('ready-to-show', () => {
+      input.ready = true;
+      if (this.portals.get(frameName) === child && this.widgetRects.get(frameName)?.length) child.showInactive();
+    });
+    child.on('show', () => this.widgetHit(child, frameName));
     child.on('blur', () => { input.pressed = false; });
     child.webContents.on('before-mouse-event', (event, mouse) => {
       if (mouse.type === 'mouseDown') input.pressed = mouse.button === 'left';
@@ -270,10 +277,8 @@ export class EffectDesktop {
     const held = items.some(item => item.held);
     if (held !== win.isAlwaysOnTop()) win.setAlwaysOnTop(held, 'floating');
     this.widgetRects.set(name, items);
-    this.widgetHit(win, name);
-    // Prepare the document offscreen. Showing an empty portal can cover the
-    // workspace before Windows has composited its first transparent frame.
-    if (items.length && !win.isVisible()) win.showInactive();
+    if (win.isVisible()) this.widgetHit(win, name);
+    else if (items.length && this.widgetInput.get(win)?.ready) win.showInactive();
     if (this.enabled) this.change();
     return true;
   }

@@ -6,7 +6,7 @@ import type { EffectActions } from './native-effect-actions';
 import type { effectRuntime } from './native-effect-runtime';
 import { localWidgetSpeechSource } from './native-widget-speech';
 import { createWidgetWorkspaceBridge, readRuntimeRequest } from './widget-workspace';
-import type { ThemeAccess } from './theme-permissions';
+import { subscribePermissions, type ThemeAccess } from './theme-permissions';
 import type { WidgetWorkspace } from './widget-workspace';
 
 export type WidgetPreviewSdk = EffectActions & {
@@ -24,13 +24,21 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions | Wid
   let stopLevel: (() => void) | undefined, stopResources: (() => void) | undefined;
   const active = () => scene.visible || !!scene.widgetVisible;
   let granted = false;
+  const stopPermissions = access?.identity && subscribePermissions(() => {
+    if (granted && !access.allowed('service')) {
+      granted = false;
+      stopResources?.();
+      stopResources = undefined;
+    }
+  });
   async function consent(kind: 'service' | 'navigate' | 'windows') {
     if (!access || disposed || !ownsSession()) return false;
     if (kind === 'service' && !active()) return false;
     if (kind === 'navigate' && !scene.visible) return false;
     // Background requests can only use an existing grant.
     const allowed = await access.request(kind, scene.visible);
-    if (allowed && kind === 'service' && !disposed && !granted) {
+    if (!allowed || disposed || !access.allowed(kind)) return false;
+    if (kind === 'service' && !granted) {
       granted = true;
       refresh();
     }
@@ -195,6 +203,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions | Wid
     },
     dispose() {
       disposed = true;
+      stopPermissions?.();
       unsubscribe?.();
       workspace.dispose();
       stopLevel?.();

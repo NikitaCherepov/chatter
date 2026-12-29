@@ -256,9 +256,10 @@ export function useAppearance() {
         command.action === 'save' && command.apply && !command.profile.shell && shellActive
           ? { ...command, keepShell: true } : command,
       );
-      if (user?.id && localDraftOf && command.action === 'save' && command.apply && !command.libraryUpdate) {
-        // Publish the new profile to the renderer only after its permissions are ready.
-        await carryDraftPermissions(scope, localDraftOf, command.profile).catch(() => {
+      if (user?.id && command.action === 'save' && !command.profile.shell) {
+        const saved = state?.profiles.find(p => p.id === command.profile.id) ?? localDraftOf;
+        const updated = snapshot.appearance.profiles.find(p => p.id === command.profile.id);
+        if (saved && updated) await carryDraftPermissions(scope, saved, updated).catch(() => {
           // The save succeeded. If storage is unavailable, the new code will ask as usual.
         });
       }

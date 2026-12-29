@@ -190,7 +190,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       if (wallpaperScope && !program.sessions.has(wallpaperScope)) {
         program.sessions.set(wallpaperScope, new ThemeAccess(permissionIdentity(wallpaperScope.scope, wallpaperPermissionId(profile), program.version)));
       } else if (actions && !program.sessions.has(actions)) {
-        const identity = actions.inspection || (!widget && getAppearancePreview()) ? undefined
+        const identity = actions.inspection || widget?.preview || (!widget && getAppearancePreview()) ? undefined
           : permissionIdentity(actions.scope, profile.id, program.version);
         program.sessions.set(actions, new ThemeAccess(identity));
       }
@@ -421,10 +421,10 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
         name: t(widget ? 'themePermissions.widget' : 'themePermissions.theme', { name: profile.name }),
       })}
       confirmLabel={t('appearance.effectToolsAllow')} confirmTone="primary"
-      confirmFirst={!!owner.identity && permission.kind !== 'service'}
-      alternative={owner.identity && permission.kind !== 'service' ? {
+      confirmFirst={!!owner.identity}
+      alternative={owner.identity ? {
         label: t('chat.confirm.alwaysAllow'), onClick: () => {
-          if (!owner.identity || permission.kind === 'service' || owner.prompt() !== permission) return;
+          if (!owner.identity || owner.prompt() !== permission) return;
           try { setPermission(owner.identity, permission.kind, true); }
           catch { toast.error(t('settings.toasts.saveSettingFailed')); }
         },

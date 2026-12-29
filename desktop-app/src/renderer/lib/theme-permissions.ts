@@ -1,13 +1,17 @@
 import type { AppearanceProfile } from './appearance-schema';
 
-export const themePermissions = ['navigate', 'desktop', 'windows'] as const;
+export const themePermissions = ['navigate', 'desktop', 'windows', 'service'] as const;
 export type ThemePermission = typeof themePermissions[number];
-// Service access stays session-only.
-type Request = ThemePermission | 'service';
 type Identity = { key: string; version: string };
 type Grants = Partial<Record<ThemePermission, boolean>>;
-type Prompt = { kind: Request; resolve: (allowed: boolean) => void; result: Promise<boolean> };
-const active = new Map<string, ThemeAccess>();
+type Prompt = { kind: ThemePermission; resolve: (allowed: boolean) => void; result: Promise<boolean> };
+type Session = {
+  owners: Set<number>;
+  decisions: Map<ThemePermission, boolean>;
+  pending?: Prompt;
+};
+const active = new Map<string, Session>();
+const sessionKey = ({ key, version }: Identity) => key + ':' + version;
 const changed = new EventTarget();
 export function subscribePermissions(fn: () => void) {
   changed.addEventListener('change', fn);
@@ -37,86 +41,94 @@ function read({ key, version }: Identity): Grants {
   } catch {}
   return {};
 }
-// Only the installed theme card's explicit "Apply draft" may carry permanent grants
-// forward. Other saves, imports, updates and session-only decisions stay isolated.
+// Called only for a successful update of an existing installation. Never
+// accept grants from a bundle, preview, different project or another account.
 export async function carryDraftPermissions(scope: string, saved: AppearanceProfile, draft: AppearanceProfile) {
-  if (saved.id !== draft.id || saved.revision !== draft.revision || saved.shell || draft.shell ||
+  if (saved.id !== draft.id || !!saved.shell !== !!draft.shell || !!saved.wallpaper !== !!draft.wallpaper ||
       !saved.effectSource || !draft.effectSource) return;
   const [before, version] = await Promise.all([themeCodeVersion(saved), themeCodeVersion(draft)]);
   if (before === version) return;
-  const previous = permissionIdentity(scope, saved.id, before);
-  const grants = read(previous);
-  if (!themePermissions.some(kind => grants[kind] === true)) return;
-  localStorage.setItem(previous.key, JSON.stringify({ version, grants }));
+  for (const id of new Set([saved.id, wallpaperPermissionId(saved)])) {
+    const previous = permissionIdentity(scope, id, before);
+    const grants = read(previous);
+    if (themePermissions.some(kind => grants[kind] === true))
+      localStorage.setItem(previous.key, JSON.stringify({ version, grants }));
+  }
   notify();
 }
 export function permissionState(identity: Identity, kind: ThemePermission) {
   if (read(identity)[kind] === true) return 'always';
-  const session = active.get(identity.key);
-  return session?.identity?.version === identity.version && session.allowed(kind) ? 'session' : 'off';
+  return active.get(sessionKey(identity))?.decisions.get(kind) ? 'session' : 'off';
 }
 export function setPermission(identity: Identity, kind: ThemePermission, allow: boolean) {
   const grants = { ...read(identity), [kind]: allow };
   if (themePermissions.some(k => grants[k] === true))
     localStorage.setItem(identity.key, JSON.stringify({ version: identity.version, grants }));
   else localStorage.removeItem(identity.key);
-  const session = active.get(identity.key);
-  if (session?.identity?.version === identity.version) session.decide(kind, allow);
+  const session = active.get(sessionKey(identity));
+  if (session) decide(session, kind, allow);
   else notify();
 }
 
-// One controller owns all prompts, including concurrent startup requests from other layers.
+// All instances of one installed version share a session. Only its first mounted surface shows the dialog.
+let nextOwner = 0;
 export class ThemeAccess {
-  private decisions = new Map<Request, boolean>();
-  private pending?: Prompt;
-  private owners = new Set<number>();
+  private session: Session = { owners: new Set(), decisions: new Map() };
   constructor(readonly identity?: Identity) {}
-  mount(surface = 0) {
-    this.owners.add(surface);
-    if (this.identity) active.set(this.identity.key, this);
+  mount(surface = --nextOwner) {
+    const key = this.identity && sessionKey(this.identity);
+    if (key) {
+      this.session = active.get(key) ?? this.session;
+      active.set(key, this.session);
+    }
+    this.session.owners.add(surface);
     return () => {
-      this.owners.delete(surface);
-      if (this.owners.size) return notify();
-      if (this.identity && active.get(this.identity.key) === this) active.delete(this.identity.key);
-      this.pending?.resolve(false);
-      this.pending = undefined;
-      this.decisions.clear();
+      this.session.owners.delete(surface);
+      if (this.session.owners.size) return notify();
+      if (key) active.delete(key);
+      this.session.pending?.resolve(false);
+      this.session.pending = undefined;
+      this.session.decisions.clear();
       notify();
     };
   }
-  prompt = (surface?: number) => surface === undefined || surface === this.owners.values().next().value ? this.pending : undefined;
+  prompt = (surface?: number) => surface === undefined || surface === this.session.owners.values().next().value ? this.session.pending : undefined;
   allowed(kind: ThemePermission) {
-    return this.decisions.get(kind) === true;
+    return this.session.decisions.get(kind) === true;
   }
   denied(kind: ThemePermission) {
-    return this.decisions.get(kind) === false;
+    return this.session.decisions.get(kind) === false;
   }
-  async request(kind: Request, canPrompt = true): Promise<boolean> {
-    if (!this.owners.size) return false;
-    const known = this.decisions.get(kind);
+  async request(kind: ThemePermission, canPrompt = true): Promise<boolean> {
+    if (!this.session.owners.size) return false;
+    const known = this.session.decisions.get(kind);
     if (known !== undefined) return known;
-    if (kind !== 'service' && this.identity && read(this.identity)[kind] === true) {
+    if (this.identity && read(this.identity)[kind] === true) {
       this.decide(kind, true);
       return true;
     }
     if (!canPrompt) return false;
-    if (this.pending) {
-      if (this.pending.kind === kind) return this.pending.result;
-      await this.pending.result;
+    if (this.session.pending) {
+      if (this.session.pending.kind === kind) return this.session.pending.result;
+      await this.session.pending.result;
       return this.request(kind);
     }
     let resolve!: (allowed: boolean) => void;
     const result = new Promise<boolean>(done => { resolve = done; });
-    this.pending = { kind, resolve, result };
+    this.session.pending = { kind, resolve, result };
     notify();
     return result;
   }
-  decide(kind: Request, allow: boolean) {
-    this.decisions.set(kind, allow);
-    if (this.pending?.kind === kind) {
-      this.pending.resolve(allow);
-      this.pending = undefined;
-    }
-    notify();
+  decide(kind: ThemePermission, allow: boolean) {
+    decide(this.session, kind, allow);
   }
+}
+
+function decide(session: Session, kind: ThemePermission, allow: boolean) {
+  session.decisions.set(kind, allow);
+  if (session.pending?.kind === kind) {
+    session.pending.resolve(allow);
+    session.pending = undefined;
+  }
+  notify();
 }

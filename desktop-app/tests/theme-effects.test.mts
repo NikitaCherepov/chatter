@@ -89,6 +89,37 @@ test('Apply draft keeps only permanent grants from the exact installed version',
   setPermission(after, 'desktop', false);
 });
 
+test('widget instances share one tool prompt, permanent grants follow updates and remain revocable', async () => {
+  const { ThemeAccess, themeCodeVersion, permissionIdentity, setPermission, carryDraftPermissions } =
+    require('../src/renderer/lib/theme-permissions');
+  const saved = { id: 'widget:probe', effectSource: 'a', shell: {} };
+  const draft = { ...saved, effectSource: 'b' };
+  const id = permissionIdentity('me', saved.id, await themeCodeVersion(saved));
+  const first = new ThemeAccess(id), second = new ThemeAccess(id);
+  const close = first.mount(1), stop = second.mount(2);
+  const requests = [first.request('service'), second.request('service')];
+  assert.equal(first.prompt(1).kind, 'service');
+  assert.equal(second.prompt(2), undefined);
+  close();
+  assert.equal(second.prompt(2).kind, 'service');
+  setPermission(id, 'service', true);
+  assert.deepEqual(await Promise.all(requests), [true, true]);
+  second.decide('windows', false);
+  assert.equal(await second.request('windows'), false);
+  await carryDraftPermissions('me', saved, draft);
+  stop();
+  const nextId = permissionIdentity('me', draft.id, await themeCodeVersion(draft));
+  const next = new ThemeAccess(nextId), dispose = next.mount();
+  assert.equal(await next.request('service', false), true);
+  const request = next.request('windows');
+  assert.equal(next.prompt().kind, 'windows');
+  next.decide('windows', false);
+  assert.equal(await request, false);
+  setPermission(nextId, 'service', false);
+  assert.equal(await next.request('service'), false);
+  dispose();
+});
+
 test('one controller per native theme and window, including late layers and surface removal', () => {
   const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
   const doc = {}, program = {}, runtime = effectRuntime(doc, program);
