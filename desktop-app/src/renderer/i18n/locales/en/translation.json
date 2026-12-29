@@ -157,6 +157,13 @@
     "restoreError": "Could not restore appearance and widgets"
   },
   "themePermissions": {
+    "none": "No permissions granted",
+    "short": {
+      "navigate": "Interface",
+      "desktop": "Desktop",
+      "windows": "Windows",
+      "service": "Tools and AI"
+    },
     "widget": "Widget “{{name}}”",
     "theme": "Theme “{{name}}”",
     "activeWidget": "Active",

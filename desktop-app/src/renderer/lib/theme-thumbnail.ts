@@ -31,6 +31,17 @@ function enqueueCapture(profile: AppearanceProfile, mode: ThemeThumbnailMode, ke
   return result;
 }
 
+// Permission settings must never execute an extension to generate a missing cover.
+export function savedCoverOptions(profile: AppearanceProfile, mode: ThemeThumbnailMode) {
+  return queryOptions({
+    queryKey: [...coverKey(profile, mode), 'saved'],
+    networkMode: 'always',
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async () => (await lookup(profile, mode)).image,
+  });
+}
+
 export function coverOptions(profile: AppearanceProfile, mode: ThemeThumbnailMode, refresh = false) {
   return queryOptions({
     queryKey: coverKey(profile, mode),

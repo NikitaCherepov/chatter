@@ -1,7 +1,7 @@
 import { modeBackground } from '../lib/appearance-schema';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { coverOptions } from '../lib/theme-thumbnail';
+import { coverOptions, savedCoverOptions } from '../lib/theme-thumbnail';
 import { useTranslation } from 'react-i18next';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { getResolvedTheme, THEME_CHANGE_EVENT } from '../lib/theme';
@@ -14,6 +14,12 @@ const subscribeMode = (listener: () => void) => {
 
 function canLoadCovers() {
   return !!window.electronAPI?.interactiveCreate && !!window.electronAPI?.localAppearance;
+}
+
+export function SavedCover({ profile, children }: CoverProps) {
+  const mode = useSyncExternalStore(subscribeMode, getResolvedTheme);
+  const { data } = useQuery({ ...savedCoverOptions(profile, mode), enabled: canLoadCovers() });
+  return data ? <img src={data} alt="" decoding="async" /> : <>{children}</>;
 }
 
 type CoverProps = { profile: AppearanceProfile; children: ReactNode };

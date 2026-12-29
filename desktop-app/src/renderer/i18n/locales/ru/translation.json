@@ -157,6 +157,13 @@
     "restoreError": "Не удалось вернуть оформление и виджеты"
   },
   "themePermissions": {
+    "none": "Нет разрешений",
+    "short": {
+      "navigate": "Интерфейс",
+      "desktop": "Рабочий стол",
+      "windows": "Окна",
+      "service": "Инструменты и ИИ"
+    },
     "widget": "Виджет «{{name}}»",
     "theme": "Тема «{{name}}»",
     "activeWidget": "Активен",
