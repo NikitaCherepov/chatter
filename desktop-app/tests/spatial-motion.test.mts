@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { effectWorld } = require('../src/interactive/effect-world');
+const { effectWorld, prepareExternalControls } = require('../src/interactive/effect-world');
 const { travel } = require('../src/interactive/spatial-travel');
 const { positionAt } = require('../src/interactive/trajectory');
 const { autoWindow } = require('../src/interactive/spatial-plane');
@@ -28,6 +28,55 @@ test('auto preserves the source plane until the body leaves, and only enters an 
   assert.equal(autoWindow(windows, outside, { bounds, windowId: 1 }), undefined);
   assert.equal(autoWindow(windows, bounds, { bounds: outside, windowId: -1 }), win);
   assert.equal(autoWindow([{ ...win, minimized: true }], bounds, { bounds, windowId: 1 }), undefined);
+});
+
+test('external controls keep stable edges and pins through partial and full window occlusion', () => {
+  const owner = { ...platform(40, -500, 0, 460, 420), kind: 'external', visible: true, minimized: false };
+  const top = { ...platform(41, -500, 0, 260, 250), kind: 'external', visible: true };
+  const displays = [{ id: 1, workArea: platform(0, -500, 0, 500, 450).rect }];
+  const win = [top, owner];
+  const control = { ...platform(-1, -450, 200, 320, 30), kind: 'external-control', properties: { role: 'tab' }, windowId: owner.id };
+  const message = { ...platform(90, -440, 220), kind: 'message-user' };
+  const update = () => [...prepareExternalControls([control], win, displays), message];
+  let anchors = update();
+  const { world, resolveGoal } = effectWorld(() => anchors, () => () => {}, [], async () => {}, () => win, () => displays);
+  const filter = { kind: control.kind, properties: control.properties, visible: true };
+  const [target] = world.query(filter);
+  const center = world.attach(target), right = world.attach(target, { x: .75, y: 0 });
+  assert.deepEqual(target.rect, control.rect);
+  assert.equal(center.reason, 'hidden');
+  assert.deepEqual(right.current, { x: -210, y: 200 });
+  assert.equal(world.query({ ...filter, near: { x: -310, y: 215, radius: 65 } }).length, 0);
+  assert.equal(world.at(-310, 215, control.kind).length, 0);
+  assert.equal(world.intersect(platform(0, -420, 200).rect).length, 0);
+  const probe = { ...filter, x: -310, y: 130, size: opts.size };
+  assert.equal(world.nearestSurface(probe), undefined);
+  const hit = world.nearestSurface({ ...probe, searchRadius: 100 });
+  assert.deepEqual(hit.point, { x: -230, y: 200 });
+  const start = { x: -200, y: 120 };
+  for (const movement of ['fly', 'direct', 'platformer']) {
+    assert.deepEqual(world.planRoute(start, target, { ...opts, movement }).at(-1).to, hit.point);
+  }
+  top.rect.width = 460;
+  anchors = update();
+  assert.equal(right.current, null);
+  assert.equal(world.query(filter).length, 0);
+  assert.equal(world.query({ kind: control.kind, visible: false })[0].collidable, false);
+  assert.equal(world.query({ kind: message.kind, visible: true })[0], message);
+  assert.equal(world.nearestSurface({ ...probe, searchRadius: 300 }), undefined);
+  assert.equal(world.planRoute(start, target, { movement: 'fly' }), undefined);
+  assert.equal(resolveGoal(target), undefined);
+  top.visible = false;
+  anchors = update();
+  assert.deepEqual(center.current, { x: -290, y: 215 });
+  owner.minimized = true;
+  anchors = update();
+  assert.equal(center.reason, 'minimized');
+  assert.equal(world.query(filter).length, 0);
+  win.pop();
+  anchors = update();
+  assert.equal(center.reason, 'window-missing');
+  assert.equal(world.query(filter).length, 0);
 });
 
 test('nearest window edge finds room for the whole body beyond the foreground app', () => {

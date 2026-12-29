@@ -13,10 +13,13 @@ async function main() {
     // Use the Windows inbox .NET Framework compiler. No compiler or shell is invoked by Chatter.
     const compiler = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe');
     const helper = path.join(root, 'dist/main/window-geometry.exe');
-    const source = path.join(root, 'src/main/window-geometry.cs');
-    if (!fs.existsSync(helper) || fs.statSync(source).mtimeMs > fs.statSync(helper).mtimeMs) {
+    const sources = ['window-geometry.cs', 'window-automation.cs'].map(name => path.join(root, 'src/main', name));
+    if (!fs.existsSync(helper) || sources.some(source => fs.statSync(source).mtimeMs > fs.statSync(helper).mtimeMs)) {
       fs.mkdirSync(path.dirname(helper), { recursive: true });
-      require('node:child_process').execFileSync(compiler, ['/nologo','/optimize+', '/out:' + helper, source],
+      const references = ['WindowsBase', 'UIAutomationClient', 'UIAutomationTypes']
+        .map(name => '/reference:' + path.join(path.dirname(compiler), 'WPF', name + '.dll'));
+      require('node:child_process').execFileSync(compiler, ['/nologo', '/optimize+', '/out:' + helper,
+        '/reference:System.Web.Extensions.dll', ...references, ...sources],
         { windowsHide: true, stdio: 'inherit' });
     }
   }

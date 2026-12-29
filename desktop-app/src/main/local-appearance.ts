@@ -1680,7 +1680,7 @@ declare module '@chatter/ui' {
   /** Effect controller only. Pass null to withdraw a previously published object. */
   export function useWorldObject(spec: WorldObject | null): void;
   export function getWorld(): WorldAnchor[];
-  export function useWorld(): WorldAnchor[];
+  export function useWorld(options?: { externalControls?: boolean | { windowId: number } }): WorldAnchor[];
   export function publish(value: unknown): void;
   /** Effect controller only. Coordinates match getWorld(). */
   export const world: {

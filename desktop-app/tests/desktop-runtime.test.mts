@@ -260,3 +260,56 @@ test('layers share one site per extension, recover together and reject stale rep
     else globalThis.window = original;
   }
 });
+
+test('external controls share a scan, discard late answers and never export native keys', async () => {
+  const { watchControls } = createRequire(import.meta.url)('../src/renderer/lib/external-controls');
+  const original = globalThis.window;
+  const scans = [], replies = [], a = [], b = [];
+  const first = { postMessage: m => a.push(m.externalControls) };
+  const second = { postMessage: m => b.push(m.externalControls) };
+  const rect = { x: 0, y: 0, width: 800, height: 600 };
+  const state = { token: 'test', desktop: true, tracking: true, displays: [{workArea: rect, scale: 1}],
+    windows: [{kind: 'external', visible: true, id: 8, rect}] };
+  globalThis.window = { electronAPI: { externalControls: (_, owner, id) => {
+    scans.push(id);
+    return new Promise(resolve => replies.push(resolve));
+  } } };
+  const tick = () => new Promise(resolve => setTimeout(resolve, 15));
+  try {
+    watchControls('one', first, state, [77]);
+    await tick();
+    assert.deepEqual(scans, []);
+    watchControls('one', first, state, [8]);
+    watchControls('two', second, state, true);
+    await tick();
+    assert.deepEqual(scans, [8]);
+    replies.shift()([{key: 'internal', role: 'button', ...rect}]);
+    await tick();
+    assert.deepEqual(a.at(-1), b.at(-1));
+    assert.equal(a.at(-1)[0].role, 'button');
+    assert.equal('key' in a.at(-1)[0], false);
+    watchControls('one', first, { ...state, desktop: false }, true);
+    assert.deepEqual(a.at(-1), []);
+    assert.equal(b.at(-1).length, 1);
+    const uid = b.at(-1)[0].id;
+    watchControls('two', second, { ...state, windows: [{...state.windows[0], minimized: true}] }, true);
+    assert.deepEqual(b.at(-1), []);
+    watchControls('two', second, state, true);
+    await tick();
+    replies.shift()([{key: 'internal', role: 'button', ...rect}]);
+    await tick();
+    assert.equal(b.at(-1)[0].id, uid);
+    state.windows[0].rect = { ...rect, width: 460 };
+    watchControls('two', second, state, true);
+    await tick();
+    watchControls('two');
+    replies.shift()([{key: 'late', role: 'button', ...rect}]);
+    await tick();
+    assert.deepEqual(b.at(-1), []);
+  } finally {
+    watchControls('one');
+    watchControls('two');
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  }
+});

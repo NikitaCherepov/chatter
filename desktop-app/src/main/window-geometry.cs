@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-static class WindowGeometry {
+static partial class WindowGeometry {
     struct Rect { public int left, top, right, bottom; }
     delegate bool Visit(IntPtr hwnd, IntPtr param);
     delegate void Changed(IntPtr hook, uint type, IntPtr hwnd, int obj, int child, uint thread, uint time);
@@ -164,6 +164,7 @@ static class WindowGeometry {
 
     static void Main(string[] args) {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
+        if (args.Length == 1 && args[0] == "--uia") { RunAutomation(); return; }
         // A widget drop only needs a yes/no hit test, without starting desktop tracking.
         if (args.Length != 0) {
             uint owner;

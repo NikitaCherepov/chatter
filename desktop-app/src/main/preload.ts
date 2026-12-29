@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   wallpaperFrame: (name: string) => ipcRenderer.invoke('effects:wallpaper-frame', name),
   effectScreenSession: (token: string, mode: string, controllers?: string[]) =>
     ipcRenderer.invoke('effects:screen-session', token, mode, controllers),
+  externalControls: (token: string, controller: string, id: number) =>
+    ipcRenderer.invoke('effects:external-controls', token, controller, id),
   controlEffectWindow: (token: string, id: number, command: import('./effect-window-command').WindowCommand) =>
     ipcRenderer.invoke('effects:control-window', token, id, command),
   effectScreenHit: (name: string, hit: boolean) => ipcRenderer.send('effects:screen-hit', name, hit),

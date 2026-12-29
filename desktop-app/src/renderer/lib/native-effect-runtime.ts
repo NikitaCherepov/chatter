@@ -1,3 +1,4 @@
+import { watchControls } from './external-controls';
 import { CardTree } from '../../interactive/card-tree';
 import type { MessagePose, MessageTransforms } from './message-transforms';
 import type { EffectOverlay, Scene } from './native-effect-scene';
@@ -64,6 +65,15 @@ class EffectRuntime {
   private slots = new Map<number, string>();
   private views = new Map<number, Scene['view']>();
 
+  private controlRequest?: true | number[];
+
+  externalControls(port: MessagePort, request: unknown) {
+    if (port !== this.owner) return;
+    this.controlRequest = request === true ? true : Array.isArray(request) && request.length
+      ? request.slice(0, 3).filter(Number.isSafeInteger) : undefined;
+    watchControls(this.controllerToken, port, this.projecting ? this.screens : undefined, this.controlRequest);
+  }
+
   setScreens(state?: ScreenState, overlay = true) {
     // A background keeps the controller alive but cannot take over local objects.
     const projecting = overlay && !!state?.desktop;
@@ -75,6 +85,7 @@ class EffectRuntime {
       if (dest.attachments) this.updateAttachments(port, dest.attachments);
     }
     this.syncScreens();
+    if (this.controlRequest) watchControls(this.controllerToken, this.owner, projecting ? state : undefined, this.controlRequest);
   }
 
   externalWindowToken(port: MessagePort, id: number, action: import('../../main/effect-window-command').WindowCommand['action']) {
@@ -295,6 +306,8 @@ class EffectRuntime {
     entry.names.clear();
     entry.queue.length = 0;
     if (this.owner !== port) return;
+    this.controlRequest = undefined;
+    watchControls(this.controllerToken);
     this.owner = undefined;
     for (const [surface, messages] of this.bubbles) messages.clear(surface);
     this.card = undefined;

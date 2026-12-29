@@ -51,8 +51,8 @@ export function linearRoute(space: SurfaceSearch, start: Point, goal: Goal, anch
   const target = 'rect' in goal ? goal : undefined;
   const side = options.edge ?? (target?.kind === 'display' ? 'bottom' : 'top');
   let end: Point;
-  if ('rect' in goal && !crawl && goal.kind === 'window') {
-    // Recheck the live window on each flight plan. The midpoint may be covered.
+  if ('rect' in goal && ((!crawl && goal.kind === 'window') || goal.kind === 'external-control')) {
+    // The midpoint of a window or an internal control may be covered.
     const r = goal.rect;
     const hit = space.windowEdge({ x: r.x + r.width / 2, y: r.y + r.height / 2,
       edge: side, size: { width: w, height: h } }, goal);

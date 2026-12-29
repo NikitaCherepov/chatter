@@ -3,6 +3,8 @@ import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-t
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { surfaceSearch, type Surface, type WindowEdgeProbe } from './surface-search';
 import { planRoute, type Goal, type TravelOptions } from './route-planner';
+import { visibleParts, windowPlane } from '../renderer/lib/window-attachment';
+import { contains, intersects } from './spatial';
 import { trajectories } from './trajectory';
 import { createNetwork } from './link-network';
 
@@ -39,10 +41,46 @@ export function worldPublisher(port: Pick<MessagePort, 'postMessage'>) {
   return { publishObject, removeObject };
 }
 
+// Keep control geometry and attachment offsets intact. Edges cut by another
+// window are not physical ledges. Resolve occlusion once per owner per snapshot.
+const exposedControls = new WeakMap<object, Rect[]>();
+function clip(a: Rect, b: Rect): Rect[] {
+  if (!intersects(a, b)) return [];
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  return [{ x, y, width: Math.min(a.x + a.width, b.x + b.width) - x,
+    height: Math.min(a.y + a.height, b.y + b.height) - y }];
+}
+export function prepareExternalControls(anchors: WorldAnchor[], windows: ScreenView[], displays: ScreenDisplay[]) {
+  const regions = new Map<number, Rect[]>();
+  return anchors.map(anchor => {
+    const { windowId, rect } = anchor;
+    let areas = windowId == null ? [] : regions.get(windowId);
+    if (!areas && windowId != null) {
+      const plane = windowPlane(windows, windowId);
+      areas = plane ? visibleParts(plane.rect, plane.covers) : [];
+      if (displays.length) areas = areas.flatMap(a => displays.flatMap(d => clip(a, d.workArea)));
+      regions.set(windowId, areas);
+    }
+    const parts = anchor.visible === false || !areas ? [] : areas.flatMap(a => clip(rect, a));
+    const visible = parts.length > 0;
+    const projected = { ...anchor, visible, collidable: visible && anchor.collidable !== false };
+    if (!parts.some(part => contains(part, rect))) exposedControls.set(projected, parts);
+    return projected;
+  });
+}
+
 // Distance to the footprint, not its center. A long message can be close to
 // either edge. Spatial results are geometric and do not imply DOM hit order.
 function distance({ x, y, width, height }: Rect, px: number, py: number) {
   return Math.hypot(Math.max(x - px, 0, px - x - width), Math.max(y - py, 0, py - y - height));
+}
+
+function visibleDistance(anchor: Pick<WorldAnchor, 'rect'>, x: number, y: number) {
+  const parts = exposedControls.get(anchor);
+  if (!parts) return distance(anchor.rect, x, y);
+  let min = Infinity;
+  for (const part of parts) min = Math.min(min, distance(part, x, y));
+  return min;
 }
 
 export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => void) => () => void,
@@ -79,7 +117,7 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     const matches = (a: Pick<WorldAnchor, 'rect' | 'properties' | 'visible' | 'collidable' | 'self'>) =>
       !(excludeSelf && a.self) && (visible === undefined || visible === (a.visible ?? true))
       && (collidable === undefined || collidable === (a.collidable ?? true))
-      && (!near || distance(a.rect, near.x, near.y) <= near.radius)
+      && (!near || (visible === false ? distance(a.rect, near.x, near.y) : visibleDistance(a, near.x, near.y)) <= near.radius)
       && filters.every(([key, value]) => a.properties?.[key] === value);
     const anchors = kind === 'window' ? [] : read().filter(a => (!kind || a.kind === kind) && matches(a));
     if (kind && kind !== 'window') return anchors;
@@ -125,11 +163,15 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       if (win?.minimized) return 'minimized';
       if (win && !win.visible) return 'hidden';
       if (kind === 'window') return win?.rect ?? 'window-missing';
+      if (kind === 'external-control' && !win) return 'window-missing';
       if (kind === 'display') return displays().find(d => d.id === id)?.workArea ?? 'display-missing';
       if (life?.reason) return life.reason;
       const anchor = liveAnchor({ id, kind, owner, objectId });
       if (!anchor) return kind === 'object' ? 'object-removed' : row?.reason ?? 'offscreen';
-      return anchor.visible === false ? 'hidden' : anchor.rect;
+      if (anchor.visible === false) return 'hidden';
+      const r = anchor.rect;
+      if (kind === 'external-control' && visibleDistance(anchor, r.x + r.width * x, r.y + r.height * y) > 0) return 'hidden';
+      return r;
     }
     return {
       get reason() {
@@ -164,22 +206,22 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       return read().filter(a => a.kind === 'widget-region' && a.peer === widget.peer
         && (regionId === undefined || a.regionId === regionId));
     },
-    at: (x: number, y: number, key?: string) => read().filter(a => match(a, key) && distance(a.rect, x, y) === 0),
+    at: (x: number, y: number, key?: string) => read().filter(a => match(a, key) && visibleDistance(a, x, y) === 0),
     near: (x: number, y: number, radius: number, key?: string) =>
-      read().filter(a => match(a, key) && distance(a.rect, x, y) <= radius),
+      read().filter(a => match(a, key) && visibleDistance(a, x, y) <= radius),
     nearest({ x, y }: Point, key?: string) {
       let best: WorldAnchor | undefined, min = Infinity;
       for (const a of read()) {
         if (!match(a, key)) continue;
-        const d = distance(a.rect, x, y);
+        const d = visibleDistance(a, x, y);
         if (d < min) { min = d; best = a; }
       }
       return best;
     },
     intersect({ x, y, width, height }: Rect, key?: string) {
       return read().filter(a => match(a, key) && width > 0 && height > 0
-        && a.rect.x < x + width && a.rect.x + a.rect.width > x
-        && a.rect.y < y + height && a.rect.y + a.rect.height > y);
+        && (exposedControls.get(a)?.some(part => intersects(part, { x, y, width, height }))
+          ?? intersects(a.rect, { x, y, width, height })));
     },
   };
   function place(item: EffectTarget, anchors: WorldAnchor[]): Place {

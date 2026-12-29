@@ -14,6 +14,8 @@ declare global {
       onMonitorsChanged: (fn: () => void) => () => void;
       wallpaperFrame: (name: string) => Promise<{ width: number; height: number; pixels: Uint8Array } | undefined>;
       effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop', controllers?: string[]) => Promise<void>;
+      externalControls: (token: string, controller: string, id: number) =>
+        Promise<import('../../main/external-controls').ExternalControl[] | null | undefined>;
       controlEffectWindow: (token: string, id: number, command: import('../../main/effect-window-command').WindowCommand) => Promise<boolean>;
       effectScreenHit: (name: string, hit: boolean) => void;
       captureEffectDrag: (name: string, fn: (sample: import('../../main/effect-desktop').DragSample) => void) => () => void;

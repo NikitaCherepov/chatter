@@ -538,6 +538,11 @@ ipcMain.handle('effects:wallpaper-frame', (event, name: string) => {
   if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return;
   return effectDesktop.wallpaperFrame(name);
 });
+ipcMain.handle('effects:external-controls', (event, token, controller, id) => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+  return effectDesktop.externalControls(token, controller, id);
+});
 ipcMain.handle('effects:control-window', (event, token, id, command) => {
   assertTrustedIpcSender(event);
   if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return false;

@@ -176,7 +176,7 @@
     "navigate": "Control the Chatter interface",
     "navigateHelp": "Open settings sections and tools, close settings and collapse the tools panel.",
     "desktop": "Run over the desktop",
-    "desktopHelp": "See window positions, draw over windows and respond to clicks on effects.",
+    "desktopHelp": "See window and control positions without text, draw over windows and respond to clicks on effects.",
     "windows": "Control other apps’ windows",
     "windowsHelp": "Move, resize, minimize, maximize and restore windows of other apps."
   },
@@ -286,7 +286,7 @@
     "effectWindowsTitle": "Allow control of other apps’ windows?",
     "effectWindowsText": "{{name}} will be able to move, resize, minimize, maximize and restore windows of other apps. You can revoke access in Theme and widget permissions.",
     "effectDesktopTitle": "Allow effects over other windows?",
-    "effectDesktopText": "{{name}} can draw on the desktop and respond to clicks in its own regions. It receives window positions and stacking order without titles or contents, plus Chatter widget information. Turn this off from the Chatter tray icon.",
+    "effectDesktopText": "{{name}} can draw on the desktop and respond to clicks in its own regions. It receives window positions and stacking order, control types and bounds without titles, text or values, plus Chatter widget information. Turn this off from the Chatter tray icon.",
     "effectNavigationTitle": "Allow navigation in Chatter?",
     "effectNavigationText": "While active, {{name}} can open and close settings, expand and collapse the tools panel and open tools in this window. This permission does not allow changing settings or running commands.",
     "effectToolsTitle": "Allow access to Chatter tools?",

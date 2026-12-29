@@ -10,7 +10,7 @@ import type { Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction, Proximity } from '../renderer/lib/native-effect-interaction';
 import { InteractionPlane, windowAttachments } from './attached-window';
 import { spatialObject } from './spatial-object';
-import { effectWorld, worldPublisher, type WorldAnchor, type WorldObject } from './effect-world';
+import { prepareExternalControls, effectWorld, worldPublisher, type WorldAnchor, type WorldObject } from './effect-world';
 import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
@@ -94,7 +94,25 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
   let geometry: WorldAnchor[] = [], objects: WorldAnchor[] = [], world: WorldAnchor[] = [];
   let screens: import('../renderer/lib/native-effect-runtime').ScreenUpdate | undefined;
   const getWorld = () => world;
-  const useWorld = () => React.useSyncExternalStore(subscribe, getWorld);
+  const subscriptions = new Map<object, true | number>();
+  let rows: import('../renderer/lib/external-controls').ControlRow[] = [];
+  let controls: WorldAnchor[] = [];
+  function syncRequests() {
+    const ids = [...new Set(subscriptions.values())];
+    port.postMessage({ externalControls: ids.includes(true) ? true : ids });
+  }
+  function useWorld(options?: { externalControls?: boolean | { windowId: number } }) {
+    const opt = options?.externalControls;
+    const target = opt === true ? true : opt ? opt.windowId : undefined;
+    React.useEffect(() => {
+      if (target === undefined) return;
+      const key = {};
+      subscriptions.set(key, target);
+      syncRequests();
+      return () => { subscriptions.delete(key); syncRequests(); };
+    }, [target]);
+    return React.useSyncExternalStore(subscribe, getWorld);
+  }
   const windows = () => screens?.windows ?? [];
   const windowAt = (x: number, y: number) => windows().find(({ visible, rect: r }) =>
     visible && x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
@@ -134,19 +152,30 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
       port.postMessage({ transform: { surface, id, pose: null } }),
   });
   expose({ getWorld, useWorld, useWorldObject, useBehavior, publish, world: map.world, ui: map.ui });
-  function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, reason, targets, screenUpdate, worldObjects }: {
+  function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, reason, targets, screenUpdate, worldObjects, externalControls }: {
     reason?: 'chat-changed' | 'surface-closed';
     surfaceUpdate?: Surface; surfaceRemoved?: number; targets?: EffectTarget[];
-    screenUpdate?: typeof screens; worldObjects?: WorldAnchor[];
+    externalControls?: typeof rows; screenUpdate?: typeof screens; worldObjects?: WorldAnchor[];
   }) {
     map.invalidate();
     if (targets) map.updateTargets(targets);
     if (worldObjects) objects = worldObjects;
-    if (!screenUpdate && !update && removed === undefined) {
+    if (!externalControls && !screenUpdate && !update && removed === undefined) {
       world = [...geometry, ...objects];
       return;
     }
     if (screenUpdate) screens = screenUpdate;
+    if (externalControls) rows = externalControls;
+    if (screenUpdate || externalControls) {
+      if (!screens?.desktop || !screens.tracking) rows = [];
+      controls = rows.length ? prepareExternalControls(rows.flatMap(({ id, windowId, role, rect: local }) => {
+        const parent = windows().find(w => w.id === windowId && w.kind === 'external');
+        if (!parent) return [];
+        const rect = { ...local, x: parent.rect.x + local.x, y: parent.rect.y + local.y };
+        return [{ id, seed: id, windowId, kind: 'external-control', surface: 0, rect, contentRect: rect,
+          hasBackground: false, properties: { role }, collidable: true }];
+      }), windows(), screens?.displays ?? []) : [];
+    }
     if (update) {
       surfaces.set(update.surface, update);
       map.surfaceState(update.surface, undefined, update.rowChanges);
@@ -166,7 +195,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
           contentRect: project(translate(a.contentRect, origin), view) });
       }
     }
-    geometry = [...byId.values(), ...(screens?.widgets ?? [])];
+    geometry = [...byId.values(), ...(screens?.widgets ?? []), ...controls];
     world = objects.length ? [...geometry, ...objects] : geometry;
   }
   function animate(step: (dt: number, reduced: boolean) => void) {
@@ -418,7 +447,7 @@ window.addEventListener('message', async event => {
       for (const receive of listeners) receive(data.event);
       return;
     }
-    if (data.screenUpdate || data.surfaceUpdate || data.surfaceRemoved !== undefined || data.targets || data.worldObjects) {
+    if (data.screenUpdate || data.surfaceUpdate || data.surfaceRemoved !== undefined || data.targets || data.worldObjects || data.externalControls) {
       if (data.screenUpdate && scene.keepAlive !== data.keepAlive) layoutScene = scene = { ...scene, keepAlive: data.keepAlive };
       control?.updateWorld(data);
     } else if (data.snapshot !== undefined) shared = JSON.parse(data.snapshot);

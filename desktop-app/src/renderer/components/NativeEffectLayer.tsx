@@ -368,6 +368,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       } else if (isController && typeof data?.visitingSettings === 'boolean') {
         frame.toggleAttribute('data-visiting-settings', data.visitingSettings);
       } else if (data?.worldObject) channel.objects?.update(data.worldObject);
+      else if (isController && data?.externalControls !== undefined && !widget?.preview && !inspection && !wallpaperScope && !wallpaperPreview)
+        runtime?.externalControls(port1, data.externalControls);
       else if (data?.attachWindow) runtime?.attachWindow(port1, data.attachWindow, data.enabled === true);
       else if (data?.listen) runtime?.listen(port1, data.listen, data.enabled);
       else if (data?.transform) runtime?.transform(port1, data.transform);

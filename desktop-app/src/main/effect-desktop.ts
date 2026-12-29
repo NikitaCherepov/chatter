@@ -3,6 +3,7 @@ import type { WidgetIdentity, WidgetSceneData } from './widget-native-tools-type
 import { parseWindowCommand } from './effect-window-command';
 import { capturePreviewFrame } from './preview-capture';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { ControlReader } from './external-controls';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
@@ -44,6 +45,29 @@ export class EffectDesktop {
   private token = '';
   private rows?: External[]; // An empty snapshot is different from waiting for the first one.
   private worker?: ChildProcess;
+  private controls = new ControlReader(geometryHelper);
+
+  async externalControls(token: string, controller: string, id: number) {
+    const allowed = () => this.enabled && this.worker && this.token === token && this.requested?.includes(controller);
+    if (!allowed() || !Number.isSafeInteger(id)) return;
+    const source = this.rows?.find(w => this.external.get(w.handle)?.id === id && w.state !== 1 && w.state !== 3);
+    if (!source) return;
+    const items = await this.controls.scan(source.handle, source.pid);
+    const current = this.external.get(source.handle);
+    if (!allowed() || current?.id !== id || current.pid !== source.pid) return;
+    const { x, y, width, height } = source.rect;
+    const latest = this.rows?.find(r => r.handle === source.handle && r.pid === source.pid && r.state !== 1 && r.state !== 3);
+    if (!latest || latest.rect.width !== width || latest.rect.height !== height) return;
+    if (latest.rect.x !== x || latest.rect.y !== y) return null;
+    if (!items) return;
+    // Keep offsets local to the same DWM frame used in flush(). Avoid leaking
+    // native window handles or process IDs to the renderer.
+    const origin = screen.screenToDipRect(null, source.rect);
+    return items.map(({ key, role, ...physical }) => {
+      const r = screen.screenToDipRect(null, physical);
+      return { key, role, x: r.x - origin.x, y: r.y - origin.y, width: r.width, height: r.height };
+    });
+  }
   private drag?: { name: string; id: number; raised: BrowserWindow[] };
   private scheduled?: NodeJS.Timeout;
   private last = '';
@@ -435,6 +459,7 @@ export class EffectDesktop {
     if (this.drag) this.sendDrag(this.drag.id, { type: 'cancel' });
     this.drag = undefined;
     for (const finish of this.commands.values()) finish(false);
+    this.controls.stop();
     this.worker?.kill();
     this.worker = undefined;
     this.rows = undefined;
