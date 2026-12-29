@@ -9,7 +9,16 @@ type Task = {
 type Action = Task & { weight?: number | (() => number); resume?: boolean };
 type Reaction = Task & { delay?: number; expires?: number; interrupt?: boolean };
 type Offer = (name: string, weight: number, action: Task['run'] | Omit<Action, 'weight'>) => void;
+export type Need = {
+  initial?: number;
+  min?: number;
+  max?: number;
+  rate?: number;
+  thresholds?: readonly { at: number; direction?: 'up' | 'down'; run: (value: number) => void }[];
+};
 export type BehaviorOptions = {
+  traits?: Readonly<Record<string, number>>;
+  needs?: Record<string, Need>;
   actions?: Record<string, Action>;
   interval?: Duration;
   repeatPenalty?: number;
@@ -24,6 +33,54 @@ function seconds(value: Duration) {
   return Number.isFinite(n) ? Math.max(0, n) : 0;
 }
 
+// One meter per declared key. Keep state outside React and read the latest
+// callbacks on crossing, so rerenders never reset the simulation.
+function meter(name: string, initial: Need, options: () => BehaviorOptions, report: (error: unknown, name: string) => void) {
+  const min = Number.isFinite(initial.min) ? initial.min! : 0;
+  const max = Math.max(min, Number.isFinite(initial.max) ? initial.max! : 1);
+  const clamp = (n: number) => Math.max(min, Math.min(n, max));
+  let value = Number.isFinite(initial.initial) ? clamp(initial.initial!) : min;
+  let configured = initial.rate;
+  let rate = Number.isFinite(configured) ? configured! : 0;
+  let notifying = false;
+  function set(n: number) {
+    if (!Number.isFinite(n)) return;
+    const before = value;
+    const after = value = clamp(n);
+    if (before === after || notifying) return;
+    const thresholds = options().needs?.[name]?.thresholds;
+    if (!thresholds) return;
+    notifying = true;
+    try {
+      for (const { at, direction, run } of thresholds) {
+        if (direction !== 'down' && before < at && after >= at ||
+            direction !== 'up' && before > at && after <= at) {
+          try { run(after); } catch (error) { report(error, name); }
+        }
+      }
+    } finally { notifying = false; }
+  }
+  return {
+    api: {
+      get value() { return value; },
+      get ratio() { return max > min ? (value - min) / (max - min) : 0; },
+      get rate() { return rate; },
+      set,
+      add(delta: number) { set(value + delta); },
+      setRate(next: number) { if (Number.isFinite(next)) rate = next; },
+    },
+    advance(dt: number) {
+      const next = options().needs?.[name]?.rate;
+      if (next !== configured) {
+        configured = next;
+        rate = Number.isFinite(next) ? next! : 0;
+      }
+      if (rate) set(value + dt * rate);
+    },
+    restore(n: number) { if (Number.isFinite(n)) value = clamp(n); },
+  };
+}
+
 export function createBehavior(options: () => BehaviorOptions, clock: () => number) {
   type Job = { name: string; task: Action; priority: number; dynamic?: boolean };
   type Waiting = Job & { task: Reaction; due: number; until: number };
@@ -35,6 +92,11 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
   let interrupted: { name: string; offered?: Action } | undefined;
   let nextAt = 0;
   let stopped = false;
+  const meters = Object.entries(options().needs ?? {}).map(([name, spec]) =>
+    [name, meter(name, spec, options, report)] as const);
+  const needs = Object.fromEntries(meters.map(([name, m]) => [name, m.api]));
+  const noTraits: Readonly<Record<string, number>> = {};
+  let sampledAt = meters.length ? clock() : 0;
 
   function report(error: unknown, name: string) {
     const handler = options().onError;
@@ -122,6 +184,11 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
   function step(ready = true) {
     if (stopped) return;
     const now = clock();
+    if (meters.length && Number.isFinite(now)) {
+      const dt = now - sampledAt;
+      sampledAt = now;
+      if (dt > 0) for (const entry of meters) entry[1].advance(dt);
+    }
     for (const [name, until] of cooldowns) if (now >= until) cooldowns.delete(name);
     let next: Waiting | undefined;
     for (const [name, job] of pending) {
@@ -173,6 +240,12 @@ export function createBehavior(options: () => BehaviorOptions, clock: () => numb
   }
   return {
     api: {
+      get traits() { return options().traits ?? noTraits; },
+      needs,
+      snapshotNeeds() { return Object.fromEntries(meters.map(([name, m]) => [name, m.api.value])); },
+      restoreNeeds(values: Record<string, number>) {
+        for (const [name, m] of meters) if (Object.prototype.hasOwnProperty.call(values, name)) m.restore(values[name]);
+      },
       react, cancel, choose, step, cooldown, available, remember,
       forget() { recent.length = 0; },
       remembers(key: string) { return recent.includes(key); },

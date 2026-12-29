@@ -37,6 +37,7 @@ export class WorldObjects {
     const owner = crypto.randomUUID();
     const objects = new Map<string, Entry>();
     let peer: string | undefined;
+    let propertySize = 0;
     this.owners.set(owner, { port, objects });
     if (!this.pending) this.send(port, owner, this.snapshot());
     return {
@@ -52,16 +53,22 @@ export class WorldObjects {
         if (!this.owners.has(owner) || !record(raw)) return;
         const { id: objectId, bounds, properties, collidable = true } = raw;
         if (typeof objectId !== 'string' || !objectId.trim() || objectId.length > 80) return;
+        const previous = objects.get(objectId);
+        const remaining = propertySize - (previous?.json?.length ?? 0);
         if (raw.remove === true) {
-          if (objects.delete(objectId)) this.schedule();
+          if (objects.delete(objectId)) {
+            propertySize = remaining;
+            this.schedule();
+          }
           return;
         }
-        const previous = objects.get(objectId);
-        if ((!previous && objects.size >= 64) || !record(bounds) || typeof collidable !== 'boolean') return;
+        if ((!previous && objects.size >= 256) || !record(bounds) || typeof collidable !== 'boolean') return;
         const { x, y, width, height } = bounds;
         if (!coordinate(x) || !coordinate(y) || !coordinate(width) || !coordinate(height) || width <= 0 || height <= 0) return;
         const json = propertiesJson(properties);
-        if (json === null) return;
+        // Keep the previous maximum aggregate payload even for dense scenes.
+        if (json === null || remaining + (json?.length ?? 0) > 64 * 16384) return;
+        propertySize = remaining + (json?.length ?? 0);
         const last = previous?.anchor.rect;
         if (previous && last && last.x === x && last.y === y && last.width === width && last.height === height
           && previous.json === json && previous.anchor.collidable === collidable) return;

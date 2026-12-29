@@ -118,9 +118,11 @@ export function wallpaperClock(requestTick: () => void) {
     if (stopped === undefined) job.start();
     return id;
   }
-  window.setTimeout = timer.bind(null, false);
-  window.setInterval = timer.bind(null, true);
-  window.clearTimeout = window.clearInterval = id => {
+  // This iframe has DOM timers even when the host also loads Node typings.
+  const browser: Window = window;
+  browser.setTimeout = timer.bind(null, false);
+  browser.setInterval = timer.bind(null, true);
+  browser.clearTimeout = browser.clearInterval = id => {
     if (id === undefined) return;
     pending.get(id)?.stop();
     pending.delete(id);

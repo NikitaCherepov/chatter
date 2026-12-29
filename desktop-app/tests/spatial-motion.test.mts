@@ -14,6 +14,55 @@ function scene(anchors: any[], displays: any[] = [], windows: any[] = []) {
 const from = { x: 0, y: 400 };
 const opts = { maxJumpDistance: 200, maxJumpHeight: 100, size: { width: 20, height: 24 } };
 
+test('stride speed, phase and braking depend on travel distance, not frame rate', () => {
+  const world = scene([platform(1, -20, 400, 300)]);
+  const goal = { x: 200, y: 400 };
+  assert.equal(world.planRoute(from, goal, { speed: 100 })[0].duration, 2);
+  for (const hz of [20, 60, 120]) {
+    let tick: Function, frame: any, last = from, result = '';
+    const owner = { ...world, animate(step: Function) { tick = step; return () => {}; } };
+    travel(owner, from, goal, { speed: 100, acceleration: 100, strideLength: 50,
+      gaits: { idle: 0, walk: 1, run: 80 }, onMotion: (value: any) => { frame = value; } },
+      (p: any) => { last = p; }, (value: string) => { result = value; });
+    const advance = (n: number) => { for (let i = 0; i < n; i++) tick(1 / hz, false); };
+    advance(hz / 2);
+    assert(Math.abs(last.x - 12.5) < 1e-6 && Math.abs(frame.velocity.x - 50) < 1e-6);
+    assert.equal(frame.gait, 'walk');
+    assert(Math.abs(frame.phase - .25) < 1e-6);
+    advance(hz);
+    assert.equal(frame.gait, 'run');
+    advance(hz);
+    assert(Math.abs(last.x - 187.5) < 1e-6 && Math.abs(frame.speed - 50) < 1e-6);
+    advance(hz / 2 + 1);
+    assert.equal(result, 'arrived');
+    assert.deepEqual(last, goal);
+    assert.equal(frame.gait, 'idle');
+    assert.equal(frame.type, 'idle');
+  }
+});
+
+test('custom acceleration ramps preserve entry speed on compatible legs and never retime a jump', () => {
+  const walk = (x: number) => ({ type: 'walk', from: { x, y: 400 }, to: { x: x + 100, y: 400 },
+    velocity: { x: 100, y: 0 }, gravity: 0, duration: 1 });
+  const jump = { ...walk(200), type: 'jump', velocity: { x: 100, y: -100 }, gravity: 200 };
+  let tick: Function, current: any, frame: any;
+  const route = [walk(0), walk(100), jump];
+  const stop = travel({ planRoute: (at: any) => route.slice(at.x / 100),
+    animate(step: Function) { tick = step; return () => {}; } }, from, jump.to,
+    { acceleration: 100, curve: (u: number) => u * u, onMotion: (value: any) => { frame = value; } },
+    (p: any) => { current = p; }, () => {});
+  tick!(.5, false);
+  assert(Math.abs(frame.speed - 25) < 1e-6);
+  tick!(1.2, false);
+  assert.equal(frame.speed, 100);
+  assert(current.x > 100 && current.x < 104);
+  tick!(1 + .5 - (current.x - 100) / 100, false); // finish cruising, then half the jump
+  assert.equal(frame.type, 'jump');
+  assert(Math.abs(current.x - 250) < .02 && Math.abs(current.y - 375) < .02);
+  stop();
+  assert.equal(frame.type, 'idle');
+});
+
 test('auto preserves the source plane until the body leaves, and only enters an app by moving', () => {
   const win = { id: 1, visible: true, kind: 'main', rect: { x: -300, y: 0, width: 300, height: 400 } };
   const cover = { ...win, id: 2, kind: 'external' };
@@ -345,4 +394,52 @@ test('flight turns from its current position and stops immediately if the destin
   assert.equal(result, 'unreachable');
   assert.equal(last.x, -390);
   assert(!tick);
+});
+
+test('retargeting keeps velocity and phase, turns through a waypoint without stopping', () => {
+  const world = scene([]);
+  const frames: any[] = [], results: string[] = [], steps: any[] = [];
+  let tick: Function, last = from;
+  const owner = { ...world, animate(step: Function) { tick = step; return () => {}; } };
+  const opts = { movement: 'direct', speed: 100, acceleration: 100, inertia: 1, turnRadius: 40,
+    onStep: (leg: any) => steps.push(leg.to), onMotion: (value: any) => frames.push(value) };
+  const move = (p: any) => { last = p; };
+  const finish = (result: string) => results.push(result);
+  const old = travel(owner, last, { x: 300, y: 400 }, opts, move, finish);
+  tick!(1.2, false);
+  assert(Math.abs(last.x - 70) < 1e-6);
+  const handoff = old.handoff();
+  assert.equal(frames.length, 1);
+  const goal = { x: 220, y: 560 }, via = { x: 70, y: 550 };
+  travel(owner, handoff.feet, goal, { ...opts, waypoints: [via] }, move, finish, handoff);
+  tick!(.016, false);
+  assert(frames[1].velocity.x > 98 && frames[1].phase > .875);
+  let nearest = Infinity;
+  for (let i = 0; i < 500 && results.length < 2; i++) {
+    tick!(.01, false);
+    const d = Math.hypot(last.x - via.x, last.y - via.y);
+    nearest = Math.min(d, nearest);
+    if (d < 5) assert(frames.at(-1).speed > 99);
+  }
+  assert(nearest < 1);
+  assert.deepEqual(results, ['cancelled', 'arrived']);
+  assert.deepEqual(steps.slice(1), [via, goal]);
+  assert.deepEqual(last, goal);
+  assert.equal(frames.filter(f => f.type === 'idle').length, 1);
+});
+
+test('direct steering rejects incompatible or unsafe turns before the first move', () => {
+  const display = { id: 1, workArea: { x: 0, y: 0, width: 500, height: 500 } };
+  const owner = { ...scene([], [display]), animate(step: Function) { tick = step; return () => {}; } };
+  let tick: Function, result: any;
+  const run = (options: any) => {
+    travel(owner, { x: 5, y: 100 }, { x: 5, y: 300 }, { size: { width: 10, height: 10 }, ...options },
+      () => assert.fail('unsafe motion'), (value: string, err: any) => { result = err ?? value; },
+      { velocity: { x: -100, y: 0 }, phase: 0 });
+    tick!(.02, false);
+    return result;
+  };
+  assert.equal(run({ movement: 'direct', turnRadius: 60 }), 'unreachable');
+  assert(run({ movement: 'crawl', turnRadius: 60 }) instanceof RangeError);
+  assert(run({ movement: 'direct', waypoints: [{ x: 15, y: 20 }], arcHeight: 40 }) instanceof RangeError);
 });

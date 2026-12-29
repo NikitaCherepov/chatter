@@ -1,3 +1,4 @@
+import { objectInteractions } from './object-interactions';
 import { projection, project } from './spatial';
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -129,6 +130,8 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     for (const notify of observers) notify();
   }
   const publisher = worldPublisher(port);
+  const actions = objectInteractions(subscribe);
+  const { useInteractions } = actions;
   function useWorldObject(spec: WorldObject | null) {
     const id = spec?.id;
     React.useLayoutEffect(() => () => { if (id !== undefined) publisher.removeObject(id); }, [id]);
@@ -151,7 +154,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     release: ({ surface, id }: Anchor & { surface: number }) =>
       port.postMessage({ transform: { surface, id, pose: null } }),
   });
-  expose({ getWorld, useWorld, useWorldObject, useBehavior, publish, world: map.world, ui: map.ui });
+  expose({ getWorld, useWorld, useWorldObject, useInteractions, useBehavior, useNeeds, publish, world: map.world, ui: map.ui });
   function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, reason, targets, screenUpdate, worldObjects, externalControls }: {
     reason?: 'chat-changed' | 'surface-closed';
     surfaceUpdate?: Surface; surfaceRemoved?: number; targets?: EffectTarget[];
@@ -159,7 +162,10 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
   }) {
     map.invalidate();
     if (targets) map.updateTargets(targets);
-    if (worldObjects) objects = worldObjects;
+    if (worldObjects) {
+      objects = worldObjects;
+      actions.sync(objects);
+    }
     if (!externalControls && !screenUpdate && !update && removed === undefined) {
       world = [...geometry, ...objects];
       return;
@@ -201,7 +207,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
   function animate(step: (dt: number, reduced: boolean) => void) {
     return subscribeFrame((scene, dt) => step(dt, scene.reducedMotion));
   }
-  return { updateWorld, publish, windows, windowAt, useAnchor, useWorldObject, contacts: map.contacts, getWorld, displays: map.world.displays,
+  return { useActions: actions.useActions, updateWorld, publish, windows, windowAt, useAnchor, useWorldObject, contacts: map.contacts, getWorld, displays: map.world.displays,
     animate, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
 }
 function subscribeFrame(tick: (scene: Scene, dt: number) => void) {
@@ -226,6 +232,9 @@ function useFrame(draw: (scene: Scene, dt: number) => void, interval: FrameInter
     };
     return subscribeFrame(run);
   }, []);
+}
+function useNeeds(needs: NonNullable<BehaviorOptions['needs']>) {
+  return useBehavior({ needs }).needs;
 }
 function useBehavior(options: BehaviorOptions = {}) {
   const latest = React.useRef(options);
@@ -491,6 +500,7 @@ window.addEventListener('message', async event => {
     const Runtime = control && (mod.SharedRuntime ?? mod.Runtime);
     // Child layout effects subscribe before the parent signals readiness.
     function Mounted({ children }: React.PropsWithChildren) {
+      control?.useActions();
       React.useLayoutEffect(() => { port.postMessage({ ready: true }); }, []);
       return children;
     }

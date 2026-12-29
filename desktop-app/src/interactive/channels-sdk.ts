@@ -10,6 +10,9 @@ type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; 
 const handlers = new Map<string, () => Handlers>();
 const pending = new Map<string, Pending>();
 const running = new Map<string, AbortController>();
+// A shared endpoint may lose one recipient while other calls stay live.
+const disconnects = new WeakMap<AbortSignal, () => void>();
+export function disconnectCall(signal: AbortSignal) { disconnects.get(signal)?.(); }
 let connected = false;
 function bridge() {
   const api = (window as any).chatter;
@@ -31,14 +34,23 @@ function bridge() {
       } else if (type === 'event') {
         const control = new AbortController();
         running.set(id, control);
+        disconnects.set(control.signal, () => {
+          if (control.signal.aborted) return;
+          control.abort();
+          running.delete(id);
+          api.sendChannel({ type: 'result', id, cancelled: true });
+        });
         try {
           const actions = handlers.get(msg.key)?.();
           if (!actions || !Object.prototype.hasOwnProperty.call(actions, msg.event)) throw Error('channel_unavailable');
           const result = await actions[msg.event](msg.payload, { ...msg.source, signal: control.signal });
           if (!control.signal.aborted) api.sendChannel({ type: 'result', id, result: result ?? null });
         } catch {
-          api.sendChannel({ type: 'result', id, error: true });
-        } finally { running.delete(id); }
+          if (!control.signal.aborted) api.sendChannel({ type: 'result', id, error: true });
+        } finally {
+          disconnects.delete(control.signal);
+          running.delete(id);
+        }
       }
     });
   }

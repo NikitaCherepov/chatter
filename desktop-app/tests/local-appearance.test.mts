@@ -299,16 +299,23 @@ try {
     });`);
   virtualFiles.set(path.join(virtualRoot, 'Spatial.tsx'), `
     import React from 'react';
-    import { SpatialObject, world, channels, ui, useMessageEvents, useActivity, useBehavior, useFrame, useAnchors, useInteraction, type SpatialHandle } from '@chatter/ui';
+    import { SpatialObject, world, channels, ui, useMessageEvents, useActivity, useBehavior, useNeeds, useInteractions, useFrame, useAnchors, useInteraction, type SpatialHandle } from '@chatter/ui';
     export function Foreground() {
       useMessageEvents(e => { if (e.type === 'complete') console.log(e.anchor.id); });
       return null;
     }
     export function WindowOverlay() {
       const ref = React.useRef<SpatialHandle>(null);
-      const brain = useBehavior({interval:[1, 2], actions:{roam: {
+      const plant = useNeeds({ water: { initial:.2, rate:-.01 } });
+      const offers = useInteractions('plant', { water: (_, source) => !source.signal.aborted && plant.water.add(.5) });
+      const brain = useBehavior({traits:{curiosity:.6}, needs:{hunger:{rate:.01}}, interval:[1, 2], actions:{roam: {
         resume:true, run: signal => ref.current?.travelTo({x:100,y:100},{signal})
       }}});
+      brain.needs.hunger.setRate(brain.traits.curiosity);
+      const flower = world.nearestInteraction({x:1,y:2}, 'water', 100);
+      if (flower) void world.interact(flower, 'water');
+      ref.current?.travelTo({x:1,y:2}, {acceleration:400, braking:500, inertia:.7, curve:t=>t*t,
+        gaits:{walk:1}, onMotion: frame => console.log(frame.gait, frame.velocity.x, frame.phase)});
       brain.react('visit', { expires:5, run: () => brain.remember('shelf') });
       useFrame((scene, dt) => console.log(dt), scene => scene.visible ? 0 : .2);
       const message = world.find('message-assistant');
@@ -328,7 +335,8 @@ try {
       net.rope(a, b, {segments:8, breakRatio:2});
       if (message) net.bind(b, world.attach(message));
       net.step(.01);
-      world.planRoute(a, b, {movement:'fly', speed:120});
+      world.planRoute(a, b, {movement:'fly', speed:120, acceleration:200, braking:250, inertia:.5, curve:t=>t*t});
+      ref.current?.travelTo(b, {movement:'direct', waypoints:[a], turnRadius:30});
       if (message) ref.current?.travelTo(message, {movement:'crawl', edge:'right', onStep:s=>console.log(s.normal)});
       if (message) ref.current?.travelTo(message, {movement:'direct', arcHeight:40, speed:700});
       const drop = world.trajectory({ x: 40, y: 30, velocity: {x: 0, y: 10}, duration: .1, bounce: .6 });

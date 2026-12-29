@@ -52,6 +52,7 @@ export class ExtensionChannels {
       const call = this.pending.get(id);
       if (!call || call.to !== peer) return;
       if (scope !== call.scope) return this.finish(id, call, 'channel_disconnected');
+      if (msg.cancelled === true) return this.finish(id, call, 'channel_disconnected');
       if (msg.error || !boundedCustomToolJson(msg.result)) return this.finish(id, call, 'channel_handler_failed');
       return this.finish(id, call, undefined, JSON.parse(JSON.stringify(msg.result)));
     }

@@ -83,7 +83,7 @@ export function spatialObject({
     const [, redraw] = React.useReducer(n => n + 1, 0);
     const gesture = React.useRef<Gesture>({ origin: zero, delta: zero, held: false, hover: false, moved: false }).current;
     const placed = React.useRef<Binding | undefined>(undefined);
-    const journey = React.useRef<(() => void) | undefined>(undefined);
+    const journey = React.useRef<ReturnType<typeof travel> | undefined>(undefined);
     React.useLayoutEffect(() => () => journey.current?.(), [channel]);
     const front = React.useRef(false);
     const last = React.useRef<Pose | undefined>(undefined);
@@ -154,14 +154,20 @@ export function spatialObject({
     }
     React.useImperativeHandle(owner ? ref : null, () => ({
       travelTo(goal, options = {}) {
-        journey.current?.();
-        if (!control || gesture.held || hidden || !bounds.width || !bounds.height) return Promise.resolve('unavailable' as const);
+        if (!control || gesture.held || hidden || !bounds.width || !bounds.height) {
+          journey.current?.();
+          return Promise.resolve('unavailable' as const);
+        }
+        const carry = !options.signal?.aborted && options.inertia !== 0 && (options.inertia != null ||
+          options.acceleration != null || options.braking != null || options.curve || options.turnRadius);
+        const incoming = carry ? journey.current?.handoff() : undefined;
+        if (!incoming) journey.current?.();
         const footprint = { width: bounds.width, height: bounds.height };
-        const feet = { x: point.x + footprint.width / 2, y: point.y + footprint.height };
+        const feet = incoming?.feet ?? { x: point.x + footprint.width / 2, y: point.y + footprint.height };
         return new Promise<TravelResult>((resolve, reject) => {
           if (options.signal?.aborted) return resolve('cancelled');
           // Freeze takeoff before a simultaneous publish changes anchor/position.
-          place(point);
+          place({ x: feet.x - footprint.width / 2, y: feet.y - footprint.height });
           destination.current = 'rect' in goal ? (goal.kind === 'window' ? goal.id : goal.windowId) : undefined;
           journey.current = travel(control, feet, goal, { ...options, size: footprint }, (p, arrived) => {
             const next = { x: p.x - footprint.width / 2, y: p.y - footprint.height };
@@ -185,7 +191,7 @@ export function spatialObject({
             redraw();
             if (error !== undefined) reject(error);
             else resolve(result);
-          });
+          }, incoming);
         });
       },
       stopTravel() { journey.current?.(); },

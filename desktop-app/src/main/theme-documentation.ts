@@ -491,6 +491,7 @@ Use the same component for a theme, an effects widget, or a named overlay of a d
 
 - depth="auto" starts at the anchor or on the Chatter window when inside it, behind windows on bare desktop. A manual drop selects the top visible window at the pointer (including external apps and maximized windows), or bare desktop. Higher windows cover it. depth="desktop" stays behind windows. depth="window" requires a window anchor or attachment. depth="topmost" draws above windows. All modes respect desktop permission. An attached object follows movement, hides on minimize, and an auto drop detaches on window closure.
 - elevation="auto" lifts on hover or capture, picking a new support on drop. attached keeps the original attachment and occlusion during interaction. interactive lifts temporarily and retains the original attachment with the drag offset. floating ignores window occlusion.
+- SpatialObject uses its own rectangle for pointer input. Oversized targets can render but receive no clicks. In-app layers allow 64 targets up to 512 × 512 CSS pixels each, DesktopOverlay allows 8 up to 256 × 256 each. For a large scene draw it once and use small useInteraction targets for controls. Published world objects and their actions do not each need a pointer target.
 - For passive proximity use <SpatialObject proximity={120} onProximity={e => setNear(e.type !== 'leave')}>. The owning view receives enter/move within the radius (maximum 256 screen units) and leave with null distance and direction. Distance is measured from the nearest point of the rectangle, zero inside. Direction is the unit vector from the center toward the pointer, zero at the center. Works on the desktop projection over other apps as well. With proximity alone, the object stays click-through. Opt into clicks or dragging separately with onInteraction or draggable. Use the same props and id in both projections.
 - Pass ref={ref} with const ref = React.useRef(null) in the owning view (WindowOverlay or SettingsOverlay). ref.current.resetPosition() clears manual placement and drag offset without remounting. In WindowOverlay, attach(windowId) follows a visible window from the current position, detach() releases it to the desktop and bringToFront() lifts it until the next placement. visibility() reports "visible", "partial" or "hidden" for the current rectangular bounds. Keep a stable key. Set width/height for an explicit footprint or allow measurement after layout.
 - onCollision={hit => ...} signals a newly crossed edge, including motion of the obstacle. Optional collisions={{ kind: 'window' }} filters by kind. properties and excludeSelf also work. Contacts use rectangular bounds and skip self-published objects by default. Local views without the controller only see local anchors. The handler decides whether to stop, bounce or ignore. No automatic gravity or movement.
@@ -537,7 +538,7 @@ The editor declarations in chatter-ui.d.ts cover both kinds of drafts.
     }
 
 - Bounds use the same coordinates as getWorld(), screen DIPs when connected and window CSS pixels locally. Objects publish geometry and public data. Draw them separately. Never include private information.
-- A controller owns up to 64 objects. Use a unique nonblank id of up to 80 characters, finite coordinates within ±1,000,000 and positive dimensions up to 1,000,000. Optional properties must be a JSON object of at most 16,384 serialized characters. collidable defaults to true. Invalid updates leave the last valid value in place.
+- A controller owns up to 256 objects with a combined public properties budget of 1,048,576 serialized characters. Use a unique nonblank id of up to 80 characters, finite coordinates within ±1,000,000 and positive dimensions up to 1,000,000. Optional properties must be a JSON object of at most 16,384 serialized characters. collidable defaults to true. Invalid updates leave the last valid value in place.
 - The hook updates the same id and removes it on null, id change or unmount. For motion call world.publishObject(spec) in useFrame and world.removeObject(id) on cleanup. Updates are batched. All objects disappear on controller disconnect.
 - An installed widget's public object includes projectId, instanceId and name. If the controller uses channels, the host also supplies peer after registration. Refresh the object before sending, wait for peer and pass the object itself as the fourth argument to channels.emit. See docs/channels.md for two copies of the same widget. Use owner for spatial identity only.
 - world.query() includes UI anchors, public objects and windows (kind 'window', original kind in windowKind). Optional filters combine kind, visible, collidable, excludeSelf, properties (exact top-level values) and near (distance to rect). excludeSelf skips objects from this controller. getWorld() includes objects. world.windows() keeps its original window entries.
@@ -654,9 +655,47 @@ In SharedRuntime (including widgets), getWorld() uses global screen DIPs. Only a
 - world.nearestSurface({ x, y, direction: 'down', maxDistance: 500, size: { width: 80, height: 100 }, excludeSelf: true }) casts straight from the middle of the leading edge (feet for down). Returns { anchor, point, distance, normal, edge } or undefined. Directions down (default), up, left and right. Omit size for a point. Only visible collidable surfaces with room for the footprint qualify. The search checks foreground windows and available work areas, ignoring shared display seams. Use kind ('window', 'display', 'message-assistant', 'object', etc.) or properties to narrow candidates. Coordinates and size are screen units. Pass a window hit's anchor.windowId to attach once you reach it. Use the controller to plan motion. This query does not move the object or choose a route.
 - To land near a drop, pass searchRadius: 100 for up to 100 units of sideways adjustment along the edge and sameDisplay: true to keep the footprint on the original monitor. The result minimizes straight-line distance from the probe, including the adjustment. A positive radius skips known button anchors on that surface. Use avoid: [rect] for additional blocked screen rectangles. Omit searchRadius for a single straight ray. sameDisplay needs display geometry.
 
+### Discoverable object actions
+
+To let a character water a plant across extensions, register actions in the plant's SharedRuntime. Spread the resulting public JSON into the matching object's properties (pass it via publish to the owning WindowOverlay if needed). Keep the same object id. Use one hook per interactive object. Omit an action while unavailable. Check current availability and validate payloads again in the handler.
+
+    const { water } = useNeeds({ water: { initial: .3, rate: -.01 } })
+    const offers = useInteractions('plant', {
+      water: () => { if (water.value >= .9) return false; water.add(.4); return true }
+    })
+    useWorldObject({ id:'plant', bounds, properties:{ species:'iris', ...offers } })
+
+For SpatialObject use properties={{ species:'iris', ...offers }} instead of publishing twice. In a different controller:
+
+    const plant = world.nearestInteraction(feet, 'water', 800)
+    if (plant && actor.current) {
+      const result = await actor.current.travelTo(plant, { movement:'fly', signal })
+      if (result === 'arrived' && !signal.aborted) {
+        try { if (await world.interact(plant, 'water')) celebrate() }
+        catch { /* lost, busy or timed out; reconsider next time */ }
+      }
+    }
+
+- The nearest offer is selected by distance to its rectangle. Check reachability separately. Actions are user-defined, e.g. water, feed, harvest, play. Agree on a payload and return value. The SDK does not infer a shared vocabulary or enforce physical proximity.
+- Actions use the existing extension channels. All useInteractions hooks in a controller share one of its 16 channels. For a forest render a child component per tree, keyed by its stable object id. Each child can call useInteractions and useWorldObject. Do not call hooks inside a variable-length loop. Send actions on demand, never once per frame. In previews, on startup or before the peer is known there may be no results. Dispatch rechecks the exact published object, owner and peer. Never switch copies on failure. Use the handler's second argument for source.peer and source.signal. Withdrawing the object, disconnecting or unsubscribing cancels pending requests. Treat calls as untrusted, never expose privileged tools. See docs/channels.md for timeouts and idempotent transfers.
+
 ### Autonomous actions and reactions
 
 Import useBehavior from '@chatter/ui' in SharedRuntime or a widget controller(). Each call owns independent state. Decisions run locally on the existing frame clock. Renderers on other monitors just draw the result. For simple interactions use the event handler directly.
+
+For optional character traits and time-varying needs:
+
+    const brain = useBehavior({
+      traits: { curiosity: .8 },
+      needs: { hunger: { initial: .2, rate: .004, thresholds: [
+        { at: .8, direction: 'up', run: () => showHungryPose() }
+      ] } }
+    })
+    // Read brain.needs.hunger.value and brain.traits.curiosity in action weights.
+    // After eating call brain.needs.hunger.add(-.4).
+
+- Use useNeeds({ water:{initial:.8, rate:-.01}, light:{max:100} }) alone for plants or resources. It returns the meter map. Names and bounds are fixed on mount. Defaults are min 0, max 1, initial min, rate 0 per simulation second. Methods set(n), add(delta) clamp values. Read value, ratio, rate and use setRate(n). Thresholds run only on crossings (up, down, or both by default). Read live values in actions or useFrame. Meter changes do not trigger React renders. Publish only visible changes.
+- Traits are author-defined numeric inputs. The SDK assigns no personality rules. With a custom clock advance brain.step() yourself. step(false) advances meters without starting an activity. For persistence save brain.snapshotNeeds() to existing theme storage at milestones and call brain.restoreNeeds(values) once on load. Restoring skips threshold events.
 
     // Inside SharedRuntime. actor is a ref to the owning WindowOverlay's SpatialObject.
     const behavior = useBehavior({
@@ -706,6 +745,17 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
       if (result === 'arrived') setAnimation('fish')
     }
 
+- For smooth linear motion use e.g. { movement:'fly', speed:300, acceleration:600, braking:800, inertia:.9, curve:t=>t*t*(3-2*t), gaits:{ idle:0, walk:1, trot:110, run:240 }, strideLength:90, onMotion: frame => { pose.current = frame } }. No ramp is added unless acceleration, braking, curve or inertia is set. Acceleration and braking use screen units per second squared. If only one is supplied it sets both. Otherwise the ramp defaults to 900. A custom speed curve must rise monotonically from 0 to 1. Inertia (0..1, default 1 with a ramp) carries compatible speed. Jumps and direct ballistic arcs keep physical timing. planRoute and travelTo price ramps and braking when choosing a route. An explicit cost(step) overrides this. step.duration stays nominal for ballistic sampling and is not an ETA.
+- To retarget in flight, call travelTo on the same ref before the current trip finishes. The earlier Promise resolves 'cancelled'. Enable a ramp or set inertia:1 on the new trip to carry velocity and stride phase. Use inertia:0 for a fresh start. Awaiting arrival first stops the object.
+- For free motion through intermediate points use one direct trip, e.g.:
+
+    await actor.current.travelTo(goal, {
+      movement:'direct', speed:300, acceleration:600, braking:600,
+      turnRadius:60, waypoints:[{x:350,y:450},{x:440,y:410}]
+    })
+
+- Pass up to 64 feet positions. turnRadius is a nonnegative distance controlling how far the curve bends, limited on short legs. A positive value smooths heading changes, including when retargeting. The path runs through each point without scheduled stops. Use only with movement:'direct' and no arcHeight. Direct travel checks display boundaries but ignores obstacles. Use fly, crawl or platformer for collision-aware routes.
+- onMotion receives { speed, velocity:{x,y}, gait, phase, type }. Gaits are named minimum speeds. The highest qualifying threshold wins. Phase cycles from 0 to 1 by distance traveled per strideLength (default 80). Draw the gait yourself. Prefer updating a ref over rerendering a component tree on every frame.
 - Coordinates are in screen units. A route point is the center of the feet, while SpatialObject position remains the top left. An anchor from world.query or nearestSurface targets the nearest free place to its top center (bottom for a display). The object follows its support after arrival. A plain {x,y} is an exact point. Provide width and height in position for immediate travel or wait for layout.
 - travelTo owns placement during movement. It runs on the shared frame clock and checks the route again after each landing. A grab, another trip, stopTravel(), resetPosition(), unmount or an aborted signal cancels the trip. Results are 'arrived', 'unreachable' (including a vanished goal), 'cancelled' and 'unavailable' (no controller or no usable body). Reduced motion jumps to the planned destination. The author chooses the goal, animation and response to each outcome.
 - world.canReach(from, goal, options) checks a direct move, including a run-up and optional wall rebound. world.planRoute(from, goal, options) returns steps or undefined. An empty array means already there. Each step has type ('walk', 'jump', 'wallJump', 'crawl', 'fly'), from, to, duration in seconds, initial velocity, gravity and optional anchor. Supply size: {width,height} when planning by hand. travelTo gets size from the object.

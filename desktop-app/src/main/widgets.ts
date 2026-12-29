@@ -539,6 +539,7 @@ ${CUSTOM_TOOL_GUIDANCE}
 
 ## One controller per instance
 
+For a moving companion use travelTo with acceleration, braking, gaits and onMotion. For plants and resources use useNeeds. For object actions shared across projects see useInteractions and world.nearestInteraction in docs/native-effects.md.
 For autonomous choices, memory and interruptions, use useBehavior in controller() or SharedRuntime. See [autonomous actions](docs/native-effects.md#autonomous-actions-and-reactions). Keep behavior in the controller across view changes.
 
     import React from 'react'

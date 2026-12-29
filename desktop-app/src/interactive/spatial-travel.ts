@@ -3,11 +3,16 @@ import type { ScreenDisplay } from '../main/effect-desktop';
 import type { Goal, Leg, TravelOptions } from './route-planner';
 import type { Surface } from './surface-search';
 import { positionAt } from './trajectory';
+import { directPath } from './direct-path';
+import { journey, speedProfile, motionReporter, type MotionOptions } from './motion-profile';
 
-export type Travel = TravelOptions & {
+export type Travel = TravelOptions & MotionOptions & {
+  waypoints?: readonly Point[];
+  turnRadius?: number;
   signal?: AbortSignal;
   onStep?: (leg: Leg) => void;
 };
+type Momentum = { feet: Point; velocity: Point; phase: number };
 export type TravelResult = 'arrived' | 'unreachable' | 'cancelled' | 'unavailable';
 export type MotionControl = {
   planRoute(from: Point, to: Goal, options: TravelOptions): Leg[] | undefined;
@@ -19,24 +24,43 @@ export type MotionControl = {
 // Runs only on the owning controller's existing frame clock. A callback can
 // interrupt a route (including from onStep) without scheduling another frame.
 export function travel(control: MotionControl, start: Point, goal: Goal, options: Travel,
-  move: (feet: Point, arrived: boolean) => void, finish: (result: TravelResult, error?: unknown) => void) {
+  move: (feet: Point, arrived: boolean) => void, finish: (result: TravelResult, error?: unknown) => void,
+  incoming?: Momentum) {
   let here = start, elapsed = 0, count = 0, done = false;
   let route: Leg[] = [];
+  let profile: ReturnType<typeof speedProfile> | undefined;
+  let timing: ReturnType<ReturnType<typeof speedProfile>> | undefined;
+  let report: ReturnType<typeof motionReporter>;
+  const stride = { phase: incoming?.phase ?? 0 };
+  const entry = incoming ? { x: incoming.velocity.x * (options.inertia ?? 1), y: incoming.velocity.y * (options.inertia ?? 1) }
+    : { x: 0, y: 0 };
+  let velocity = entry, distance = 0;
+  let path: ReturnType<typeof directPath>, stepIndex = 0;
+  const { waypoints = [], turnRadius = 0 } = options;
+  const customPath = !Array.isArray(waypoints) || !!waypoints.length || turnRadius !== 0;
   let directDuration: number | undefined;
   let destination: Surface['rect'] | undefined;
   let areas: Surface['rect'][] = [];
   const changed = (a: Surface['rect'] | undefined, b: Surface['rect']) =>
     !a || a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
   let stop: (() => void) | undefined;
-  function end(result: TravelResult, error?: unknown) {
+  function end(result: TravelResult, error?: unknown, replaced = false) {
     if (done) return;
     done = true;
     stop?.();
     options.signal?.removeEventListener('abort', cancel);
-    if (result === 'arrived') move(here, true);
+    try {
+      if (result === 'arrived') move(here, true);
+      if (!replaced && !error) report?.({ x: 0, y: 0 }, 'idle', distance);
+    } catch (e) { error = e; }
     finish(result, error);
   }
   function cancel() { end('cancelled'); }
+  function handoff() {
+    if (done) return;
+    end('cancelled', undefined, true);
+    return { feet: here, velocity, phase: stride.phase };
+  }
   function tick(dt: number, reduced: boolean) {
     // A moving target can steer a flight many times within a single leg.
     let steering = false;
@@ -59,33 +83,67 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
     while (!done) {
       if (!route.length) {
         // Keep the original takeoff and clock while a direct target scrolls.
-        const plan = control.planRoute(direct ? start : here, goal, options);
+        const request = profile ? { ...options, [journey]: { profile, velocity } } : options;
+        if (customPath) path = directPath(control, start, goal, request, waypoints, turnRadius, entry);
+        const plan = customPath ? path?.legs : control.planRoute(direct ? start : here, goal, request);
         if (!plan || (!steering && ++count > 64)) return end('unreachable');
         if (!plan.length) {
           if (direct) here = start;
           return end('arrived');
         }
-        route = plan;
-        if (direct) directDuration ??= plan[0].duration;
+        route = path?.timeline ? [path.timeline] : plan;
         if (reduced) {
           here = plan.at(-1)!.to;
           return end('arrived');
         }
-        if (!steering) options.onStep?.(route[0]);
+        // Keep ballistic trajectories and collision tests in physical time.
+        // A scrolling direct goal retains its original normalized timeline.
+        if (!direct || directDuration === undefined) {
+          timing = profile && !route[0].gravity ? profile(route[0], route[1], velocity) : undefined;
+          if (direct) directDuration = timing?.duration ?? route[0].duration;
+        }
+        if (!steering) options.onStep?.(plan[0]);
         steering = false;
         if (done) return;
       }
       const leg = route[0];
+      const duration = directDuration ?? timing?.duration ?? leg.duration;
       elapsed += dt;
-      if (!reduced && elapsed < (directDuration ?? leg.duration)) {
-        here = positionAt(leg.from, leg, directDuration ? elapsed / directDuration * leg.duration : elapsed);
+      if (!reduced && elapsed < duration) {
+        const sample = timing?.at(elapsed);
+        const t = sample ? sample.progress * leg.duration : direct ? elapsed / duration * leg.duration : elapsed;
+        const along = path?.at?.(t / leg.duration);
+        const p = along?.point ?? positionAt(leg.from, leg, t);
+        if (along && path?.distance) {
+          const speed = sample && timing ? sample.speed * path.distance / timing.distance : path.distance / duration;
+          velocity = { x: along.direction.x * speed, y: along.direction.y * speed };
+        } else {
+          const ratio = sample && timing ? sample.speed * leg.duration / timing.distance : leg.duration / duration;
+          velocity = { x: leg.velocity.x * ratio, y: (leg.velocity.y + leg.gravity * t) * ratio };
+        }
+        if (report) distance += Math.hypot(p.x - here.x, p.y - here.y);
+        here = p;
         move(here, false);
+        if (along && path) while (!done && stepIndex < along.index) { stepIndex++; options.onStep?.(path.legs[stepIndex]); }
+        const travelled = distance;
+        distance = 0;
+        if (!done) report?.(velocity, leg.type, travelled);
         return;
       }
+      if (report && !reduced) distance += Math.hypot(leg.to.x - here.x, leg.to.y - here.y);
+      if (profile) {
+        // Exit already accounts for inertia. Carry horizontal momentum on
+        // landing but discard the normal component after impact.
+        const factor = timing ? timing.exit * leg.duration / timing.distance : options.inertia ?? 1;
+        velocity = { x: leg.velocity.x * factor, y: leg.gravity ? 0 : leg.velocity.y * factor };
+      }
       here = leg.to;
-      if (direct) return end('arrived');
+      if (direct) {
+        if (path) while (!done && stepIndex + 1 < path.legs.length) { stepIndex++; options.onStep?.(path.legs[stepIndex]); }
+        return end('arrived');
+      }
       move(here, false);
-      dt = Math.max(0, elapsed - leg.duration);
+      dt = Math.max(0, elapsed - duration);
       elapsed = 0;
       route.shift();
       // Reacquire moving goals and supports after landing, not in mid-air.
@@ -98,8 +156,19 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
     options.signal?.addEventListener('abort', cancel, { once: true });
     stop = control.animate((dt, reduced) => {
       // An extension callback must not take down the shared frame loop.
-      try { tick(dt, reduced); } catch (error) { end('cancelled', error); }
+      try {
+        if (!count) {
+          if (customPath && (!Array.isArray(waypoints) || waypoints.length > 64 ||
+            !waypoints.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)) ||
+            !Number.isFinite(turnRadius) || turnRadius < 0 || options.movement !== 'direct' || options.arcHeight))
+            throw new RangeError('waypoints (up to 64) and turnRadius require straight direct travel');
+          report = motionReporter(options, stride);
+          if (turnRadius || options.acceleration != null || options.braking != null || options.curve || options.inertia != null)
+            profile = speedProfile(options);
+        }
+        tick(dt, reduced);
+      } catch (error) { end('cancelled', error); }
     });
   }
-  return cancel;
+  return Object.assign(cancel, { handoff });
 }

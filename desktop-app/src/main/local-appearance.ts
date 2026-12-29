@@ -1611,10 +1611,16 @@ declare module '@chatter/ui' {
   export type RouteOptions = SurfaceFilter & {
     size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer'|'crawl'|'fly'|'direct';
     edge?:SurfaceHit['edge']; speed?:number; arcHeight?:number;
+    acceleration?:number; braking?:number; inertia?:number; curve?:(t:number)=>number;
     gravity?:number; walkSpeed?:number; maxJumpHeight?:number; maxJumpDistance?:number;
     wallJump?:boolean; allowIntermediateSurfaces?:boolean; cost?:(step:RouteStep)=>number;
   };
-  export type TravelOptions = Omit<RouteOptions,'size'> & {signal?:AbortSignal; onStep?:(step:RouteStep)=>void};
+  export type MotionFrame = { speed:number; velocity:WorldPoint; gait:string; phase:number; type:RouteStep['type']|'idle' };
+  export type TravelOptions = Omit<RouteOptions,'size'> & {
+    signal?:AbortSignal; onStep?:(step:RouteStep)=>void;
+    waypoints?:readonly WorldPoint[]; turnRadius?:number;
+    gaits?:Record<string,number>; strideLength?:number; onMotion?:(frame:MotionFrame)=>void;
+  };
   export type TravelResult = 'arrived'|'unreachable'|'cancelled'|'unavailable';
   export type NetworkPoint = WorldPoint & {mass:number};
   export type NetworkSource = WorldPoint | Pick<WorldPin,'current'>;
@@ -1701,6 +1707,8 @@ declare module '@chatter/ui' {
     at(x:number, y:number, key?:string): WorldAnchor[];
     near(x:number, y:number, radius:number, key?:string): WorldAnchor[];
     nearest(point:WorldPoint, key?:string): WorldAnchor | undefined;
+    nearestInteraction(point:WorldPoint, action:string, radius?:number):WorldAnchor | undefined;
+    interact(target:WorldAnchor, action:string, payload?:unknown):Promise<unknown>;
     /** Probe from the middle of the leading edge in screen units. Defaults to down. */
     nearestSurface(probe:SurfaceProbe & {kind:'window'}): SurfaceHit<WorldWindowHit> | undefined;
     nearestSurface(probe:SurfaceProbe & {kind:'display'}): SurfaceHit<WorldDisplayHit> | undefined;
@@ -1747,6 +1755,9 @@ declare module '@chatter/ui' {
   export type BehaviorOptions = import('./behavior-sdk').BehaviorOptions;
   export type Behavior = ReturnType<typeof import('./behavior-sdk').createBehavior>['api'];
   export function useBehavior(options?: BehaviorOptions): Behavior;
+  export function useNeeds(needs: NonNullable<BehaviorOptions['needs']>): Behavior['needs'];
+  export function useInteractions(objectId:string, actions:Parameters<typeof useChannel>[1]):
+    {interactions:{objectId:string;channel:string;actions:string[]}};
   export type FrameScene = {
     viewport?: {x:number;y:number;width:number;height:number};
     width:number; height:number; surface:number; origin:WorldPoint; cursor:WorldPoint|null;

@@ -87,10 +87,23 @@ test('world rejects invalid bounds, non-JSON and excessive public data without r
     a.update({ ...spec, bounds: { ...bounds, ...patch } });
   await tick();
   assert.equal(a.messages.length, 2);
-  for (let i = 0; i < 65; i++) a.update({ ...spec, id: String(i) });
+  for (let i = 0; i < 257; i++) a.update({ ...spec, id: String(i) });
   a.update({ ...spec, collidable: false });
   await tick();
-  assert.equal(a.read().length, 64);
+  assert.equal(a.read().length, 256);
   assert.equal(a.read()[0].collidable, false);
+  a.dispose();
+});
+
+test('dense worlds retain the aggregate properties budget and release it on removal', async () => {
+  const a = controller(new WorldObjects(), 1);
+  const large = { ...spec, properties: { data: 'x'.repeat(16200) } };
+  for (let i = 0; i < 65; i++) a.update({ ...large, id: String(i) });
+  await tick();
+  assert.equal(a.read().length, 64);
+  a.update({ id:'1', remove:true });
+  a.update({ ...large, id:'64' });
+  await tick();
+  assert.equal(a.read().at(-1).objectId, '64');
   a.dispose();
 });

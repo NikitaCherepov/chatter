@@ -1,3 +1,4 @@
+import { interact, offerFor } from './object-interactions';
 import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
 import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
@@ -194,6 +195,15 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
   const space = surfaceSearch(query, windows, displays);
   const { trajectory, invalidate } = trajectories(space);
   const { nearestSurface, contacts } = space;
+  function closest({ x, y }: Point, accepts: (a: WorldAnchor) => boolean, radius = Infinity) {
+    let best: WorldAnchor | undefined, min = Infinity;
+    for (const a of read()) {
+      if (!accepts(a)) continue;
+      const d = visibleDistance(a, x, y);
+      if (d <= radius && d < min) { min = d; best = a; }
+    }
+    return best;
+  }
   const world = {
     find, waitFor, query, attach, windows, displays, nearestSurface,
     nearestWindowEdge: (probe: WindowEdgeProbe) => space.windowEdge(probe),
@@ -209,15 +219,11 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     at: (x: number, y: number, key?: string) => read().filter(a => match(a, key) && visibleDistance(a, x, y) === 0),
     near: (x: number, y: number, radius: number, key?: string) =>
       read().filter(a => match(a, key) && visibleDistance(a, x, y) <= radius),
-    nearest({ x, y }: Point, key?: string) {
-      let best: WorldAnchor | undefined, min = Infinity;
-      for (const a of read()) {
-        if (!match(a, key)) continue;
-        const d = visibleDistance(a, x, y);
-        if (d < min) { min = d; best = a; }
-      }
-      return best;
-    },
+    nearest: (point: Point, key?: string) => closest(point, a => match(a, key)),
+    nearestInteraction: (point: Point, action: string, radius?: number) =>
+      closest(point, a => !!offerFor(a, action), radius),
+    interact: (target: WorldAnchor, action: string, payload: unknown = null) =>
+      interact(target, liveAnchor(target), action, payload),
     intersect({ x, y, width, height }: Rect, key?: string) {
       return read().filter(a => match(a, key) && width > 0 && height > 0
         && (exposedControls.get(a)?.some(part => intersects(part, { x, y, width, height }))

@@ -82,6 +82,51 @@ test('a broken weight only disqualifies its own candidate', () => {
   assert.deepEqual(calls, ['broken', 'travel']);
 });
 
+test('meters share simulation time, even while busy, and feed the next action', () => {
+  const calls: string[] = [];
+  const options: BehaviorOptions = {
+    traits: { curiosity: .75 },
+    needs: { water: { initial: 4, min: 2, max: 10, rate: -1 }, wood: { max: 50, rate: 2 } },
+    actions: { water: { when: () => api.needs.water.ratio === 0,
+      weight: () => api.traits.curiosity, run: () => calls.push('water') } },
+  };
+  const { api, at, dispose } = fixture(options);
+  at(2, false);
+  assert.deepEqual(api.snapshotNeeds(), { water: 2, wood: 4 });
+  assert.deepEqual(calls, []);
+  at(2);
+  assert.deepEqual(calls, ['water']);
+  api.needs.water.setRate(2);
+  options.traits = { curiosity: .1 };
+  options.needs = { ...options.needs, water: { initial: 4, min: 2, max: 10, rate: -1 } };
+  at(4);
+  assert.equal(api.needs.water.ratio, .5);
+  assert.equal(api.traits.curiosity, .1);
+  options.needs.water.rate = 0;
+  at(30);
+  assert.deepEqual(api.snapshotNeeds(), { water: 6, wood: 50 });
+  api.needs.wood.add(-15);
+  dispose(); at(100);
+  assert.equal(api.needs.wood.value, 35);
+});
+
+test('thresholds fire once per crossing, isolate errors, and stay quiet during restore', () => {
+  const log: (string | number)[] = [];
+  const { api, at } = fixture({ onError: (_, name) => log.push(name), needs: {
+    hunger: { rate: .25, thresholds: [
+      { at: .5, direction: 'up', run() { throw Error('failed'); } },
+      { at: .5, run: value => log.push(value) },
+      { at: .5, direction: 'down', run: () => log.push('fed') },
+    ] },
+  } });
+  at(2); at(2); at(4);
+  api.needs.hunger.add(-4);
+  api.restoreNeeds({ hunger: 5, stale: 1 });
+  api.needs.hunger.set(NaN);
+  assert.deepEqual(api.snapshotNeeds(), { hunger: 1 });
+  assert.deepEqual(log, ['hunger', .5, 0, 'fed']);
+});
+
 test('dynamic trip waits for an available interruption, then resumes at the live destination', async () => {
   const { api, at } = fixture({ interval: 100 });
   const positions: number[] = [];

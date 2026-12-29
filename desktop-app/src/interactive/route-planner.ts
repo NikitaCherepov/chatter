@@ -4,18 +4,22 @@ import type { Surface, SurfaceFilter, SurfaceSearch } from './surface-search';
 import { contains, intersects, type Box } from './spatial';
 import { crossing, epsilon, positionAt, type Body, type Flight } from './trajectory';
 import { linearRoute, type Side } from './linear-route';
+import { journey, speedProfile, type MotionOptions } from './motion-profile';
 
 export type Goal = Point | Surface;
 export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly';
   anchor?: Surface; edge?: Side; normal?: Point };
-export type TravelOptions = Body & SurfaceFilter & {
+type Drive = { profile: ReturnType<typeof speedProfile>; velocity: Point };
+export type TravelOptions = Body & SurfaceFilter & Pick<MotionOptions, 'acceleration' | 'braking' | 'inertia' | 'curve'> & {
+  [journey]?: Drive;
   movement?: 'platformer' | 'crawl' | 'fly' | 'direct'; edge?: Side; speed?: number; arcHeight?: number;
   maxJumpHeight?: number; maxJumpDistance?: number; gravity?: number;
   walkSpeed?: number; wallJump?: boolean; allowIntermediateSurfaces?: boolean;
   cost?: (leg: Leg) => number;
 };
 type Span = { left: number; right: number; y: number; anchor?: Surface };
-type Node = Span & { x: number; cost: number; prev?: Node; steps: Leg[]; closed?: boolean };
+type Approach = { velocity: Point; pending?: { leg: Leg; base: number } };
+type Node = Span & { x: number; cost: number; prev?: Node; steps: Leg[]; closed?: boolean; approach?: Approach };
 const node = (s: Span): Node => ({ ...s, x: s.left, cost: Infinity, steps: [] });
 const point = (p: Point) => ({ left: p.x, right: p.x, y: p.y });
 const clamp = (x: number, span: Span) => Math.max(span.left, Math.min(span.right, x));
@@ -62,7 +66,7 @@ function ledges(space: SurfaceSearch, anchor: Surface, buttons: Surface[], w: nu
 
 // Test the whole swept body against the union of work areas, including
 // negative origins, staggered monitor seams and gaps between displays.
-function onScreens(leg: Leg, areas: Box[], w: number, h: number) {
+export function onScreens(leg: Leg, areas: Box[], w: number, h: number) {
   if (!areas.length) return true;
   const { from, to, gravity, velocity: v, duration } = leg;
   const apex = positionAt(from, leg, gravity ? -v.y / gravity : 0);
@@ -89,8 +93,8 @@ function onScreens(leg: Leg, areas: Box[], w: number, h: number) {
 }
 
 export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, options: TravelOptions = {}): Leg[] | undefined {
-  const { gravity = 1800, maxJumpHeight: height = 220, maxJumpDistance: range = 420, walkSpeed = 300,
-    size, wallJump, allowIntermediateSurfaces = true, cost = (leg: Leg) => leg.duration } = options;
+  const { gravity = 1800, maxJumpHeight: height = 220, maxJumpDistance: range = 420, walkSpeed = options.speed ?? 300,
+    size, wallJump, allowIntermediateSurfaces = true } = options;
   const w = size?.width ?? epsilon, h = size?.height ?? epsilon;
   if (![gravity, height, range, walkSpeed, w, h].every(n => Number.isFinite(n) && n > 0)
     || !Number.isFinite(start.x) || !Number.isFinite(start.y)) return;
@@ -110,7 +114,7 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
     if (direct) {
       const step = graph.connect(start, graph.end);
       if (!step || !onScreens(step, areas, width, bodyHeight)) return;
-      const price = cost(step);
+      const price = options.cost ? options.cost(step) : step.duration;
       return Number.isFinite(price) && price >= 0 ? [step] : undefined;
     }
     if (!options.cost) {
@@ -121,7 +125,7 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
     const finish = node(point(graph.end));
     const nodes = [finish, { ...node(point(start)), cost: 0 }];
     if (allowIntermediateSurfaces) for (const p of graph.corners) nodes.push(node(point(p)));
-    return shortest(nodes, finish, cost, (a, b) => {
+    return shortest(nodes, finish, options, (a, b) => {
       const step = graph.connect({ x: a.x, y: a.y }, { x: b.x, y: b.y });
       if (step && onScreens(step, areas, width, bodyHeight)) return [step];
     });
@@ -169,7 +173,7 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
   const initial = spans.filter(s => within(start, s));
   if (!initial.length) initial.push(point(start));
   for (const s of initial) nodes.push({ ...node(s), x: start.x, cost: 0 });
-  return shortest(nodes, finish, cost, (a, b) => {
+  return shortest(nodes, finish, options, (a, b) => {
     if (a.y - b.y > height * (wallJump ? 2 : 1)) return;
     const takeoff = { x: clamp(clamp(end.x, b), a), y: a.y };
     const land = { x: clamp(takeoff.x, b), y: b.y };
@@ -190,8 +194,40 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
   });
 }
 
+// A ramp's exit speed depends on the next edge. Initially price a through
+// movement, then settle the last edge when the direction becomes known.
+// The terminal node always brakes. Never alter the ballistic leg contract.
+function motionCost(a: Node, steps: Leg[], terminal: boolean, drive: Drive, inertia: number) {
+  const pending = a.approach?.pending;
+  const legs = pending ? [pending.leg, ...steps] : steps;
+  let cost = pending?.base ?? a.cost;
+  let velocity = a.approach?.velocity ?? drive.velocity;
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i];
+    if (leg.gravity) {
+      cost += leg.duration;
+      velocity = { x: leg.velocity.x * inertia, y: 0 };
+    } else {
+      const next = legs[i + 1];
+      if (!next && !terminal) {
+        const estimate = drive.profile(leg, leg, velocity);
+        return { cost: cost + estimate.duration, approach: { velocity, pending: { leg, base: cost } } };
+      }
+      const timing = drive.profile(leg, next, velocity);
+      cost += timing.duration;
+      const factor = timing.exit * leg.duration / timing.distance;
+      velocity = { x: leg.velocity.x * factor, y: leg.velocity.y * factor };
+    }
+  }
+  return { cost, approach: { velocity } };
+}
+
 // All movement modes share graph traversal, cost overrides and route reconstruction.
-function shortest(nodes: Node[], finish: Node, cost: (leg: Leg) => number, connect: (a: Node, b: Node) => Leg[] | undefined) {
+function shortest(nodes: Node[], finish: Node, options: TravelOptions, connect: (a: Node, b: Node) => Leg[] | undefined) {
+  const { cost, inertia = 1 } = options;
+  const drive = !cost && (options[journey] ?? (
+    options.acceleration != null || options.braking != null || options.curve || options.inertia != null
+      ? { profile: speedProfile(options), velocity: { x: 0, y: 0 } } : undefined));
   for (;;) {
     let current: Node | undefined;
     for (const n of nodes) if (!n.closed && n.cost < (current?.cost ?? Infinity)) current = n;
@@ -207,10 +243,14 @@ function shortest(nodes: Node[], finish: Node, cost: (leg: Leg) => number, conne
       if (b.closed || b.cost <= a.cost) continue;
       const steps = connect(a, b);
       if (!steps) continue;
-      const price = steps.map(cost);
-      if (price.some(n => !Number.isFinite(n) || n < 0)) continue;
-      const total = a.cost + price.reduce((n, p) => n + p, 0);
-      if (total < b.cost) Object.assign(b, { cost: total, x: steps.at(-1)?.to.x ?? a.x, steps, prev: a });
+      let total = a.cost, approach: Approach | undefined;
+      if (drive) ({ cost: total, approach } = motionCost(a, steps, b === finish, drive, inertia));
+      else for (const step of steps) {
+        const price = cost ? cost(step) : step.duration;
+        if (!Number.isFinite(price) || price < 0) { total = Infinity; break; }
+        total += price;
+      }
+      if (total < b.cost) Object.assign(b, { cost: total, approach, x: steps.at(-1)?.to.x ?? a.x, steps, prev: a });
     }
   }
 }
