@@ -7,13 +7,22 @@ import { border, crosses, linearRoute, shapeApproach, traveller, type Side } fro
 import { journey, speedProfile, type MotionOptions } from './motion-profile';
 
 export type Goal = Point | Surface;
-export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly' | 'ladder' | 'bridge';
-  anchor?: Surface; edge?: Side; normal?: Point };
+export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly' | 'ladder' | 'bridge' | 'transition';
+  anchor?: Surface; edge?: Side; normal?: Point;
+  transitionId?: string; reverse?: boolean; transitionCost?: number; proposed?: boolean };
+type Endpoint = Point | { readonly current: Point | null } | (() => Point | null | undefined);
+export type RouteTransition = {
+  id: string; from: Endpoint; to: Endpoint; bidirectional?: boolean; speed?: number;
+  sample?: (fraction: number) => Point | null;
+  available?: (leg: Leg) => boolean; cost?: number | ((leg: Leg) => number);
+};
 // Planning only. A leg describes a proposed connection, never permission to
 // move through thin air. The owner must acquire materials and build it first.
 export type BuildOptions = {
   ladderHeight?: number; bridgeLength?: number; bridgeRise?: number;
   platform?: (surface: Surface) => boolean;
+  propose?: (gap: { from: Point; to: Point; source?: Surface; target?: Surface }) =>
+    { id: string; speed?: number; cost?: number } | null | undefined;
 };
 type Drive = { profile: ReturnType<typeof speedProfile>; velocity: Point };
 export type TravelOptions = Body & SurfaceFilter & Pick<MotionOptions, 'acceleration' | 'braking' | 'inertia' | 'curve'> & {
@@ -22,17 +31,43 @@ export type TravelOptions = Body & SurfaceFilter & Pick<MotionOptions, 'accelera
   movement?: 'platformer' | 'crawl' | 'fly' | 'direct'; edge?: Side; speed?: number; arcHeight?: number;
   maxJumpHeight?: number; maxJumpDistance?: number; maxDrop?: number; gravity?: number;
   walkSpeed?: number; wallJump?: boolean; allowIntermediateSurfaces?: boolean;
+  transitions?: readonly RouteTransition[];
   cost?: (leg: Leg) => number;
 };
 type Span = { left: number; right: number; y: number; anchor?: Surface };
 type Approach = { velocity: Point; pending?: { leg: Leg; base: number } };
-type Node = Span & { x: number; cost: number; prev?: Node; steps: Leg[]; closed?: boolean; approach?: Approach };
+type Node = Span & { x: number; cost: number; prev?: Node; steps: Leg[]; closed?: boolean; approach?: Approach;
+  via?: { entry: Node; leg: Leg } };
 const node = (s: Span): Node => ({ ...s, x: s.left, cost: Infinity, steps: [] });
 const point = (p: Point) => ({ left: p.x, right: p.x, y: p.y });
 const clamp = (x: number, span: Span) => Math.max(span.left, Math.min(span.right, x));
 const within = (p: Point, s: Span) => Math.abs(p.y - s.y) < epsilon && p.x >= s.left && p.x <= s.right;
 const same = (a: Surface, b: Surface) => a.kind === b.kind && (a.kind === 'object'
   ? a.owner === b.owner && a.objectId === b.objectId : a.id === b.id);
+
+function endpoint(source: Endpoint) {
+  const p = typeof source === 'function' ? source() : 'current' in source ? source.current : source;
+  // Network particles are mutable. A plan describes one snapshot.
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return { x: p.x, y: p.y };
+}
+
+export function resolveTransition(link: RouteTransition, reverse = false, speed = 300): Leg | undefined {
+  if (!link.id || (reverse && !link.bidirectional)) return;
+  const from = endpoint(reverse ? link.to : link.from), to = endpoint(reverse ? link.from : link.to);
+  const rate = link.speed ?? speed;
+  if (!from || !to || !Number.isFinite(rate) || rate <= 0 || Math.hypot(to.x - from.x, to.y - from.y) < epsilon) return;
+  const step = connection('transition', from, to, rate);
+  if (!Number.isFinite(step.duration) || step.duration <= 0) return;
+  step.transitionId = link.id;
+  step.reverse = reverse;
+  if (link.available && !link.available(step)) return;
+  if (link.cost != null) {
+    const price = typeof link.cost === 'function' ? link.cost(step) : link.cost;
+    if (!Number.isFinite(price) || price < 0) return;
+    step.transitionCost = price;
+  }
+  return step;
+}
 
 // Partition a ledge at footprint/occluder boundaries. Visibility is constant
 // between adjacent cuts. Retain even an exact fit for a narrow perch.
@@ -121,7 +156,7 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
 }
 
 export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, options: TravelOptions,
-  batch?: RouteBatch, build?: BuildOptions): Generator<void, Leg[] | undefined> {
+  batch?: RouteBatch, build?: BuildOptions, pause = batch?.pause): Generator<void, Leg[] | undefined> {
   const { gravity = 1800, maxJumpHeight: height = 220, maxJumpDistance: range = 420, walkSpeed = options.speed ?? 300,
     size, wallJump, allowIntermediateSurfaces = true } = options;
   const w = size?.width ?? epsilon, h = size?.height ?? epsilon;
@@ -143,6 +178,23 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
   if ('rect' in goal && !target) return;
   const live = target && base.find(a => same(a, target));
   const anchors = target && !live && !direct ? [...base, target] : base;
+  // Only a completed crossing grants access to its exit. An isolated entry
+  // must never become a free mid-air platform for a second jump.
+  function addTransitions(nodes: Node[], finish: Node) {
+    if (!options.transitions?.length) return;
+    const ids = new Set<string>();
+    for (const link of options.transitions) {
+      if (ids.has(link.id)) continue;
+      ids.add(link.id);
+      for (const reverse of link.bidirectional ? [false, true] : [false]) {
+        const leg = resolveTransition(link, reverse, walkSpeed);
+        if (!leg || !onScreens(leg, areas, w, h)) continue;
+        if (!allowIntermediateSurfaces && (!within(start, point(leg.from)) || !within(leg.to, finish))) continue;
+        const entry = node(point(leg.from));
+        nodes.push({ ...node(point(leg.to)), via: { entry, leg } });
+      }
+    }
+  }
   if (direct || options.movement === 'fly' || options.movement === 'crawl') {
     const width = size?.width ?? 0, bodyHeight = size?.height ?? 0;
     const graph = linearRoute(space, start, live ?? target ?? goal, anchors, options, width, bodyHeight);
@@ -154,7 +206,7 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
       const price = options.cost ? options.cost(step) : step.duration;
       return Number.isFinite(price) && price >= 0 ? [step] : undefined;
     }
-    if (!options.cost) {
+    if (!options.cost && !options.transitions?.length) {
       const straight = graph.connect(start, graph.end);
       if (straight && onScreens(straight, areas, width, bodyHeight)) return [straight];
       if (!allowIntermediateSurfaces) return;
@@ -162,17 +214,19 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
     const finish = node(point(graph.end));
     const nodes = [finish, { ...node(point(start)), cost: 0 }];
     if (allowIntermediateSurfaces) for (const p of graph.corners) nodes.push(node(point(p)));
+    addTransitions(nodes, finish);
     return yield* shortest(nodes, finish, options, (a, b) => {
+      if (a.x === b.x && a.y === b.y) return [];
       const step = graph.connect({ x: a.x, y: a.y }, { x: b.x, y: b.y });
       if (step && onScreens(step, areas, width, bodyHeight)) return [step];
-    }, batch?.pause);
+    }, pause);
   }
   if (batch && target) {
     if ((!target.shape || target.shape.type === 'rect') && target.rect.width < w) return;
     // Even with unlimited horizontal range, a gap larger than a jump (or
     // both halves of a wall jump) cannot be bridged by any sequence of ledges.
     const rise = height * (wallJump ? 2 : 1);
-    if (target.rect.y < start.y - rise - epsilon) {
+    if (!options.transitions?.length && target.rect.y < start.y - rise - epsilon) {
       if (batch.ceiling === undefined) {
         let ceiling = start.y - rise - epsilon;
         if (allowIntermediateSurfaces) {
@@ -192,7 +246,7 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
   if (!baseSpans) {
     baseSpans = [];
     for (const a of base) {
-      if (batch?.pause?.()) yield;
+      if (pause?.()) yield;
       baseSpans.push(...ledges(space, a, buttons, w, h));
     }
     if (batch) { batch.buttons = buttons; batch.spans = baseSpans; }
@@ -242,6 +296,7 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
   const initial = spans.filter(s => within(start, s));
   if (!initial.length) initial.push(point(start));
   for (const s of initial) nodes.push({ ...node(s), x: start.x, cost: 0 });
+  addTransitions(nodes, finish);
   return yield* shortest(nodes, finish, options, (a, b) => {
     if (!build && a.y - b.y > height * (wallJump ? 2 : 1)) return;
     const takeoff = { x: clamp(clamp(end.x, b), a), y: a.y };
@@ -274,9 +329,21 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
       }
       if (!build) return;
       const rise = Math.abs(a.y - b.y);
+      const construct = (type: 'ladder' | 'bridge', from: Point, to: Point, enabled: boolean) => {
+        if (!enabled && !build.propose) return;
+        const leg = connection(type, from, to, type === 'ladder' ? walkSpeed * .6 : walkSpeed, b.anchor);
+        if (!onScreens(leg, areas, w, h) || walls.some(r => crosses(r, from, to))) return;
+        const offer = build.propose?.({ from, to, source: a.anchor, target: b.anchor });
+        if (offer) {
+          const step = resolveTransition({ ...offer, from, to }, false, walkSpeed);
+          if (step) return { ...step, proposed: true, anchor: b.anchor };
+        }
+        if (enabled) return leg;
+      };
       // A ladder along a window must be outside its frame. Include the
       // short step between the rung and the roof in the route and its cost.
-      if (rise && rise <= (build.ladderHeight ?? 0)) {
+      const canClimb = rise <= (build.ladderHeight ?? 0);
+      if (rise && (canClimb || build.propose)) {
         const top = a.y < b.y ? a : b, low = top === a ? b : a;
         const r = top.anchor?.kind === 'window' ? top.anchor.rect : undefined;
         const xs = r ? [r.x - w / 2, r.x + r.width + w / 2] : [takeoff.x];
@@ -285,8 +352,8 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
         const score = (x: number) => Math.abs(a.x - x) + Math.abs(x - end.x);
         for (const x of exits.sort((l, r) => score(l) - score(r))) {
           const foot = { x, y: a.y }, head = { x, y: b.y };
-          const climb = connection('ladder', foot, head, walkSpeed * .6, b.anchor);
-          if (!onScreens(climb, areas, w, h) || walls.some(r => crosses(r, foot, head))) continue;
+          const climb = construct('ladder', foot, head, canClimb);
+          if (!climb) continue;
           const before = { x: a.x, y: a.y }, after = { x: clamp(x, b), y: b.y };
           const route = [climb];
           if (x !== a.x) route.unshift(connection('walk', before, foot, walkSpeed, a.anchor));
@@ -294,17 +361,17 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
           return route;
         }
       }
-      if (land.x === takeoff.x || rise > (build.bridgeRise ?? 0) ||
-          Math.hypot(land.x - takeoff.x, rise) > (build.bridgeLength ?? 0)) return;
-      const crossing = connection('bridge', takeoff, land, walkSpeed, b.anchor);
-      if (!onScreens(crossing, areas, w, h) || walls.some(r => crosses(r, takeoff, land))) return;
+      if (land.x === takeoff.x) return;
+      const crossing = construct('bridge', takeoff, land, rise <= (build.bridgeRise ?? 0) &&
+        Math.hypot(land.x - takeoff.x, rise) <= (build.bridgeLength ?? 0));
+      if (!crossing) return;
       steps.push(crossing);
     }
     return steps;
-  }, batch?.pause);
+  }, pause);
 }
 
-function connection(type: 'walk' | 'ladder' | 'bridge', from: Point, to: Point, speed: number, anchor?: Surface): Leg {
+function connection(type: 'walk' | 'ladder' | 'bridge' | 'transition', from: Point, to: Point, speed: number, anchor?: Surface): Leg {
   const dx = to.x - from.x, dy = to.y - from.y;
   const duration = Math.hypot(dx, dy) / speed;
   return { type, from, to, duration, anchor, gravity: 0, velocity: { x: dx / duration, y: dy / duration } };
@@ -327,10 +394,10 @@ function motionCost(a: Node, steps: Leg[], terminal: boolean, drive: Drive, iner
       const next = legs[i + 1];
       if (!next && !terminal) {
         const estimate = drive.profile(leg, leg, velocity);
-        return { cost: cost + estimate.duration, approach: { velocity, pending: { leg, base: cost } } };
+        return { cost: cost + (leg.transitionCost ?? estimate.duration), approach: { velocity, pending: { leg, base: cost } } };
       }
       const timing = drive.profile(leg, next, velocity);
-      cost += timing.duration;
+      cost += leg.transitionCost ?? timing.duration;
       const factor = timing.exit * leg.duration / timing.distance;
       velocity = { x: leg.velocity.x * factor, y: leg.velocity.y * factor };
     }
@@ -360,12 +427,13 @@ function* shortest(nodes: Node[], finish: Node, options: TravelOptions, connect:
     for (const b of nodes) {
       if (b.closed || b.cost <= a.cost) continue;
       if (pause && ++checks % 16 === 0 && pause()) yield;
-      const steps = connect(a, b);
+      const steps = connect(a, b.via?.entry ?? b);
       if (!steps) continue;
+      if (b.via) steps.push(b.via.leg);
       let total = a.cost, approach: Approach | undefined;
       if (drive) ({ cost: total, approach } = motionCost(a, steps, b === finish, drive, inertia));
       else for (const step of steps) {
-        const price = cost ? cost(step) : step.duration;
+        const price = cost ? cost(step) : step.transitionCost ?? step.duration;
         if (!Number.isFinite(price) || price < 0) { total = Infinity; break; }
         total += price;
       }

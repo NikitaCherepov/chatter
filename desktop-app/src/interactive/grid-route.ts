@@ -50,8 +50,9 @@ export function createGrid({ width, height, cellSize = 16, costs, obstacles = []
   }
   const weights = new Float64Array(n);
   const validCost = (v: number) => Number.isFinite(v) && v >= 0;
-  for (let i = 0; i < n; i++) {
-    const v = costs ? costs[i] : 1;
+  if (!costs) weights.fill(1);
+  else for (let i = 0; i < n; i++) {
+    const v = costs[i];
     if (!validCost(v)) throw new RangeError('invalid_grid_cost');
     weights[i] = v;
   }
@@ -88,10 +89,14 @@ export function createGrid({ width, height, cellSize = 16, costs, obstacles = []
       buckets.get(key)!.push(solid);
     }
   }
-  let lowest = Infinity, highest = 0;
-  for (const weight of weights) if (weight) {
-    lowest = Math.min(lowest, weight);
-    highest = Math.max(highest, weight);
+  let lowest = 1, highest = 1;
+  if (costs || areas.length) {
+    lowest = Infinity;
+    highest = 0;
+    for (let i = 0; i < n; i++) if (weights[i]) {
+      lowest = Math.min(lowest, weights[i]);
+      highest = Math.max(highest, weights[i]);
+    }
   }
   const hasWalls = weights.includes(0);
   function clear(a: Point, b: Point, radius: number) {
@@ -122,20 +127,20 @@ export function createGrid({ width, height, cellSize = 16, costs, obstacles = []
   });
   type Scratch = ReturnType<typeof allocate>;
   let spare: Scratch | undefined;
-  function* pathSteps(from: Point, to: Point, radius = 0): Generator<void, Point[] | null> {
+  function* pathSteps(from: Point, to: Point, radius = 0, congestion?: (p: Point) => number): Generator<void, Point[] | null> {
     const deadline = performance.now() + 2;
     if (![from.x, from.y, to.x, to.y, radius].every(Number.isFinite)
       || radius < 0 || !clear(from, from, radius) || !clear(to, to, radius)) return null;
     const start = row(from.y) * cols + col(from.x), end = row(to.y) * cols + col(to.x);
-    if ((start === end || (!hasWalls && lowest === highest)) && clear(from, to, radius)) return [from, to];
+    if ((start === end || (!congestion && !hasWalls && lowest === highest)) && clear(from, to, radius)) return [from, to];
     const state = spare ?? allocate();
     spare = undefined;
     try {
-      return yield* search({ ...from }, { ...to }, start, end, radius, state, deadline);
+      return yield* search({ ...from }, { ...to }, start, end, radius, state, deadline, congestion);
     } finally { spare = state; }
   }
   function* search(from: Point, to: Point, start: number, target: number, radius: number, state: Scratch,
-    deadline: number): Generator<void, Point[] | null> {
+    deadline: number, congestion?: (p: Point) => number): Generator<void, Point[] | null> {
     // Two points in the same tile can be separated by a thin fence. Give
     // the destination its own node so the actor may leave and re-enter.
     const end = target === start ? n : target;
@@ -179,7 +184,8 @@ export function createGrid({ width, height, cellSize = 16, costs, obstacles = []
         const j = cell === target ? end : cell;
         if (seen[j] === generation && dist[j] <= cost) continue;
         const b = point(j);
-        const next = cost + Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2) * (weights[id] + weights[cell]) / 2;
+        const weight = (weights[id] + weights[cell]) / 2;
+        const next = cost + Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2) * weight * (congestion ? 1 + congestion(b) : 1);
         if (seen[j] === generation && dist[j] <= next) continue;
         const direction = 3 * dy + dx;
         const index = direction < 0 ? direction + 4 : direction + 3;
@@ -212,5 +218,37 @@ export function createGrid({ width, height, cellSize = 16, costs, obstacles = []
     while (!step.done) step = work.next();
     return step.value;
   }
-  return { findPath, pathSteps, clear, obstacles: snapshot };
+  // Integrate terrain along an already cleared route. A straight segment
+  // may span many differently weighted tiles after waypoint reduction.
+  function pathCost(points: readonly Point[]) {
+    let total = 0;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      if (!(Math.min(a.x, b.x, a.y, b.y) >= 0 && Math.max(a.x, b.x) <= width && Math.max(a.y, b.y) <= height))
+        return Infinity;
+      const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+      let x = col(a.x), y = row(a.y), t = 0;
+      while (t < 1) {
+        const tx = dx ? ((dx > 0 ? x + 1 : x) * cellSize - a.x) / dx : Infinity;
+        const ty = dy ? ((dy > 0 ? y + 1 : y) * cellSize - a.y) / dy : Infinity;
+        const end = Math.min(1, tx, ty);
+        if (end > t) {
+          const cost = weights[y * cols + x];
+          if (!cost) return Infinity;
+          total += length * (end - t) * cost;
+        }
+        if (tx === end) x += Math.sign(dx);
+        if (ty === end) y += Math.sign(dy);
+        t = end;
+      }
+    }
+    return total;
+  }
+  const terrain = { width, height, cellSize, weights: weights as ArrayLike<number> };
+  function sameTerrain(other: typeof terrain) {
+    if (width !== other.width || height !== other.height || cellSize !== other.cellSize) return false;
+    for (let i = 0; i < n; i++) if (weights[i] !== other.weights[i]) return false;
+    return true;
+  }
+  return { findPath, pathSteps, clear, pathCost, obstacles: snapshot, terrain, sameTerrain };
 }

@@ -2410,6 +2410,21 @@ function createWindow() {
     widgetContents.send('window:visibility', visible);
   };
   widgetContents.on('did-finish-load', syncWidgetVisibility);
+  if (process.platform === 'win32') {
+    // After a tray restore + reload, Chromium can leave new effect frames
+    // throttled while the host is already drawing. Reapply the window policy
+    // once the group has loaded. Setting false alone only wakes the host.
+    let loadedEffects = false;
+    widgetContents.on('did-frame-navigate', (_event, url) => {
+      if (url.startsWith(EFFECT_SCHEME + ':')) loadedEffects = true;
+    });
+    widgetContents.on('did-stop-loading', () => {
+      if (!loadedEffects) return;
+      loadedEffects = false;
+      widgetContents.setBackgroundThrottling(true);
+      widgetContents.setBackgroundThrottling(false);
+    });
+  }
   widgetWindow.on('show', syncWidgetVisibility).on('hide', syncWidgetVisibility).on('minimize', syncWidgetVisibility).on('restore', syncWidgetVisibility);
   syncWidgetVisibility();
   widgetWindow.once('closed', () => {

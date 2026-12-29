@@ -28,6 +28,11 @@ test('walkers keep their coordinate frame when the road closes, cancel on dispos
   const frames = new Set<(dt:number, reduced:boolean)=>void>();
   const trips = localTrips(tick => {frames.add(tick);return () => frames.delete(tick)});
   const tick = (reduced = false) => frames.forEach(f=>f(.02,reduced));
+  // A blocked search can outlive a single frame on a busy machine.
+  const settle = () => {
+    for (let i=0;i<200 && frames.size;i++) tick();
+    assert.equal(frames.size,0);
+  };
   const from = p(5,30), to = p(95,30);
   trips.mount(localMap(map));
   const points:Point[] = [];
@@ -36,7 +41,7 @@ test('walkers keep their coordinate frame when the road closes, cancel on dispos
   tick();tick();tick();
   const prior = points.at(-1)!;
   trips.mount(localMap({...map,obstacles:[tree]}));
-  for (let i=0;i<200 && frames.size;i++) tick();
+  settle();
   assert.equal(await first,'arrived');
   assert(points.every(a=>Math.hypot(a.x-50,a.y-30)>14));
   assert(points.every((a,i)=>!i||Math.hypot(a.x-points[i-1].x,a.y-points[i-1].y)<=2.001));
@@ -45,7 +50,7 @@ test('walkers keep their coordinate frame when the road closes, cancel on dispos
   const lost = walk();
   tick();
   trips.mount(localMap({...map,obstacles:[{type:'rect',x:46,y:0,width:6,height:60}]}));
-  tick();
+  settle();
   assert.equal(await lost,'unreachable');
   trips.mount(localMap(map));
   const reduced = walk();

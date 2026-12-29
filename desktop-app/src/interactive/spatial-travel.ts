@@ -1,7 +1,7 @@
 import type { Point } from '../renderer/lib/native-effect-scene';
 import type { ScreenDisplay } from '../main/effect-desktop';
 import type { createGrid } from './grid-route';
-import type { Goal, Leg, TravelOptions } from './route-planner';
+import { resolveTransition, type Goal, type Leg, type TravelOptions } from './route-planner';
 import type { Surface } from './surface-search';
 import type { Query } from './effect-world';
 import { flightBlocked } from './linear-route';
@@ -24,6 +24,8 @@ export type MotionControl = {
   // same timeline as desktop movement, without the public manual-waypoint cap.
   navigation?(): ReturnType<typeof createGrid>;
   planRoute(from: Point, to: Goal, options: TravelOptions): Leg[] | undefined;
+  searchSteps?(from: Point, to: Goal, options: TravelOptions, pause: () => boolean): Generator<void, Leg[] | undefined>;
+  livePoint?(): Point | undefined;
   resolveGoal?(goal: Surface): Destination | undefined;
   displays?(): ScreenDisplay[];
   getWorld?(): Surface[];
@@ -54,6 +56,8 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
   let geometry: Surface[] | undefined;
   let pending: Generator<void, Point[] | null> | undefined;
   let retriedMiss = false;
+  let search: Generator<void, Leg[] | undefined> | undefined;
+  let deadline = 0;
   let navigation: ReturnType<typeof createGrid> | undefined;
   const radius = options.navigationRadius ?? 0;
   const changed = (a: Surface['rect'] | undefined, b: Surface['rect']) =>
@@ -63,6 +67,7 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
     if (done) return;
     done = true;
     pending?.return(null);
+    search = undefined;
     stop?.();
     options.signal?.removeEventListener('abort', cancel);
     try {
@@ -81,6 +86,18 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
     // A moving target can steer a flight many times within a single leg.
     let steering = false, rerouting = false;
     const direct = options.movement === 'direct';
+    if (control.livePoint && !('rect' in goal)) {
+      const current = control.livePoint();
+      if (!current) return end('unavailable');
+      if (current.x !== goal.x || current.y !== goal.y) {
+        goal = current;
+        if (direct || route[0]?.type === 'fly') {
+          steering = !!route.length;
+          route = [];
+          if (!direct) elapsed = 0;
+        }
+      }
+    }
     if (control.navigation && direct && !('rect' in goal)) {
       const current = control.navigation();
       // Finish a sliced search even when unrelated decorations move every frame.
@@ -100,9 +117,9 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
         }
       }
     } else if (direct || options.movement === 'fly') {
-      const tracking = 'rect' in goal && control.resolveGoal;
-      const rect = tracking && tracking(goal);
-      if (tracking && !rect) return end('unreachable');
+      const anchor = 'rect' in goal ? goal : undefined;
+      const rect = anchor && control.resolveGoal?.(anchor);
+      if (anchor && control.resolveGoal && !rect) return end('unreachable');
       const displays = control.displays?.();
       const resized = displays && (displays.length !== areas.length ||
         displays.some((d, i) => changed(areas[i], d.workArea)));
@@ -119,7 +136,9 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
         // The controller replaces the world snapshot on screen or object
         // updates. Later legs are planned afresh at every corner anyway.
         const snapshot = control.getWorld?.();
-        if (route.length && (!snapshot || snapshot !== geometry)) {
+        // A custom crossing owns its geometry. Its chord can cut through
+        // obstacles even when the sampled path stays clear.
+        if (route[0]?.type === 'fly' && (!snapshot || snapshot !== geometry)) {
           const { kind, properties, excludeSelf = true } = options;
           const obstacles = control.query({ kind, properties, excludeSelf, visible: true, collidable: true });
           if (flightBlocked(obstacles, here, route, options)) {
@@ -159,9 +178,20 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
           retriedMiss = false;
           path = directPath(control, start, goal, request, next.value.slice(1, -1), 0, velocity);
         } else if (customPath) path = directPath(control, start, goal, request, waypoints, turnRadius, entry);
-        const plan = navigation || customPath ? path?.legs : control.planRoute(direct ? start : here, goal, request);
+        let plan: Leg[] | undefined;
+        if (navigation || customPath) plan = path?.legs;
+        else if (control.searchSteps && !direct && !reduced) {
+          // Keep heavy searches off the critical path of other frame subscribers.
+          // Preserve the frontier across frames, even if unrelated anchors move.
+          deadline = performance.now() + 2;
+          search ??= control.searchSteps(here, goal, request, () => performance.now() >= deadline);
+          const step = search.next();
+          if (!step.done || done) return;
+          search = undefined;
+          plan = step.value;
+        } else plan = control.planRoute(direct ? start : here, goal, request);
         // Never execute an unbuilt route passed by an untyped caller.
-        if (plan?.some(step => step.type === 'ladder' || step.type === 'bridge')) return end('unreachable');
+        if (plan?.some(step => step.proposed || step.type === 'ladder' || step.type === 'bridge')) return end('unreachable');
         if (!plan || (!steering && !rerouting && ++count > 64 && !navigation)) return end('unreachable');
         if (!plan.length) {
           if (direct) here = start;
@@ -182,15 +212,29 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
         steering = rerouting = false;
         if (done) return;
       }
-      const leg = route[0];
+      let leg = route[0];
+      // A crossing follows its anchors, but its clock belongs to the original
+      // takeoff. Stretching a link keeps the progress along it unchanged.
+      const link = leg.type === 'transition' ? options.transitions?.find(t => t.id === leg.transitionId) : undefined;
+      if (leg.type === 'transition') {
+        const live = link && resolveTransition(link, leg.reverse, options.walkSpeed ?? options.speed ?? 300);
+        if (!live) return end('unreachable');
+        leg = { ...live, duration: leg.duration, velocity: {
+          x: (live.to.x - live.from.x) / leg.duration, y: (live.to.y - live.from.y) / leg.duration,
+        } };
+      }
       const duration = directDuration ?? timing?.duration ?? leg.duration;
       elapsed += dt;
       if (!reduced && elapsed < duration) {
         const sample = timing?.at(elapsed);
         const t = sample ? sample.progress * leg.duration : direct ? elapsed / duration * leg.duration : elapsed;
         const along = path?.at?.(t / leg.duration);
-        const p = along?.point ?? positionAt(leg.from, leg, t);
-        if (along && path?.distance) {
+        const p = link?.sample ? link.sample(leg.reverse ? 1 - t / leg.duration : t / leg.duration)
+          : along?.point ?? positionAt(leg.from, leg, t);
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return end('unreachable');
+        if (link?.sample && dt > 0) {
+          velocity = { x: (p.x - here.x) / dt, y: (p.y - here.y) / dt };
+        } else if (along && path?.distance) {
           const speed = sample && timing ? sample.speed * path.distance / timing.distance : path.distance / duration;
           velocity = { x: along.direction.x * speed, y: along.direction.y * speed };
         } else {
@@ -233,7 +277,7 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
     stop = control.animate((dt, reduced) => {
       // An extension callback must not take down the shared frame loop.
       try {
-        if (!count && !pending) {
+        if (!count && !pending && !search) {
           if (customPath && (!Array.isArray(waypoints) || waypoints.length > 64 ||
             !waypoints.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)) ||
             !Number.isFinite(turnRadius) || turnRadius < 0 || options.movement !== 'direct' || options.arcHeight))

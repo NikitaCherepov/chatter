@@ -8,6 +8,7 @@ import { visibleParts, windowPlane } from '../renderer/lib/window-attachment';
 import { contains, intersects } from './spatial';
 import { trajectories } from './trajectory';
 import { shapeBounds, shapeDistance, shapeIntersects, validShape, type CollisionShape } from './collision-shape';
+import { journeys } from './composite-route';
 import { createNetwork } from './link-network';
 
 export type WorldAnchor = Anchor & { shape?: CollisionShape; surface: number; windowId?: number; owner?: string; objectId?: string;
@@ -93,7 +94,7 @@ function visibleDistance(anchor: Pick<WorldAnchor, 'rect' | 'shape'>, x: number,
 export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => void) => () => void,
   catalog: EffectTarget[], navigate: (target: string, action: EffectAction) => Promise<unknown>,
   windows: () => ScreenView[] = () => [], displays: () => ScreenDisplay[] = () => [],
-  animate?: (tick: () => void) => () => void) {
+  animate?: import('./spatial-travel').MotionControl['animate']) {
   const match = (a: WorldAnchor, key?: string) => key === undefined || a.kind === key || a.target === key;
   function find(target: string, kind?: string) {
     return read().find(a => match(a, target) && (!kind || a.kind === kind));
@@ -293,10 +294,30 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       deadline = performance.now() + 2;
     }
   }
+  const searchSteps = (from: Point, goal: Goal, options: TravelOptions, pause: () => boolean) =>
+    routeSteps(space, from, goal, options, undefined, undefined, pause);
   const world = {
+    ...journeys(space, {
+      animate: animate ?? (() => { throw Error('runtime_unavailable'); }), displays, query, getWorld: read, searchSteps,
+      planRoute: (a, b, opts) => planRoute(space, a, b, opts),
+    }, nextFrame),
     find, waitFor, query, attach, windows, displays, nearestSurface,
     nearestWindowEdge: (probe: WindowEdgeProbe) => space.windowEdge(probe),
     trajectory, createNetwork,
+    // Opt in on both sides. A decorative rope does not become a shortcut.
+    transitions(filter: Omit<Query, 'kind' | 'visible' | 'collidable'> = {}) {
+      return query({ ...filter, kind: 'object', visible: true, properties: { ...filter.properties, transition: true } })
+        .flatMap(a => {
+          if (!('surface' in a) || a.shape?.type !== 'polyline') return [];
+          const pin = attach(a);
+          const sample = (t: number) => {
+            const current = liveAnchor(a);
+            return current?.id === a.id && current.properties?.transition === true ? pin.at(t) : null;
+          };
+          return [{ id: String(a.id), from: () => sample(0), to: () => sample(1), sample,
+            bidirectional: a.properties?.bidirectional === true }];
+        });
+    },
     planRoute: (from: Point, to: Goal, options?: TravelOptions & { build?: BuildOptions }) => planRoute(space, from, to, options),
     canReach: (from: Point, to: Goal, options?: TravelOptions) =>
       !!planRoute(space, from, to, { ...options, allowIntermediateSurfaces: false }),
@@ -356,5 +377,5 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       return roots;
     },
   };
-  return { world, ui, contacts, surfaceState, invalidate, liveAnchor, resolveGoal, updateTargets(next: EffectTarget[]) { catalog = next; } };
+  return { world, ui, contacts, searchSteps, surfaceState, invalidate, liveAnchor, resolveGoal, updateTargets(next: EffectTarget[]) { catalog = next; } };
 }

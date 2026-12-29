@@ -1631,12 +1631,66 @@ declare module '@chatter/ui' {
   };
   export type InteractionLease = {readonly signal:AbortSignal; release():void; interact(payload?:unknown):Promise<unknown>};
   export type TravelGoal = WorldPoint | SurfaceAnchor;
+  export type BodyOptions = {
+    type?:'dynamic'|'static'|'kinematic'; mass?:number; velocity?:WorldPoint;
+    angle?:number; spin?:number; friction?:number; restitution?:number;
+  };
+  export type PhysicsBody = NetworkPoint & Required<BodyOptions> & {readonly sleeping:boolean};
+  export type PhysicsContact = {a:PhysicsBody; b:PhysicsBody; point:WorldPoint; normal:WorldPoint; impulse:number};
+  export type Physics = Pick<LinkNetwork,'points'|'links'|'point'|'pin'|'bind'|'link'|'rope'|'clear'> & {
+    readonly bodies:readonly PhysicsBody[];
+    body(shape:CollisionShape, options?:BodyOptions):PhysicsBody;
+    shape(body:PhysicsBody):CollisionShape;
+    impulse(point:NetworkPoint, momentum:WorldPoint, at?:WorldPoint):void;
+    remove(point:NetworkPoint):void;
+    step(dt:number):{contacts:PhysicsContact[]; broken:NetworkLink[]};
+  };
+  export function createPhysics(options?:{gravity?:WorldPoint; damping?:number; iterations?:number}):Physics;
+  export type CrowdOptions = SpaceOptions & {crossings?:readonly {shape:CollisionShape; capacity:number}[]};
+  export type CrowdAgent = Readonly<WorldPoint & {radius:number; speed:number;
+    status:'idle'|'planning'|'moving'|'queued'|'arrived'|'blocked'}>;
+  export type Crowd = {
+    readonly agents:readonly CrowdAgent[];
+    readonly stats:Readonly<{searches:number; cacheHits:number; replans:number; neighborChecks:number}>;
+    add(at:WorldPoint & {radius?:number; speed?:number}):CrowdAgent;
+    moveTo(agent:CrowdAgent,to:WorldPoint):void;
+    stop(agent:CrowdAgent):void;
+    remove(agent:CrowdAgent):void;
+    setMap(options:CrowdOptions):void;
+    step(dt:number):void;
+    clear():void;
+  };
+  /** Private local navigation. Advance once per frame in seconds. */
+  export function createCrowd(options:CrowdOptions):Crowd;
+  export type TransitionEndpoint = NetworkSource | (()=>WorldPoint|null|undefined);
+  export type RouteTransition = {
+    id:string; from:TransitionEndpoint; to:TransitionEndpoint; bidirectional?:boolean;
+    sample?:(fraction:number)=>WorldPoint|null;
+    speed?:number; available?:(step:RouteStep)=>boolean; cost?:number|((step:RouteStep)=>number);
+  };
+  export type RouteBuild = {
+    ladderHeight?:number; bridgeLength?:number; bridgeRise?:number; platform?:(surface:SurfaceAnchor)=>boolean;
+    propose?:(gap:{from:WorldPoint; to:WorldPoint; source?:SurfaceAnchor; target?:SurfaceAnchor})=>
+      {id:string; speed?:number; cost?:number}|null|undefined;
+  };
+  export type JourneyPlace = WorldPoint | {
+    space:LocalSpace; point:WorldPoint; exits:readonly WorldPoint[];
+    view?:WorldRect | (()=>WorldRect|undefined);
+  };
+  export type JourneyOptions = RouteOptions & {signal?:AbortSignal; localSpeed?:number; radius?:number};
+  export type JourneyPlan = {departure:WorldPoint[]; route:RouteStep[]; arrival:WorldPoint[]; cost:number};
+  export type JourneyPhase = 'departure'|'desktop'|'arrival';
+  export type JourneyTravel = JourneyOptions & Omit<TravelOptions,'waypoints'|'turnRadius'> & {
+    onMove(screen:WorldPoint, phase:JourneyPhase, local?:WorldPoint):void;
+  };
   export type RouteStep = {
-    type:'walk'|'jump'|'wallJump'|'crawl'|'fly'|'ladder'|'bridge'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
+    type:'walk'|'jump'|'wallJump'|'crawl'|'fly'|'ladder'|'bridge'|'transition'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
+    transitionId?:string; reverse?:boolean; transitionCost?:number; proposed?:boolean;
     edge?:SurfaceHit['edge']; normal?:WorldPoint;
     gravity:number; duration:number; anchor?:SurfaceAnchor;
   };
   export type RouteOptions = SurfaceFilter & {
+    transitions?:readonly RouteTransition[];
     size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer'|'crawl'|'fly'|'direct';
     edge?:SurfaceHit['edge']; speed?:number; arcHeight?:number;
     acceleration?:number; braking?:number; inertia?:number; curve?:(t:number)=>number;
@@ -1740,9 +1794,10 @@ declare module '@chatter/ui' {
     trajectory(probe:TrajectoryProbe): {point:WorldPoint; velocity:WorldPoint; duration:number; hit?:SurfaceHit};
     canReach(from:WorldPoint, to:TravelGoal, options?:RouteOptions):boolean;
     /** Planning only. Build the proposed connections before crossing them. */
-    planRoute(from:WorldPoint, to:TravelGoal, options?:RouteOptions & {build?:{
-      ladderHeight?:number; bridgeLength?:number; bridgeRise?:number; platform?:(surface:SurfaceAnchor)=>boolean
-    }}):RouteStep[]|undefined;
+    planRoute(from:WorldPoint, to:TravelGoal, options?:RouteOptions & {build?:RouteBuild}):RouteStep[]|undefined;
+    transitions(query?:Omit<WorldQuery,'kind'|'visible'|'collidable'>):RouteTransition[];
+    planJourney(from:JourneyPlace,to:JourneyPlace,options?:JourneyOptions):Promise<JourneyPlan|undefined>;
+    travelBetween(from:JourneyPlace,to:JourneyPlace,options:JourneyTravel):Promise<TravelResult>;
     find(target:string, kind?:string): WorldAnchor | undefined;
     waitFor(target:string, options?:{kind?:string; active?:boolean; expanded?:boolean; timeout?:number; signal?:AbortSignal}): Promise<WorldAnchor>;
     regions(widget:WorldAnchor | undefined, regionId?:string): WorldAnchor[];

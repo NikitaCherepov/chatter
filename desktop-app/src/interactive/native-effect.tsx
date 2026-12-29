@@ -15,7 +15,9 @@ import { prepareExternalControls, effectWorld, worldPublisher, type WorldAnchor,
 import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
-import { localMap, localTrips } from './local-space';
+import { createCrowd } from './crowd';
+import { createPhysics } from './physics';
+import { localGrid, localMap, localTrips } from './local-space';
 import type { GridOptions } from './grid-route';
 import { createBehavior, type BehaviorOptions } from './behavior';
 import { frameStart, frameEnd, measureEffects } from './effect-metrics';
@@ -175,8 +177,8 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     React.useLayoutEffect(() => trips.dispose, [trips]);
     const placement = React.useSyncExternalStore(subscribe, () => scene.widgetViewport);
     const view = React.useSyncExternalStore(subscribe, () => scene.widgetViewport ?? viewport);
-    return React.useMemo(() => ({ ...map.api, viewport: view, onDesktop: !!placement,
-      travelTo: trips.travelTo }), [map, trips, view, placement]);
+    return React.useMemo(() => ({ ...map.api, get viewport() { return scene.widgetViewport ?? viewport; },
+      onDesktop: !!placement, [localGrid]: trips.grid, travelTo: trips.travelTo }), [map, trips, view, placement]);
   }
   expose({ getWorld, useWorld, useSpace, useWorldObject, useInteractions, useBehavior, useNeeds, publish, world: map.world, ui: map.ui });
   function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, reason, targets, screenUpdate, worldObjects, externalControls }: {
@@ -240,7 +242,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
   }
   return { useActions: actions.useActions, updateWorld, publish, windows, windowAt, useAnchor, useWorldObject, contacts: map.contacts, getWorld, displays: map.world.displays,
     animate, findInteraction: map.world.findInteraction, reserveInteraction: map.world.reserveInteraction,
-    query: map.world.query, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
+    query: map.world.query, searchSteps: map.searchSteps, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
 }
 function subscribeFrame(tick: (scene: Scene, dt: number) => void) {
   frames.add(tick);
@@ -461,7 +463,7 @@ window.addEventListener('message', async event => {
   }) });
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
   Object.assign(window, { React });
-  expose({ useScene, useAnchors, useCursor, useFrame, useComputeWorker, useWorkerTask, usePixelCanvas: pixelCanvasHook(useFrame), usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
+  expose({ createCrowd, createPhysics, useScene, useAnchors, useCursor, useFrame, useComputeWorker, useWorkerTask, usePixelCanvas: pixelCanvasHook(useFrame), usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
     Attached, toWindow, toLocal, toScreen, fromScreen, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
   layoutScene = scene = initial;
   port.onmessage = ({ data }) => {

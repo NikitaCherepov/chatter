@@ -81,7 +81,7 @@ Export Background for drawing behind the chat, Foreground (or default) for drawi
 - useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
 - useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
 - useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables all layers.
-- For a private map, obstacles, pixel terrain or a route inside a widget use useSpace. For shared paths and collision shapes see docs/native-effects.md.
+- For a private map, obstacles, pixel terrain or a route inside a widget use useSpace. For a journey between maps use world.travelBetween. See docs/native-effects.md for shared paths, collision shapes, createPhysics and createCrowd.
 - For autonomous choices, interruptions and delayed reactions see useBehavior in docs/native-effects.md. Keep one decision maker in SharedRuntime.
 - For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
 
@@ -590,6 +590,56 @@ Shapes are rect (x,y,width,height), circle (center x,y and radius), polyline (2�
 
 Read a live polyline with const pin = world.attach(stem) then pin.at(progress) for a point along its current length from 0 to 1. Returns null when missing or no longer a polyline. pin.current still uses the bounding rectangle. Use at for crawling along a vine. The crawl route mode follows rectangular contours. Flights test the actual shape, using box corners as detour candidates. Platform jumps use a single central landing on a curved shape. For custom motion use nearestSurface or trajectory for exact contacts. Sweeps account for translation between samples. A changing outline is sampled at its latest shape.
 
+### From one map to another
+
+Use world.travelBetween in the controller to move one actor across a local map, the desktop and a second map. Pass a screen point instead of either stop to skip that part. The feet stay in screen units throughout. Only the local phases supply the third argument to onMove. Draw one projected actor in both overlays or use phase to switch its renderer at the door.
+
+    // In controller(). The receiving widget publishes its entrance bounds as
+    // an object. Both authors agree on the dimensions and walls of the room.
+    const yard = useSpace({width:160, height:96, cellSize:4})
+    const room = useSpace({width:120, height:80, cellSize:4,
+      obstacles:[{type:'rect', x:50, y:35, width:12, height:45}]})
+    const [feet, setFeet] = React.useState<{x:number,y:number}>()
+    const active = React.useRef<AbortController|null>(null)
+    React.useEffect(() => () => active.current?.abort(), [])
+    async function deliver() {
+      const target = world.query({kind:'object', properties:{station:'east'}})[0]
+      if (!target) return
+      active.current?.abort()
+      const request = new AbortController()
+      active.current = request
+      const result = await world.travelBetween(
+        {space:yard, point:{x:18,y:50}, exits:[{x:154,y:20},{x:154,y:70}]},
+        {space:room, point:{x:104,y:55}, exits:[{x:6,y:55}],
+         view:()=>world.query({kind:'object'}).find(a=>a.id===target.id)?.rect},
+        {movement:'fly', speed:180, radius:3, signal:request.signal,
+         transitions:world.transitions(), onMove:p=>setFeet(p)})
+      if (!request.signal.aborted) console.log(result)
+    }
+
+- A stop has a LocalSpace, a local point and one or more local exits. Use the same door coordinates for drawing and navigation. The view defaults to the current card. A function supplies live bounds for another card. Never assume access to another widget's private map. Agree on geometry or hand over at the door through a channel.
+- await world.planJourney(from,to,options) returns {departure,route,arrival,cost} or undefined. The outer paths are arrays of local points. The middle is an array of RouteStep. Exit pairs compete on terrain-weighted local distance divided by localSpeed (defaults to speed or 300) plus desktop step cost (defaults to duration). Set radius for the local map and size for desktop clearance. Use cost for custom desktop preferences. Omit movement for a platformer, use fly to avoid obstacles or direct for straight travel.
+- travelBetween accepts the same options plus onMove, onStep and onMotion. The controller clock advances one phase at a time. Moving the destination updates the entry point. Flights steer, jumps finish before replanning and broken links stop carrying the actor. A lost view during motion returns unavailable. Missing routes return unreachable. Cancel via signal on replacement or unmount. An arrived result means the final local point was reached. Use space.travelTo for a trip inside one map.
+- Searches can yield between frames. Keep one controller per simulation, use a single crowd for many residents, and publish compact poses instead of simulation objects or the full map. Use useComputeWorker for heavy independent data preparation. Live anchors and callbacks stay in the controller.
+
+### Crowd navigation
+
+Use createCrowd from @chatter/ui for several residents sharing a local map. It accepts the same terrain and obstacle options as useSpace. Keep one simulation in the controller and draw from crowd.agents. For example, inside a controller with React, createCrowd and useFrame imported:
+
+    const [crowd] = React.useState(() => {
+      const c = createCrowd({width:160, height:96, cellSize:4,
+        crossings:[{shape:{type:'rect', x:66, y:0, width:28, height:96}, capacity:1}]})
+      for (const y of [32,48,64]) c.moveTo(c.add({x:12,y}), {x:148,y})
+      return c
+    })
+    useFrame((scene, dt) => { if (!scene.reducedMotion) crowd.step(dt) })
+
+- step takes seconds, capped at 0.1 per call. Positions and status update in place. Publish a snapshot when needed. add returns an idle agent. Defaults are radius 3 and speed 48 local units per second. Spawn at clear, separate points and assign distinct resting places. Idle and arrived agents still occupy space.
+- moveTo replaces the destination. Planning can span frames. Residents share compatible routes, steer around neighbors and retry with congestion costs after a stall. Check status for planning, moving, queued, arrived or blocked. Use stop to cancel, remove to release a resident or clear to reset the group.
+- Call setMap with the full updated map. Moving obstacles preserves unobstructed trips and queue order at unchanged crossings in the same list positions. Interrupted and blocked trips retry from current positions. Changing grid dimensions, cell size or terrain costs triggers a fresh plan for everyone still traveling. For a blocked destination, change the target or update the map to open a route.
+- Crossings limit simultaneous occupancy in first-come order. Cover a narrow passage end to end and leave space to wait and pass outside both exits. Stopping inside keeps the place occupied. A queue does not create walls. Use obstacles to define the banks of a river or the sides of a door.
+- stats counts searches, cacheHits and automatic replans since creation or clear. neighborChecks measures nearby candidates considered in the last step.
+
 ## Controlling an external window on Windows
 
 Only implement these actions when requested. In SharedRuntime, use the temporary id of a kind === 'external' entry from world.windows(). The applied theme or active widget needs DesktopOverlay, active desktop tracking and separate window control permission. Keep Chatter visible for a new prompt. In the tray, only an existing grant works. Never retry a denial. Both permissions can be revoked in Settings → Extensions → Permissions. Preview and inspect_ui cannot control windows.
@@ -823,7 +873,7 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
 - onMotion receives { speed, velocity:{x,y}, gait, phase, type }. Gaits are named minimum speeds. The highest qualifying threshold wins. Phase cycles from 0 to 1 by distance traveled per strideLength (default 80). Draw the gait yourself. Prefer updating a ref over rerendering a component tree on every frame.
 - Coordinates are in screen units. A route point is the center of the feet, while SpatialObject position remains the top left. An anchor from world.query or nearestSurface targets the nearest free place to its top center (bottom for a display). The object follows its support after arrival. A plain {x,y} is an exact point. Provide width and height in position for immediate travel or wait for layout.
 - travelTo owns placement during movement. It runs on the shared frame clock and checks the route again after each landing. A grab, another trip, stopTravel(), resetPosition(), unmount or an aborted signal cancels the trip. Results are 'arrived', 'unreachable' (including a vanished goal), 'cancelled' and 'unavailable' (no controller or no usable body). Reduced motion jumps to the planned destination. The author chooses the goal, animation and response to each outcome.
-- world.canReach(from, goal, options) checks a direct move, including a run-up and optional wall rebound. world.planRoute(from, goal, options) returns steps or undefined. An empty array means already there. Each step has type ('walk', 'jump', 'wallJump', 'crawl', 'fly'), from, to, duration in seconds, initial velocity, gravity and optional anchor. Supply size: {width,height} when planning by hand. travelTo gets size from the object.
+- world.canReach(from, goal, options) checks a direct move, including a run-up and optional wall rebound. world.planRoute(from, goal, options) returns steps or undefined. An empty array means already there. Each step has type ('walk', 'jump', 'wallJump', 'crawl', 'fly', 'transition'), from, to, duration in seconds, initial velocity, gravity and optional anchor. Supply size: {width,height} when planning by hand. travelTo gets size from the object.
 - For a builder, pass build to world.planRoute only. The same platformer search can now propose 'ladder' (vertical) and 'bridge' (a gap) steps alongside normal movement. No link is drawn, paid for or executed automatically. Each enabled limit uses screen units. Omit a limit to disable that structure. bridgeRise defaults to zero. maxDrop limits unassisted descents. The optional platform filter selects intermediate surfaces, including display floors. For example:
 
     const route = world.planRoute(feet, door, {
@@ -847,6 +897,62 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
       gravity: 1200, duration: dt, kind: 'window', bounce: 0.35 })
     Object.assign(drop, step.point, { velocity: step.velocity })
     if (step.hit) splash(step.hit.point)
+
+### Crossings between anchors
+
+To offer a shared path, publish a polyline with transition:true in properties. Keep collidable:false if the path should only serve as a crossing. Other controllers choose which offers to use. Removing the object closes the crossing.
+
+    useWorldObject(open ? {id:'silk', shape:{type:'polyline', points, width:4},
+      collidable:false, properties:{transition:true, bidirectional:true, material:'silk'}} : null)
+    // In the other controller, when starting a trip
+    const transitions = world.transitions({properties:{material:'silk'}})
+    await actor.current?.travelTo(goal, {transitions})
+
+world.transitions returns live endpoints and a sampler for each current matching path. Call again to discover newly published paths. For a private curve supply sample(fraction) on your transition, returning a point from 0 to 1 or null when lost. The default is straight interpolation. Playback follows changes in the curve at the original rate of progress and returns unreachable if it breaks. The planner uses endpoint distance for duration. Give a custom cost for long curves.
+
+- Supply transitions to planRoute for existing crossings such as a rope between floating objects. Use a unique id and two foot positions. Each can be a point, a world.attach pin or a function returning a point, null or undefined. Missing endpoints, a false available(step) or a negative or nonfinite link cost disable the crossing. Replanning picks up repairs and moving pins. Links are one-way unless bidirectional is true. They participate in platformer, fly and crawl searches. With allowIntermediateSurfaces:false only a link directly joining the start and goal is eligible.
+
+    const vine = {
+      id:'vine', from:world.attach(left,{x:.75,y:0}), to:world.attach(right,{x:.25,y:0}),
+      bidirectional:true, speed:90, available:()=>!rope.broken, cost:2
+    }
+    const route = world.planRoute(feet, door, { size, transitions:[vine] })
+
+- A 'transition' step carries transitionId and reverse. Its speed defaults to walkSpeed, then speed, then 300. Link cost can be a number or a synchronous function of the step. The route-level cost(step) takes precedence. To preserve link prices in a custom score use step.transitionCost ?? step.duration. Without either price the planner uses travel time including any configured speed ramp. Planning checks the straight line between endpoints against work areas. Use available to check extra constraints on a curved path.
+- For a missing crossing, build.propose({from,to,source,target}) can return a construction offer such as {id:'spin-web',speed:120,cost:4} or skip it by returning null. The platformer planner tries vertical and gap connections where normal movement fails. Source and target surfaces may be absent at free points. A selected offer becomes a 'transition' step with proposed:true. Keep propose free of side effects. Build only the chosen connection, then replan with the actual transition.
+
+### Rigid bodies, contacts and suspended loads
+
+Import createPhysics from '@chatter/ui' in a widget controller or an effect. Keep one simulation across renders and call step(dt) in seconds from your frame loop. It has no timer, default boundaries or automatic desktop collisions. Add the supports you want. Publish just the coordinates and angles for projected views.
+
+    const sim = React.useMemo(() => {
+      const p = createPhysics({ gravity: { x: 0, y: 980 } })
+      const ball = p.body({ type: 'circle', x: 110, y: 30, radius: 12 }, { mass: 2, restitution: 0.6 })
+      const deck = p.body({ type: 'rect', x: 0, y: 180, width: 240, height: 12 }, { type: 'kinematic' })
+      return { p, ball, deck }
+    }, [])
+    // Inside a frame callback, t and dt in seconds
+    sim.deck.velocity.x = 40 * Math.cos(t)
+    const { contacts } = sim.p.step(dt)
+    // Draw the ball at sim.ball.x, sim.ball.y. Gate impact effects by contact.impulse.
+
+- body(shape, options) takes a circle, rectangle, convex polygon or thick polyline in scene coordinates. The body rotates about the initial bounds center (body.x, body.y). p.shape(body) returns its current CollisionShape, including a polygon for a turned box. Polygon and stroke inertia use the bounding box. Keep scenes small. The solver samples contacts at 120 Hz, with up to 0.1 seconds of catch-up per call. Very fast bodies can skip thin obstacles. Use trajectory for a swept single flight.
+- Dynamic bodies respond to gravity, impacts and links. Static bodies stay fixed. For moving platforms set type to 'kinematic' and update velocity in units/second and spin in radians/second. Positive angle turns clockwise in screen coordinates. Mass defaults to 1 (positive), friction to 0.5 (nonnegative), restitution to 0 (0..1). Damping defaults to 0 per second. Gravity defaults to {x:0,y:980}. Quiet bodies sleep automatically. A moving support or impulse wakes them.
+- p.impulse(body, {x,y}, at) applies momentum at a scene point. Omit at for a center push. For dragging use p.bind(body, pointer), release with p.bind(body, null) on up and cancel. Use p.link(p.pin(anchor), ball) for a pendulum, or p.rope(pin, ball, {segments:6}) for a flexible suspension. These share the link network's pin, mass, stiffness, breakRatio and iteration rules. Links attach at body centers. Only bodies collide. Rope points and pins have no collision volume.
+- step(dt) returns newly broken links and the strongest contact per pair during this call. Each contact includes a, b, point, normal (from a toward b) and normal impulse. A resting support can produce small impulses. No active step means no contacts. remove(pointOrBody) also drops its incident links. clear() resets the simulation.
+
+To catch a falling ball on a cord, link small circle bodies between pins. The ball pushes the cord down through contact and can roll away. Build once, step as above and draw the cord through the points in order.
+
+    const p = createPhysics({ damping: 3 })
+    const cord = [p.pin({ x: 0, y: 80 })]
+    for (let x = 10; x < 120; x += 10) {
+      cord.push(p.body({ type: 'circle', x, y: 80, radius: 5 }, { mass: 0.4 }))
+    }
+    cord.push(p.pin({ x: 120, y: 80 }))
+    for (let i = 1; i < cord.length; i++) p.link(cord[i - 1], cord[i], { length: 10.4 })
+    const ball = p.body({ type: 'circle', x: 60, y: 20, radius: 14 }, { mass: 3 })
+
+Keep the rest length at least one bead diameter so neighboring contacts do not fight the links. Only the beads collide. Small objects can slip through gaps when the cord stretches or near the pins.
 
 ### Flexible links, ropes and nets
 

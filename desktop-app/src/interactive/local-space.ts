@@ -25,6 +25,7 @@ export type LocalTrip = MotionOptions & {
 
 // A private map has no port, screen subscription or registry of its own.
 // Tile costs control navigation. Only authored geometry participates in physics.
+export const localGrid = Symbol('localGrid');
 export function localMap(options: GridOptions) {
   const { width, height } = options;
   const grid = createGrid(options);
@@ -52,7 +53,7 @@ export function localMap(options: GridOptions) {
     const s = scale(view);
     return projectShape(shape, view, s);
   }
-  return { grid, surfaces, api: { findPath: grid.findPath, toLocal, toWorld, project, trajectory,
+  return { grid, surfaces, api: { [localGrid]: (): typeof grid | undefined => grid, findPath: grid.findPath, toLocal, toWorld, project, trajectory,
     nearestSurface: surfaces.nearestSurface } };
 }
 
@@ -81,5 +82,5 @@ export function localTrips(animate: MotionControl['animate']) {
       trips.add(cancel);
     });
   }
-  return { mount, dispose, travelTo };
+  return { mount, dispose, travelTo, grid: () => active?.grid };
 }

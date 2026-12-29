@@ -6,14 +6,20 @@ type State = { previous: Point; rest?: Point; pin?: Pin; held: boolean };
 type LinkOptions = { length?: number; stiffness?: number; breakRatio?: number };
 type Link = Required<LinkOptions> & { a: Particle; b: Particle; broken: boolean };
 type Options = { gravity?: Point; damping?: number; iterations?: number; shapeMemory?: number };
-const tick = 1 / 120;
+export const tick = 1 / 120;
 const read = (pin: Pin) => 'current' in pin ? pin.current : pin;
 const valid = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y);
 const positive = (n: number) => Number.isFinite(n) && n > 0;
 
 // A controller owns the simulation. No timers, DOM nodes or per-display state.
 // Only positions and link indices need to cross a projection boundary.
-export function createNetwork({ gravity = { x: 0, y: 980 }, damping = 2, iterations = 8, shapeMemory = 0 }: Options = {}) {
+export function createNetwork(options: Options = {}) {
+  return createParticleSystem(options).network;
+}
+
+// Rigid bodies and rope nodes share positions, pins, masses and the same
+// fixed-step constraint solver. Keep integration hooks off the public network.
+export function createParticleSystem({ gravity = { x: 0, y: 980 }, damping = 2, iterations = 8, shapeMemory = 0 }: Options) {
   if (!valid(gravity) || !Number.isFinite(damping) || damping < 0 ||
     !Number.isFinite(shapeMemory) || shapeMemory < 0 || shapeMemory > 1 ||
     !Number.isInteger(iterations) || iterations < 1 || iterations > 64) throw new RangeError('Invalid network options');
@@ -87,7 +93,7 @@ export function createNetwork({ gravity = { x: 0, y: 980 }, damping = 2, iterati
     }
     return chain;
   }
-  function step(dt: number) {
+  function advance(dt: number, before?: () => boolean, after?: () => void) {
     if (!Number.isFinite(dt) || dt < 0) throw new RangeError('Invalid time step');
     const broken: Link[] = [];
     // Sample moving supports once per frame. A temporarily missing pin falls
@@ -99,6 +105,7 @@ export function createNetwork({ gravity = { x: 0, y: 980 }, damping = 2, iterati
     remainder += Math.min(dt, .1);
     while (remainder + 1e-10 >= tick) {
       remainder -= tick;
+      if (before && !before()) continue;
       for (const [p, { held, previous, rest }] of states) {
         if (held) continue;
         const x = p.x, y = p.y;
@@ -131,9 +138,19 @@ export function createNetwork({ gravity = { x: 0, y: 980 }, damping = 2, iterati
         b.x -= wb * x;
         b.y -= wb * y;
       }
+      after?.();
     }
     return broken;
   }
+  function remove(p: Particle) {
+    state(p);
+    for (let i = links.length - 1; i >= 0; i--) {
+      if (links[i].a === p || links[i].b === p) links.splice(i, 1);
+    }
+    points.splice(points.indexOf(p), 1);
+    states.delete(p);
+  }
   function clear() { points.length = links.length = remainder = 0; states.clear(); }
-  return { point, pin, bind, impulse, link, rope, step, clear, points, links };
+  const network = { point, pin, bind, impulse, link, rope, step: (dt: number) => advance(dt), clear, points, links };
+  return { network, state, remove, advance };
 }
