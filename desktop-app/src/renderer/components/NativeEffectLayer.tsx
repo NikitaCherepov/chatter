@@ -402,6 +402,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     };
     const { code, css, libraries, images } = program;
     frame.contentWindow?.postMessage({ layer, controller, wallpaper: wallpaperView || dedicated,
+      instanceId: isController ? widget?.instanceId : undefined,
       controllerCard: isController && !!widget && !!(profile as import('../../main/widget-effects').WidgetProfile).definedWidget?.isolated,
       controllerOnly: !!(wallpaperScope || wallpaperPreview) && isController,
       preview: widget?.preview, runtime: !!runtime, tools: !!sdkActions, targets, code, css, libraries, images, initial: scene.current }, '*', [port2]);

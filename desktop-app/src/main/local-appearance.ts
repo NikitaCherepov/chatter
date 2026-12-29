@@ -1574,8 +1574,33 @@ declare module '@chatter/ui' {
   /** Effect layer only. Projects world bounds and forwards optional pointer events to the controller. */
   export function WorldView(props:{bounds:WorldRect; interaction?:string; children?:import('react').ReactNode}): import('react').ReactElement | null;
   export type WorldInteraction = WorldPoint & {type:'enter'|'leave'|'down'|'drag'|'up'|'click'|'cancel'; dx:number; dy:number; buttons:number};
-  export type WorldObject = {id:string; bounds:WorldRect; properties?:Record<string,unknown>; collidable?:boolean};
+  export type CollisionShape = ({type:'rect'} & WorldRect) | ({type:'circle';radius:number} & WorldPoint)
+    | {type:'polyline';points:WorldPoint[];width:number} | {type:'polygon';points:WorldPoint[]};
+  export type SpaceOptions = {
+    width:number; height:number; cellSize?:number; costs?:ArrayLike<number>;
+    obstacles?:readonly CollisionShape[]; areas?:readonly {shape:CollisionShape;cost:number}[];
+  };
+  export type LocalTrip = Pick<TravelOptions,'speed'|'signal'|'acceleration'|'braking'|'curve'|'inertia'|'onMotion'|'gaits'|'strideLength'>
+    & { radius?:number; onMove(point:WorldPoint):void };
+  export type LocalSurface = Pick<WorldAnchor,'id'|'rect'|'shape'|'objectId'> & {kind:'object'|'display'};
+  export type LocalHit = Omit<SurfaceHit,'anchor'> & {anchor:LocalSurface};
+  export type LocalSpace = {
+    readonly viewport?: WorldRect;
+    findPath(from:WorldPoint,to:WorldPoint,radius?:number):WorldPoint[]|null;
+    travelTo(from:WorldPoint,to:WorldPoint,options:LocalTrip):Promise<TravelResult>;
+    toLocal(point:WorldPoint,view:WorldRect):WorldPoint;
+    toWorld(point:WorldPoint,view:WorldRect):WorldPoint;
+    project(shape:CollisionShape,view:WorldRect):CollisionShape;
+    nearestSurface(probe:Omit<SurfaceProbe,keyof SurfaceFilter> & {kind?:'object'|'display'}):LocalHit|undefined;
+    trajectory(probe:Omit<TrajectoryProbe,keyof SurfaceFilter> & {kind?:'object'|'display'}):{
+      point:WorldPoint; velocity:WorldPoint; duration:number; hit?:LocalHit};
+  };
+  /** Private controller geometry. No objects are shared until explicitly published. */
+  export function useSpace(options:SpaceOptions):LocalSpace;
+  export type WorldObject = {id:string; properties?:Record<string,unknown>; collidable?:boolean}
+    & ({bounds:WorldRect;shape?:never}|{shape:CollisionShape;bounds?:never});
   export type WorldAnchor = {
+    shape?:CollisionShape;
     id:number; kind:string; rect:WorldRect; contentRect:WorldRect; surface:number; seed:number; hasBackground:boolean;
     windowId?:number; target?:string; active?:boolean; expanded?:boolean; peer?:string; name?:string;
     projectId?:string; instanceId?:string; regionId?:string; properties?:Record<string,unknown>;
@@ -1663,6 +1688,8 @@ declare module '@chatter/ui' {
   export type ProximityEvent = {type:'enter'|'move'; distance:number; direction:WorldPoint}
     | {type:'leave'; distance:null; direction:null};
   export type WorldPin = {
+    /** Point at a fraction of a live polyline's length, or null when unavailable. */
+    at(fraction:number):WorldPoint|null;
     readonly current:WorldPoint|null;
     readonly status:'attached'|'unavailable'|'removed';
     readonly reason:null|'minimized'|'hidden'|'window-missing'|'display-missing'|'offscreen'|'virtualized'
@@ -1671,6 +1698,8 @@ declare module '@chatter/ui' {
   export type SpatialObjectProps = {
     /** Opt in to publishing the object's current bounds and public JSON under its id. */
     properties?: WorldObject['properties']; collidable?: boolean;
+    /** Published collider in local units relative to this object's top left. */
+    shape?: CollisionShape;
     width?:number; height?:number;
     proximity?:number;
     onProximity?:(event:ProximityEvent)=>void;

@@ -2,9 +2,10 @@ import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window-attachment';
 import type { Point } from '../renderer/lib/native-effect-scene';
 import type { WorldAnchor, Query } from './effect-world';
+import { shapeCast, shapeIntersects } from './collision-shape';
 import { contains, intersects, type Box } from './spatial';
 
-export type Surface = Pick<WorldAnchor, 'kind' | 'id' | 'rect' | 'windowId' | 'owner' | 'objectId'> & {
+export type Surface = Pick<WorldAnchor, 'kind' | 'id' | 'rect' | 'windowId' | 'owner' | 'objectId' | 'shape'> & {
   windowKind?: ScreenView['kind'];
 };
 const directions = {
@@ -22,6 +23,9 @@ export type WindowEdgeProbe = Pick<Probe, 'x' | 'y' | 'size' | 'maxDistance'> & 
   edge?: typeof directions[Direction]['outer']; windowKind?: ScreenView['kind'];
 };
 export type SurfaceHit = { anchor: Surface; point: Point; distance: number; normal: Point; edge: string };
+export function contactEdge({ x, y }: Point) {
+  return Math.abs(x) > Math.abs(y) ? (x < 0 ? 'left' : 'right') : (y < 0 ? 'top' : 'bottom');
+}
 const axes = Object.values(directions);
 const end = (r: Box, horizontal: boolean) => horizontal ? r.x + r.width : r.y + r.height;
 const start = (r: Box, horizontal: boolean) => horizontal ? r.x : r.y;
@@ -84,13 +88,18 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
     let best: SurfaceHit | undefined;
     for (const anchor of edges ?? candidates(options)) {
       const r = anchor.rect, inside = anchor.kind === 'display';
-      const face = edge(r, horizontal, inside ? sign : -sign);
-      const travel = edges ? Math.abs(face - along) : (face - along) * sign;
-      if (travel < 0 || travel > maxDistance || (best && travel >= best.distance)) continue;
+      const shape = anchor.shape?.type === 'rect' ? undefined : anchor.shape;
+      const front = edge(r, horizontal, inside ? sign : -sign);
+      const travel = edges ? Math.abs(front - along) : (front - along) * sign;
+      const far = shape ? (edge(r, horizontal, sign) - along) * sign : travel;
+      if (far < 0 || travel > maxDistance || (best && travel >= best.distance)) continue;
       if (home && inside && home.id !== anchor.id) continue;
       const half = breadth / 2;
-      const lo = Math.max(start(r, !horizontal) + half, across - searchRadius);
-      const hi = Math.min(end(r, !horizontal) - half, across + searchRadius);
+      // Rectangular ledges require a full landing strip. A free-form collider
+      // can touch either corner of the moving body even if its center misses.
+      const padding = shape ? -half : half;
+      const lo = Math.max(start(r, !horizontal) + padding, across - searchRadius);
+      const hi = Math.min(end(r, !horizontal) - padding, across + searchRadius);
       if (lo > hi) continue;
       const blockers = buttons.filter(a => a.windowId === anchor.windowId && a.id !== anchor.id).map(a => a.rect).concat(avoid);
       // The nearest valid center is the projection onto the edge or a boundary
@@ -102,6 +111,31 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
         const plane = id == null ? null : windowPlane(windows(), id);
         if (plane && !inside) limits.push(plane.rect);
         const add = (n: number) => { if (n >= lo && n <= hi) centers.add(n); };
+        if (shape) {
+          // Project both corners of the leading edge onto sloping segments
+          // and round caps, measured from the actual stroke boundary.
+          const vertices = shape.type === 'circle' ? [shape] : shape.points;
+          const radius = shape.type === 'circle' ? shape.radius : shape.type === 'polyline' ? shape.width / 2 : 0;
+          const extent = (horizontal ? h : w) / 2;
+          for (const offset of extent ? [-extent, extent] : [0]) {
+            const px = horizontal ? x : x + offset, py = horizontal ? y + offset : y;
+            const offer = (cx: number, cy: number) => {
+              const delta = (horizontal ? cy : cx) - offset - across;
+              const k = radius ? Math.min(1, radius / Math.hypot(cx - px, cy - py)) : 0;
+              add(across + delta * (1 - k));
+            };
+            for (let i = 0; i < vertices.length; i++) {
+              const a = vertices[i], b = vertices[i ? i - 1 : vertices.length - 1];
+              offer(a.x, a.y);
+              if (!i && shape.type !== 'polygon') continue;
+              const dx = b.x - a.x, dy = b.y - a.y;
+              const u = ((px - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy);
+              if (u > 0 && u < 1) offer(a.x + u * dx, a.y + u * dy);
+            }
+          }
+          add(lo);
+          add(hi);
+        }
         for (const limit of limits) {
           add(start(limit, !horizontal) + half);
           add(end(limit, !horizontal) - half);
@@ -112,8 +146,13 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
         }
       }
       for (const center of centers) {
-        const distance = Math.hypot(travel, center - across);
+        if (shape && Math.abs(center - across) >= (best?.distance ?? Infinity)) continue;
+        const impact = shape && shapeCast(shape, horizontal ? { x, y: center } : { x: center, y }, d,
+          far + epsilon, 0, horizontal ? 0 : w / 2, horizontal ? h / 2 : 0);
+        if (shape && !impact) continue;
+        const distance = Math.hypot(impact?.time ?? travel, center - across);
         if (distance > maxDistance || (best && distance >= best.distance)) continue;
+        const face = impact ? along + sign * impact.time : front;
         const point = horizontal ? { x: face, y: center } : { x: center, y: face };
         const body = { x: point.x - (1 + d.x) * w / 2, y: point.y - (1 + d.y) * h / 2, width: w, height: h };
         const strip = horizontal
@@ -122,7 +161,8 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
         if (home && !contains(home.workArea, body)) continue;
         if (blockers.some(b => intersects(strip, b) || (w && h && intersects(body, b)))) continue;
         if (!exposed(anchor, strip, w && h ? body : undefined)) continue;
-        best = { anchor, point, distance, normal: { x: -d.x || 0, y: -d.y || 0 }, edge: inside ? d.inner : d.outer };
+        best = { anchor, point: impact?.point ?? point, distance,
+          normal: impact?.normal ?? { x: -d.x || 0, y: -d.y || 0 }, edge: inside ? d.inner : d.outer };
       }
     }
     return best;
@@ -141,6 +181,19 @@ export function surfaceSearch(query: (filter: Query) => Surface[], windows: () =
         const old = previous.get(key), r = anchor.rect;
         next.set(key, r);
         if (!old || !last) continue;
+        if (anchor.shape && anchor.shape.type !== 'rect') {
+          // Express the previous center in this frame, relative to a translating object.
+          const from = { x: last.x + r.x - old.x, y: last.y + r.y - old.y, width: last.width, height: last.height };
+          if (shapeIntersects(anchor.shape, from)) continue;
+          const center = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+          const v = { x: box.x + box.width / 2 - center.x, y: box.y + box.height / 2 - center.y };
+          const hit = shapeCast(anchor.shape, center, v, 1, 0, box.width / 2, box.height / 2);
+          if (hit && exposed(anchor, { ...hit.point, width: epsilon, height: epsilon })) {
+            const { point, normal } = hit;
+            hits.push({ anchor, point, normal, edge: contactEdge(normal), distance: hit.time * Math.hypot(v.x, v.y) });
+          }
+          continue;
+        }
         const inside = anchor.kind === 'display';
         let contact: SurfaceHit | undefined;
         for (const d of axes) {

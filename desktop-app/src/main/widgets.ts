@@ -539,6 +539,7 @@ ${CUSTOM_TOOL_GUIDANCE}
 
 ## One controller per instance
 
+For a local map or pixel world use useSpace in controller(). It handles weighted paths, solid shapes, trip cancellation and projection through space.viewport. To share an entrance or a growing vine see [local navigation and collisions](docs/native-effects.md#local-coordinates-paths-and-collision-shapes). Keep the map private. Publish only the points or shapes that other extensions need.
 For a moving companion use travelTo with acceleration, braking, gaits and onMotion. For plants and resources use useNeeds. For object actions shared across projects see useInteractions and world.nearestInteraction in docs/native-effects.md.
 For autonomous choices, memory and interruptions, use useBehavior in controller() or SharedRuntime. See [autonomous actions](docs/native-effects.md#autonomous-actions-and-reactions). Keep behavior in the controller across view changes.
 

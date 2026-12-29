@@ -1,6 +1,7 @@
 import type { Point } from '../renderer/lib/native-effect-scene';
 import type { Box } from './spatial';
-import type { Surface, SurfaceFilter, SurfaceHit, SurfaceSearch } from './surface-search';
+import { shapeCast } from './collision-shape';
+import { contactEdge, type Surface, type SurfaceFilter, type SurfaceHit, type SurfaceSearch } from './surface-search';
 
 export type Flight = { velocity: Point; gravity: number; duration: number };
 export type Body = { size?: Pick<Box, 'width' | 'height'> };
@@ -55,6 +56,16 @@ function trace(space: SurfaceSearch, probe: Probe, candidates: Surface[]) {
   for (const anchor of candidates) {
     const r = anchor.rect, inside = anchor.kind === 'display';
     if (r.x > right || r.x + r.width < left || r.y > bottom || r.y + r.height < top) continue;
+    if (anchor.shape && anchor.shape.type !== 'rect') {
+      const impact = shapeCast(anchor.shape, { x, y: y - height / 2 }, v, time, gravity, half, height / 2);
+      if (!impact || (hit && impact.time >= time)) continue;
+      const { point, normal } = impact;
+      if (!space.exposed(anchor, { ...point, width: epsilon, height: epsilon })) continue;
+      time = impact.time;
+      const p = positionAt(probe, flight, time);
+      hit = { anchor, point, normal, distance: Math.hypot(p.x - x, p.y - y), edge: contactEdge(normal) };
+      continue;
+    }
     if (r.x < left && r.x + r.width > right && r.y < top && r.y + r.height > bottom) continue;
     for (const axis of ['x', 'y'] as const) {
       const horizontal = axis === 'x';
@@ -83,8 +94,10 @@ function trace(space: SurfaceSearch, probe: Probe, candidates: Surface[]) {
   }
   const velocity = { x: v.x, y: v.y + gravity * time };
   if (hit) {
-    if (hit.normal.x) velocity.x *= -bounce;
-    else velocity.y *= -bounce;
+    // Preserve tangential speed on a sloping stroke or round cap.
+    const n = hit.normal, impulse = (1 + bounce) * (n.x * velocity.x + n.y * velocity.y);
+    velocity.x -= impulse * n.x;
+    velocity.y -= impulse * n.y;
   }
   return { point: hit ? positionAt(probe, flight, time) : end, duration: time, velocity, hit };
 }

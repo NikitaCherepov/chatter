@@ -1,10 +1,11 @@
+import { shapeBounds, validShape, type CollisionShape } from '../../interactive/collision-shape';
 import type { Anchor } from './native-effect-scene';
 import type { WidgetIdentity } from '../../main/widget-native-tools-types';
 
 type PublicObject = Anchor & {
-  surface: number; owner: string; objectId: string; collidable: boolean;
+  shape?: CollisionShape; surface: number; owner: string; objectId: string; collidable: boolean;
 };
-type Entry = { anchor: PublicObject; json?: string };
+type Entry = { anchor: PublicObject; json?: string; shapeJson?: string };
 type Owner = { port: MessagePort; objects: Map<string, Entry> };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -51,10 +52,10 @@ export class WorldObjects {
       },
       update: (raw: unknown) => {
         if (!this.owners.has(owner) || !record(raw)) return;
-        const { id: objectId, bounds, properties, collidable = true } = raw;
+        const { id: objectId, shape, properties, collidable = true } = raw;
         if (typeof objectId !== 'string' || !objectId.trim() || objectId.length > 80) return;
         const previous = objects.get(objectId);
-        const remaining = propertySize - (previous?.json?.length ?? 0);
+        const remaining = propertySize - (previous?.json?.length ?? 0) - (previous?.shapeJson?.length ?? 0);
         if (raw.remove === true) {
           if (objects.delete(objectId)) {
             propertySize = remaining;
@@ -62,19 +63,26 @@ export class WorldObjects {
           }
           return;
         }
+        if (shape !== undefined && !validShape(shape)) return;
+        // The controller is untrusted. Never accept a separate broad-phase box for a shape.
+        const bounds = shape ? shapeBounds(shape) : raw.bounds;
         if ((!previous && objects.size >= 256) || !record(bounds) || typeof collidable !== 'boolean') return;
         const { x, y, width, height } = bounds;
         if (!coordinate(x) || !coordinate(y) || !coordinate(width) || !coordinate(height) || width <= 0 || height <= 0) return;
         const json = propertiesJson(properties);
+        const shapeJson = shape && propertiesJson(shape);
+        if (shapeJson === null) return;
+        const size = remaining + (json?.length ?? 0) + (shapeJson?.length ?? 0);
         // Keep the previous maximum aggregate payload even for dense scenes.
-        if (json === null || remaining + (json?.length ?? 0) > 64 * 16384) return;
-        propertySize = remaining + (json?.length ?? 0);
+        if (json === null || size > 64 * 16384) return;
+        propertySize = size;
         const last = previous?.anchor.rect;
         if (previous && last && last.x === x && last.y === y && last.width === width && last.height === height
-          && previous.json === json && previous.anchor.collidable === collidable) return;
+          && previous.json === json && previous.shapeJson === shapeJson && previous.anchor.collidable === collidable) return;
         const rect = { x, y, width, height };
         const id = previous?.anchor.id ?? --this.sequence;
-        objects.set(objectId, { json, anchor: {
+        objects.set(objectId, { json, shapeJson, anchor: {
+          ...(shapeJson && { shape: JSON.parse(shapeJson) }),
           ...widget, peer, kind: 'object', id, seed: id, owner, objectId, surface, rect, contentRect: rect, hasBackground: false,
           collidable, properties: json === undefined ? undefined : JSON.parse(json),
         } });

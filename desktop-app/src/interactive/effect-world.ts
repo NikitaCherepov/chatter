@@ -7,12 +7,14 @@ import { planRoute, routeSteps, type Goal, type RouteBatch, type TravelOptions }
 import { visibleParts, windowPlane } from '../renderer/lib/window-attachment';
 import { contains, intersects } from './spatial';
 import { trajectories } from './trajectory';
+import { shapeBounds, shapeDistance, shapeIntersects, validShape, type CollisionShape } from './collision-shape';
 import { createNetwork } from './link-network';
 
-export type WorldAnchor = Anchor & { surface: number; windowId?: number; owner?: string; objectId?: string;
+export type WorldAnchor = Anchor & { shape?: CollisionShape; surface: number; windowId?: number; owner?: string; objectId?: string;
   self?: boolean; visible?: boolean; collidable?: boolean };
 type Rect = Anchor['rect'];
-export type WorldObject = { id: string; bounds: Rect; properties?: Anchor['properties']; collidable?: boolean };
+export type WorldObject = { id: string; properties?: Anchor['properties']; collidable?: boolean }
+  & ({ bounds: Rect; shape?: never } | { shape: CollisionShape; bounds?: never });
 export type Query = Pick<WorldAnchor, 'properties' | 'visible' | 'collidable'> & {
   kind?: string; excludeSelf?: boolean; near?: Point & { radius: number };
 };
@@ -30,9 +32,10 @@ type SurfaceLife = {
 // Ignore equivalent inline literals when useWorld causes the owner to render again.
 export function worldPublisher(port: Pick<MessagePort, 'postMessage'>) {
   const published = new Map<string, string>();
-  function publishObject({ id, bounds, properties, collidable }: WorldObject) {
-    const { x, y, width, height } = bounds;
-    const worldObject = { id, bounds: { x, y, width, height }, properties, collidable };
+  function publishObject({ id, bounds, shape, properties, collidable }: WorldObject) {
+    if (shape !== undefined && !validShape(shape)) throw RangeError('Invalid collision shape');
+    const { x, y, width, height } = shape ? shapeBounds(shape) : bounds!;
+    const worldObject = { id, bounds: { x, y, width, height }, ...(shape && { shape }), properties, collidable };
     const value = JSON.stringify(worldObject);
     if (published.get(id) === value) return;
     port.postMessage({ worldObject });
@@ -78,7 +81,8 @@ function distance({ x, y, width, height }: Rect, px: number, py: number) {
   return Math.hypot(Math.max(x - px, 0, px - x - width), Math.max(y - py, 0, py - y - height));
 }
 
-function visibleDistance(anchor: Pick<WorldAnchor, 'rect'>, x: number, y: number) {
+function visibleDistance(anchor: Pick<WorldAnchor, 'rect' | 'shape'>, x: number, y: number) {
+  if (anchor.shape) return shapeDistance(anchor.shape, { x, y });
   const parts = exposedControls.get(anchor);
   if (!parts) return distance(anchor.rect, x, y);
   let min = Infinity;
@@ -154,7 +158,8 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     if (goal.kind === 'display') return displays().find(d => d.id === goal.id)?.workArea;
     if (goal.kind === 'window') return windows().find(w => w.id === goal.id && w.visible && !w.minimized)?.rect;
     const anchor = liveAnchor(goal);
-    if (anchor && anchor.visible !== false && anchor.collidable !== false) return anchor.rect;
+    if (anchor && anchor.visible !== false && anchor.collidable !== false)
+      return anchor.shape ? { ...anchor.rect, shape: anchor.shape } : anchor.rect;
   }
   function attach({ id, kind, owner, objectId, surface, windowId }: Pick<WorldAnchor, 'id' | 'kind'> & Partial<WorldAnchor>,
     { x = .5, y = .5 }: Partial<Point> = {}) {
@@ -187,6 +192,26 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
         if (!reason) return 'attached';
         return reason === 'removed' || reason === 'surface-closed' || reason === 'object-removed'
           || reason === 'chat-changed' ? 'removed' : 'unavailable';
+      },
+      // Follow a deforming rope by arc length. Never interpolate across its empty box.
+      at(fraction: number): Point | null {
+        if (!Number.isFinite(fraction) || typeof resolve() === 'string') return null;
+        const shape = liveAnchor({ id, kind, owner, objectId })?.shape;
+        if (shape?.type !== 'polyline') return null;
+        const p = shape.points;
+        const length = (i: number) => Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+        let total = 0;
+        for (let i = 1; i < p.length; i++) total += length(i);
+        let remaining = Math.min(1, Math.max(0, fraction)) * total;
+        for (let i = 1; i < p.length; i++) {
+          const d = length(i);
+          if (d && remaining <= d) {
+            const t = remaining / d;
+            return { x: p[i - 1].x + t * (p[i].x - p[i - 1].x), y: p[i - 1].y + t * (p[i].y - p[i - 1].y) };
+          }
+          remaining -= d;
+        }
+        return { ...p[p.length - 1] };
       },
       get current(): Point | null {
         const r = resolve();
@@ -235,7 +260,8 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       const live = liveAnchor(current);
       if (live && live.id === current.id && live.peer === current.peer && accepts(live)
         && live.rect.x === current.rect.x && live.rect.y === current.rect.y
-        && live.rect.width === current.rect.width && live.rect.height === current.rect.height) return live;
+        && live.rect.width === current.rect.width && live.rect.height === current.rect.height
+        && (live.shape === current.shape || JSON.stringify(live.shape) === JSON.stringify(current.shape))) return live;
     }
     return;
   }
@@ -297,7 +323,7 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     intersect({ x, y, width, height }: Rect, key?: string) {
       return read().filter(a => match(a, key) && width > 0 && height > 0
         && (exposedControls.get(a)?.some(part => intersects(part, { x, y, width, height }))
-          ?? intersects(a.rect, { x, y, width, height })));
+          ?? (a.shape ? shapeIntersects(a.shape, { x, y, width, height }) : intersects(a.rect, { x, y, width, height }))));
     },
   };
   function place(item: EffectTarget, anchors: WorldAnchor[]): Place {

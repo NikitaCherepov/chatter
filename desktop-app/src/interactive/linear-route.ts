@@ -1,6 +1,7 @@
 import type { Point } from '../renderer/lib/native-effect-scene';
 import type { Goal, Leg, TravelOptions } from './route-planner';
 import type { Surface, SurfaceSearch } from './surface-search';
+import { shapeCast, shapeIntersects } from './collision-shape';
 import { epsilon } from './trajectory';
 
 const normals = {
@@ -19,7 +20,20 @@ function border(anchor: Surface, w: number, h: number): Border {
   return { anchor, inside, left: r.x - half, right: r.x + r.width + half,
     top: r.y + (inside ? h : 0), bottom: r.y + r.height + (inside ? 0 : h) };
 }
+// Cast the body's centre from outside the shape, then return its feet.
+export function shapeApproach(anchor: Surface, side: Side, width: number, height: number) {
+  const { shape, rect } = anchor;
+  if (!shape || shape.type === 'rect') return;
+  const n = normals[side];
+  const depth = n.x ? rect.width + width : rect.height + height;
+  const from = { x: rect.x + rect.width / 2 + n.x * (depth / 2 + 1),
+    y: rect.y + rect.height / 2 + n.y * (depth / 2 + 1) };
+  const hit = shapeCast(shape, from, { x: -n.x, y: -n.y }, depth + 2, 0, width / 2, height / 2);
+  if (hit) return { x: from.x - n.x * hit.time, y: from.y - n.y * hit.time + height / 2 };
+}
+
 function onEdge(b: Border, side: Side, p: Point) {
+  if (b.anchor.shape && b.anchor.shape.type !== 'rect') return false;
   return Math.abs((normals[side].x ? p.x : p.y) - b[side]) < epsilon &&
     p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom;
 }
@@ -39,7 +53,14 @@ function crosses(b: Border, a: Point, z: Point) {
       if (enter >= exit) return false;
     }
   }
-  return enter < exit;
+  const { shape, rect } = b.anchor;
+  if (!shape || shape.type === 'rect') return true;
+  const halfHeight = (b.bottom - rect.y - rect.height) / 2;
+  if (a.x === z.x && a.y === z.y) return shapeIntersects(shape, { x: a.x - (rect.x - b.left),
+    y: a.y - 2 * halfHeight, width: 2 * (rect.x - b.left), height: 2 * halfHeight });
+  const hit = shapeCast(shape, { x: a.x, y: a.y - halfHeight }, { x: z.x - a.x, y: z.y - a.y },
+    1, 0, rect.x - b.left, halfHeight);
+  return !!hit && hit.time < 1 - 1e-9;
 }
 
 // Share the exact planning rules with the in-flight obstruction check. In
@@ -86,6 +107,10 @@ export function linearRoute(space: SurfaceSearch, start: Point, goal: Goal, anch
       edge: side, size: { width: w, height: h } }, goal);
     if (!hit) return;
     end = { x: hit.point.x + hit.normal.x * w / 2, y: hit.point.y + (1 + hit.normal.y) * h / 2 };
+  } else if ('rect' in goal && goal.shape && goal.shape.type !== 'rect') {
+    const landing = shapeApproach(goal, side, w, h);
+    if (!landing || crawl) return;
+    end = landing;
   } else if ('rect' in goal) {
     const b = border(goal, w, h);
     end = { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };

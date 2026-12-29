@@ -1,5 +1,6 @@
 import type { Point } from '../renderer/lib/native-effect-scene';
 import type { ScreenDisplay } from '../main/effect-desktop';
+import type { createGrid } from './grid-route';
 import type { Goal, Leg, TravelOptions } from './route-planner';
 import type { Surface } from './surface-search';
 import type { Query } from './effect-world';
@@ -15,11 +16,15 @@ export type Travel = TravelOptions & MotionOptions & {
   signal?: AbortSignal;
   onStep?: (leg: Leg) => void;
 };
+type Destination = Surface['rect'] & Pick<Surface, 'shape'>;
 type Momentum = { feet: Point; velocity: Point; phase: number };
 export type TravelResult = 'arrived' | 'unreachable' | 'cancelled' | 'unavailable';
 export type MotionControl = {
+  // A local map supplies collision-checked waypoints. Playback stays on the
+  // same timeline as desktop movement, without the public manual-waypoint cap.
+  navigation?(): ReturnType<typeof createGrid>;
   planRoute(from: Point, to: Goal, options: TravelOptions): Leg[] | undefined;
-  resolveGoal?(goal: Surface): Surface['rect'] | undefined;
+  resolveGoal?(goal: Surface): Destination | undefined;
   displays?(): ScreenDisplay[];
   getWorld?(): Surface[];
   query?(filter: Query): Surface[];
@@ -28,7 +33,7 @@ export type MotionControl = {
 
 // Runs only on the owning controller's existing frame clock. A callback can
 // interrupt a route (including from onStep) without scheduling another frame.
-export function travel(control: MotionControl, start: Point, goal: Goal, options: Travel,
+export function travel(control: MotionControl, start: Point, goal: Goal, options: Travel & { navigationRadius?: number },
   move: (feet: Point, arrived: boolean) => void, finish: (result: TravelResult, error?: unknown) => void,
   incoming?: Momentum) {
   let here = start, elapsed = 0, count = 0, done = false;
@@ -44,15 +49,20 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
   const { waypoints = [], turnRadius = 0 } = options;
   const customPath = !Array.isArray(waypoints) || !!waypoints.length || turnRadius !== 0;
   let directDuration: number | undefined;
-  let destination: Surface['rect'] | undefined;
+  let destination: Destination | undefined;
   let areas: Surface['rect'][] = [];
   let geometry: Surface[] | undefined;
+  let pending: Generator<void, Point[] | null> | undefined;
+  let retriedMiss = false;
+  let navigation: ReturnType<typeof createGrid> | undefined;
+  const radius = options.navigationRadius ?? 0;
   const changed = (a: Surface['rect'] | undefined, b: Surface['rect']) =>
     !a || a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
   let stop: (() => void) | undefined;
   function end(result: TravelResult, error?: unknown, replaced = false) {
     if (done) return;
     done = true;
+    pending?.return(null);
     stop?.();
     options.signal?.removeEventListener('abort', cancel);
     try {
@@ -71,20 +81,40 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
     // A moving target can steer a flight many times within a single leg.
     let steering = false, rerouting = false;
     const direct = options.movement === 'direct';
-    if (direct || options.movement === 'fly') {
+    if (control.navigation && direct && !('rect' in goal)) {
+      const current = control.navigation();
+      // Finish a sliced search even when unrelated decorations move every frame.
+      // Only a blocked segment warrants restarting the current trip.
+      if (current !== navigation && !pending) {
+        navigation = current;
+        if (route.length && path) {
+          for (let i = stepIndex; i < path.legs.length; i++) {
+            const leg = path.legs[i];
+            if (current.clear(i === stepIndex ? here : leg.from, leg.to, radius)) continue;
+            start = here;
+            elapsed = stepIndex = 0;
+            directDuration = undefined;
+            route = [];
+            break;
+          }
+        }
+      }
+    } else if (direct || options.movement === 'fly') {
       const tracking = 'rect' in goal && control.resolveGoal;
       const rect = tracking && tracking(goal);
       if (tracking && !rect) return end('unreachable');
       const displays = control.displays?.();
       const resized = displays && (displays.length !== areas.length ||
         displays.some((d, i) => changed(areas[i], d.workArea)));
-      if (resized || (rect && changed(destination, rect))) {
+      const reshaped = rect && rect.shape !== destination?.shape
+        && JSON.stringify(rect.shape) !== JSON.stringify(destination?.shape);
+      if (resized || reshaped || (rect && changed(destination, rect))) {
         if (resized) areas = displays.map(d => ({ ...d.workArea }));
         if (rect) destination = { ...rect };
         steering = !!route.length;
         route = [];
         if (!direct) elapsed = 0;
-      }
+      } else if (rect && destination) destination.shape = rect.shape;
       if (!direct && options.dynamicObstacles && control.query) {
         // The controller replaces the world snapshot on screen or object
         // updates. Later legs are planned afresh at every corner anyway.
@@ -107,9 +137,30 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
       if (!route.length) {
         // Keep the original takeoff and clock while a direct target scrolls.
         const request = profile ? { ...options, [journey]: { profile, velocity } } : options;
-        if (customPath) path = directPath(control, start, goal, request, waypoints, turnRadius, entry);
-        const plan = customPath ? path?.legs : control.planRoute(direct ? start : here, goal, request);
-        if (!plan || (!steering && !rerouting && ++count > 64)) return end('unreachable');
+        if (navigation && !('rect' in goal)) {
+          pending ??= navigation.pathSteps(start, goal, radius);
+          let next = pending.next();
+          // Reduced motion gets only one frame. Other searches can yield until the next tick.
+          while (reduced && !next.done) next = pending.next();
+          if (!next.done) return;
+          pending = undefined;
+          const current = control.navigation!();
+          if (current !== navigation) {
+            navigation = current;
+            // A gate may have opened during the search. Check a stale miss once
+            // so unrelated motion cannot keep a genuinely blocked trip pending.
+            if (!next.value && !retriedMiss) {
+              retriedMiss = true;
+              continue;
+            }
+            if (next.value?.some((p, i, points) => i > 0 && !current.clear(points[i - 1], p, radius))) continue;
+          }
+          if (!next.value) return end('unreachable');
+          retriedMiss = false;
+          path = directPath(control, start, goal, request, next.value.slice(1, -1), 0, velocity);
+        } else if (customPath) path = directPath(control, start, goal, request, waypoints, turnRadius, entry);
+        const plan = navigation || customPath ? path?.legs : control.planRoute(direct ? start : here, goal, request);
+        if (!plan || (!steering && !rerouting && ++count > 64 && !navigation)) return end('unreachable');
         if (!plan.length) {
           if (direct) here = start;
           return end('arrived');
@@ -180,7 +231,7 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
     stop = control.animate((dt, reduced) => {
       // An extension callback must not take down the shared frame loop.
       try {
-        if (!count) {
+        if (!count && !pending) {
           if (customPath && (!Array.isArray(waypoints) || waypoints.length > 64 ||
             !waypoints.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)) ||
             !Number.isFinite(turnRadius) || turnRadius < 0 || options.movement !== 'direct' || options.arcHeight))

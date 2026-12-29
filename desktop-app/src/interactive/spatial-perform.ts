@@ -1,4 +1,4 @@
-import type { effectWorld, WorldAnchor, WorldObject } from './effect-world';
+import type { effectWorld, WorldAnchor } from './effect-world';
 import { traveller } from './linear-route';
 import type { Travel, TravelResult } from './spatial-travel';
 
@@ -26,7 +26,7 @@ function stay(ms: number, signal: AbortSignal) {
 
 // A single intent owns the search, journey and stay. The reservation belongs
 // to the same lifetime even while the actor is stationary or across displays.
-export async function perform(world: ActionWorld, actorId: string, bounds: WorldObject['bounds'],
+export async function perform(world: ActionWorld, actorId: string, bounds: WorldAnchor['rect'],
   move: (target: WorldAnchor, options: Travel) => Promise<TravelResult>,
   action: string, options: PerformOptions, signal: AbortSignal): Promise<PerformResult> {
   const { duration = 0, payload, radius, onStart, onEnd, ...route } = options;

@@ -3,7 +3,7 @@ import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window
 import type { Surface, SurfaceFilter, SurfaceSearch } from './surface-search';
 import { contains, intersects, type Box } from './spatial';
 import { crossing, epsilon, positionAt, type Body, type Flight } from './trajectory';
-import { linearRoute, traveller, type Side } from './linear-route';
+import { linearRoute, shapeApproach, traveller, type Side } from './linear-route';
 import { journey, speedProfile, type MotionOptions } from './motion-profile';
 
 export type Goal = Point | Surface;
@@ -31,6 +31,13 @@ const same = (a: Surface, b: Surface) => a.kind === b.kind && (a.kind === 'objec
 // Partition a ledge at footprint/occluder boundaries. Visibility is constant
 // between adjacent cuts. Retain even an exact fit for a narrow perch.
 function ledges(space: SurfaceSearch, anchor: Surface, buttons: Surface[], w: number, h: number) {
+  // A shaped object can support an actor at its actual contact point.
+  // Never synthesize a walkable ledge across the empty part of its box.
+  if (anchor.shape && anchor.shape.type !== 'rect') {
+    const p = shapeApproach(anchor, 'top', w, h);
+    return p && space.exposed(anchor, { x: p.x, y: p.y, width: epsilon, height: epsilon },
+      { x: p.x - w / 2, y: p.y - h, width: w, height: h }) ? [{ ...point(p), anchor }] : [];
+  }
   const r = anchor.rect, floor = anchor.kind === 'display';
   const y = r.y + (floor ? r.height : 0), half = w / 2;
   const left = r.x + half, right = r.x + r.width - half;
@@ -153,7 +160,7 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
     }, batch?.pause);
   }
   if (batch && target) {
-    if (target.rect.width < w) return;
+    if ((!target.shape || target.shape.type === 'rect') && target.rect.width < w) return;
     // Even with unlimited horizontal range, a gap larger than a jump (or
     // both halves of a wall jump) cannot be bridged by any sequence of ledges.
     const rise = height * (wallJump ? 2 : 1);
@@ -314,7 +321,7 @@ function rebound(space: SurfaceSearch, anchors: Surface[], from: Point, to: Poin
   const y = (from.y + to.y) / 2;
   for (const a of anchors) {
     const r = a.rect, inside = a.kind === 'display';
-    if (y - h < r.y || y > r.y + r.height) continue;
+    if ((a.shape && a.shape.type !== 'rect') || y - h < r.y || y > r.y + r.height) continue;
     for (const side of [-1, 1]) {
       const face = r.x + (side > 0 ? r.width : 0), normal = inside ? -side : side;
       const x = face + normal * w / 2;

@@ -15,6 +15,8 @@ import { prepareExternalControls, effectWorld, worldPublisher, type WorldAnchor,
 import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
+import { localMap, localTrips } from './local-space';
+import type { GridOptions } from './grid-route';
 import { createBehavior, type BehaviorOptions } from './behavior';
 import { frameStart, frameEnd, measureEffects } from './effect-metrics';
 import { pixelCanvasHook } from './pixel-canvas';
@@ -89,7 +91,8 @@ let shared: unknown = null;
 const useShared = () => React.useSyncExternalStore(subscribe, () => shared);
 
 // Allocated only in the single workspace frame of themes exporting Runtime.
-function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<typeof effectSdk>) {
+function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<typeof effectSdk>, instanceId?: string) {
+  let viewport: WorldAnchor['rect'] | undefined;
   const surfaces = new Map<number, Surface>();
   let previous: string | undefined;
   let geometry: WorldAnchor[] = [], objects: WorldAnchor[] = [], world: WorldAnchor[] = [];
@@ -154,7 +157,26 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     release: ({ surface, id }: Anchor & { surface: number }) =>
       port.postMessage({ transform: { surface, id, pose: null } }),
   });
-  expose({ getWorld, useWorld, useWorldObject, useInteractions, useBehavior, useNeeds, publish, world: map.world, ui: map.ui });
+  function useSpace({ width, height, cellSize, obstacles, areas, costs }: GridOptions) {
+    const [trips] = React.useState(() => localTrips(animate));
+    // Inline shape literals are common in components that render on every move.
+    // Keep typed tile arrays out of JSON and retain the map across camera changes.
+    const geometry = React.useMemo(() => JSON.stringify([obstacles, areas]), [obstacles, areas]);
+    const previous = React.useRef<ArrayLike<number> | undefined>(undefined);
+    const tiles = React.useMemo(() => {
+      const last = previous.current;
+      if (!costs || !last || costs.length !== last.length) return costs;
+      for (let i = 0; i < costs.length; i++) if (costs[i] !== last[i]) return costs;
+      return last;
+    }, [costs]);
+    const map = React.useMemo(() => localMap({ width, height, cellSize, obstacles, areas, costs: tiles }),
+      [width, height, cellSize, geometry, tiles]);
+    React.useLayoutEffect(() => { previous.current = tiles; trips.mount(map); }, [map, trips, tiles]);
+    React.useLayoutEffect(() => trips.dispose, [trips]);
+    const view = React.useSyncExternalStore(subscribe, () => viewport);
+    return React.useMemo(() => ({ ...map.api, viewport: view, travelTo: trips.travelTo }), [map, trips, view]);
+  }
+  expose({ getWorld, useWorld, useSpace, useWorldObject, useInteractions, useBehavior, useNeeds, publish, world: map.world, ui: map.ui });
   function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, reason, targets, screenUpdate, worldObjects, externalControls }: {
     reason?: 'chat-changed' | 'surface-closed';
     surfaceUpdate?: Surface; surfaceRemoved?: number; targets?: EffectTarget[];
@@ -202,6 +224,13 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
       }
     }
     geometry = [...byId.values(), ...(screens?.widgets ?? []), ...controls];
+    if (instanceId) {
+      // Select by host identity, even with multiple copies of the same card.
+      // Moving a different object must not rerender every resident.
+      const box = geometry.find(a => a.kind === 'widget' && a.instanceId === instanceId && a.visible !== false)?.rect;
+      if (!box || !viewport || box.x !== viewport.x || box.y !== viewport.y
+        || box.width !== viewport.width || box.height !== viewport.height) viewport = box;
+    }
     world = objects.length ? [...geometry, ...objects] : geometry;
   }
   function animate(step: (dt: number, reduced: boolean) => void) {
@@ -411,7 +440,7 @@ window.addEventListener('message', async event => {
   const clock = event.data.wallpaper ? wallpaperClock(() => port.postMessage({ wallpaperRequest: true })) : undefined;
   const controlsWorld = runtime && layer === 'WindowOverlay' && event.data.controller !== false;
   const sdk = effectSdk(port, !!controlsWorld && tools, initial.visible || !!initial.widgetVisible);
-  const control = controlsWorld ? controller(port, event.data.targets ?? [], sdk) : undefined;
+  const control = controlsWorld ? controller(port, event.data.targets ?? [], sdk, event.data.instanceId) : undefined;
   const events = runtime ? layerEvents(port) : undefined;
   if (events) expose({ useEvent: events.useEvent, emit: events.emit, defineWidget: widgetController(events.useEvent, control?.publish) });
   const toolCall = control ? effectTools(port, tools && !event.data.preview) : undefined;

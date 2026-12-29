@@ -9,7 +9,9 @@ import type { Query, WorldAnchor, WorldObject } from './effect-world';
 import type { layerEvents } from './layer-events';
 import type { Goal } from './route-planner';
 import { perform, type ActionWorld, type PerformOptions, type PerformResult } from './spatial-perform';
-import { traveller } from './linear-route';
+import { projectShape } from './local-space';
+import type { CollisionShape } from './collision-shape';
+import { shapeApproach, traveller, type Side } from './linear-route';
 import { travel, type MotionControl, type Travel, type TravelResult } from './spatial-travel';
 
 type SpatialHandle = {
@@ -20,7 +22,7 @@ type SpatialHandle = {
   detach(): void;
   bringToFront(): void;
   resetPosition(): void;
-  bounds(): WorldObject['bounds'] | null;
+  bounds(): WorldAnchor['rect'] | null;
   visibility(): 'visible' | 'partial' | 'hidden';
 };
 type Props = React.PropsWithChildren<{
@@ -28,6 +30,7 @@ type Props = React.PropsWithChildren<{
   id?: string;
   properties?: WorldObject['properties'];
   collidable?: boolean;
+  shape?: CollisionShape;
   position?: Point & { width?: number; height?: number };
   width?: number;
   height?: number;
@@ -44,7 +47,7 @@ type Props = React.PropsWithChildren<{
 }>;
 type Placement = Point & { windowId?: number; raised: boolean; hidden: boolean; absolute: boolean; initialPlane?: WindowPlane };
 type Gesture = { origin: Point; delta: Point; held: boolean; hover: boolean; moved: boolean };
-type Binding = { id?: number; support?: number; offset: Point };
+type Binding = { id?: number; support?: number; side?: Side; offset: Point };
 const add = (a: Point, b: Point) => ({ x: a.x + b.x, y: a.y + b.y });
 const sub = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y });
 const zero: NonNullable<Props['position']> = { x: 0, y: 0 };
@@ -75,7 +78,7 @@ export function spatialObject({
     initialPlane?: WindowPlane; absolute?: boolean; inputWindowId?: number }>>;
 }) {
   return function SpatialObject({ id = 'default', position = zero, anchor, anchorLoss = 'hide', ref, depth = 'auto', onCollision, collisions,
-    width = position.width, height = position.height, elevation = 'auto', draggable = false, properties, collidable, onInteraction, proximity, onProximity, children }: Props) {
+    width = position.width, height = position.height, elevation = 'auto', draggable = false, properties, collidable, shape, onInteraction, proximity, onProximity, children }: Props) {
     const scene = useScene();
     const owner = controller || !events;
     const channel = 'chatter:spatial:' + id;
@@ -110,7 +113,9 @@ export function spatialObject({
     const windows = control?.windows() ?? [];
     const win = windowId == null ? undefined : windows.find(w => w.id === windowId);
     const support = binding?.support != null ? current : win;
-    const origin = binding ? add(support?.rect ?? zero, binding.offset)
+    const landing = binding?.side && current && shapeApproach(current, binding.side, width ?? size.width, height ?? size.height);
+    const origin = landing ? { x: landing.x - (width ?? size.width) / 2, y: landing.y - (height ?? size.height) }
+      : binding ? add(support?.rect ?? zero, binding.offset)
       : add((explicit && win ? win.rect : target?.rect) ?? zero, position);
     const lost = (binding?.support != null || binding?.id != null) && !support;
     const unavailable = (binding === undefined && anchorId != null && !target) ||
@@ -126,7 +131,9 @@ export function spatialObject({
     const hidden = !moving && !gesture.held && ((unavailable && !hold) || (depth === 'window' && !win && !!control));
     const located = !hidden && bounds.width > 0 && bounds.height > 0;
     // Only the owning controller publishes. Desktop views project the same placement.
-    control?.useWorldObject(properties && located ? { id, bounds, properties, collidable } : null);
+    control?.useWorldObject(properties && located
+      ? { id, properties, collidable, ...(shape ? { shape: projectShape(shape, point) } : { bounds }) }
+      : null);
     const relative = depth !== 'desktop' && !lost && !hold ? win : undefined;
     const home = !relative && (depth === 'auto' || moving && depth === 'window') && scene.desktop && !lifting
       ? autoWindow(windows, bounds, last.current, destination.current) : undefined;
@@ -182,7 +189,8 @@ export function spatialObject({
           if (anchor && anchor.kind !== 'display' && anchor.kind !== 'window') {
             const at = control.liveAnchor(anchor);
             if (at) {
-              placed.current = { id: at.windowId, support: at.id, offset: sub(next, at.rect) };
+              placed.current = { id: at.windowId, support: at.id, offset: sub(next, at.rect),
+                side: at.shape && at.shape.type !== 'rect' ? options.edge ?? 'top' : undefined };
               gesture.delta = zero;
               front.current = false;
               redraw();
