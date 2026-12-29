@@ -9,6 +9,7 @@ type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; 
 
 const handlers = new Map<string, () => Handlers>();
 const pending = new Map<string, Pending>();
+const leases = new Map<string, AbortController>();
 const running = new Map<string, AbortController>();
 // A shared endpoint may lose one recipient while other calls stay live.
 const disconnects = new WeakMap<AbortSignal, () => void>();
@@ -21,7 +22,11 @@ function bridge() {
     connected = true;
     api.listenChannel(async (msg: any) => {
       const { id, type } = msg;
-      if (type === 'reply') {
+      if (type === 'released') {
+        const lease = leases.get(id);
+        leases.delete(id);
+        lease?.abort();
+      } else if (type === 'reply') {
         const job = pending.get(id);
         if (!job) return;
         pending.delete(id);
@@ -34,22 +39,29 @@ function bridge() {
       } else if (type === 'event') {
         const control = new AbortController();
         running.set(id, control);
+        let held = false;
+        const clear = () => {
+          disconnects.delete(control.signal);
+          running.delete(id);
+        };
+        control.signal.addEventListener('abort', clear, { once: true });
         disconnects.set(control.signal, () => {
           if (control.signal.aborted) return;
           control.abort();
-          running.delete(id);
           api.sendChannel({ type: 'result', id, cancelled: true });
         });
         try {
           const actions = handlers.get(msg.key)?.();
           if (!actions || !Object.prototype.hasOwnProperty.call(actions, msg.event)) throw Error('channel_unavailable');
           const result = await actions[msg.event](msg.payload, { ...msg.source, signal: control.signal });
-          if (!control.signal.aborted) api.sendChannel({ type: 'result', id, result: result ?? null });
+          if (!control.signal.aborted) {
+            api.sendChannel({ type: 'result', id, result: result ?? null });
+            held = msg.hold && result === true;
+          }
         } catch {
           if (!control.signal.aborted) api.sendChannel({ type: 'result', id, error: true });
         } finally {
-          disconnects.delete(control.signal);
-          running.delete(id);
+          if (!held) clear();
         }
       }
     });
@@ -57,17 +69,28 @@ function bridge() {
   return api;
 }
 
-function request<T>(message: object): Promise<T> {
+function request<T>(message: object, lease?: AbortController): Promise<T> {
   return new Promise((resolve, reject) => {
     const api = bridge();
     if (!api) return reject(Error('channel_unavailable'));
     if (pending.size >= 16) return reject(Error('channel_busy'));
     const id = crypto.randomUUID();
+    if (lease) {
+      leases.set(id, lease);
+      lease.signal.addEventListener('abort', () => {
+        if (leases.delete(id)) api.sendChannel({ type: 'release', id });
+      }, { once: true });
+    }
     const timer = setTimeout(() => { pending.delete(id); reject(Error('channel_timeout')); }, 5500);
     pending.set(id, { resolve, reject, timer });
     try { api.sendChannel({ ...message, id }); }
     catch (error) { clearTimeout(timer); pending.delete(id); reject(error); }
   });
+}
+
+/** @internal Retain the receiver's abort signal until release, expiry or disconnect. */
+export function holdInteraction(channel: string, peer: string, payload: unknown, ttl: number, lease: AbortController) {
+  return request<boolean>({ type: 'emit', channel, event: 'reserve', peer, payload, ttl }, lease);
 }
 
 export const channels = {

@@ -3,7 +3,7 @@ import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window
 import type { Surface, SurfaceFilter, SurfaceSearch } from './surface-search';
 import { contains, intersects, type Box } from './spatial';
 import { crossing, epsilon, positionAt, type Body, type Flight } from './trajectory';
-import { linearRoute, type Side } from './linear-route';
+import { linearRoute, traveller, type Side } from './linear-route';
 import { journey, speedProfile, type MotionOptions } from './motion-profile';
 
 export type Goal = Point | Surface;
@@ -12,6 +12,7 @@ export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wa
 type Drive = { profile: ReturnType<typeof speedProfile>; velocity: Point };
 export type TravelOptions = Body & SurfaceFilter & Pick<MotionOptions, 'acceleration' | 'braking' | 'inertia' | 'curve'> & {
   [journey]?: Drive;
+  [traveller]?: string;
   movement?: 'platformer' | 'crawl' | 'fly' | 'direct'; edge?: Side; speed?: number; arcHeight?: number;
   maxJumpHeight?: number; maxJumpDistance?: number; gravity?: number;
   walkSpeed?: number; wallJump?: boolean; allowIntermediateSurfaces?: boolean;
@@ -101,7 +102,9 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
   const areas = space.displays().map(d => d.workArea);
   const direct = options.movement === 'direct';
   const anchors = direct ? [] : space.candidates(options);
-  const target = 'rect' in goal ? space.candidates({ kind: goal.kind, excludeSelf: options.excludeSelf })
+  // An explicit local destination is eligible even when other objects
+  // published by this controller are omitted from the obstacle set.
+  const target = 'rect' in goal ? space.candidates({ kind: goal.kind, excludeSelf: options.excludeSelf ?? false })
     .find(a => same(a, goal)) : undefined;
   if ('rect' in goal && !target) return;
   const live = target && anchors.find(a => same(a, target));

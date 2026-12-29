@@ -2,6 +2,8 @@ import type { Point } from '../renderer/lib/native-effect-scene';
 import type { ScreenDisplay } from '../main/effect-desktop';
 import type { Goal, Leg, TravelOptions } from './route-planner';
 import type { Surface } from './surface-search';
+import type { Query } from './effect-world';
+import { flightBlocked } from './linear-route';
 import { positionAt } from './trajectory';
 import { directPath } from './direct-path';
 import { journey, speedProfile, motionReporter, type MotionOptions } from './motion-profile';
@@ -9,6 +11,7 @@ import { journey, speedProfile, motionReporter, type MotionOptions } from './mot
 export type Travel = TravelOptions & MotionOptions & {
   waypoints?: readonly Point[];
   turnRadius?: number;
+  dynamicObstacles?: boolean;
   signal?: AbortSignal;
   onStep?: (leg: Leg) => void;
 };
@@ -18,6 +21,8 @@ export type MotionControl = {
   planRoute(from: Point, to: Goal, options: TravelOptions): Leg[] | undefined;
   resolveGoal?(goal: Surface): Surface['rect'] | undefined;
   displays?(): ScreenDisplay[];
+  getWorld?(): Surface[];
+  query?(filter: Query): Surface[];
   animate(step: (dt: number, reduced: boolean) => void): () => void;
 };
 
@@ -41,6 +46,7 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
   let directDuration: number | undefined;
   let destination: Surface['rect'] | undefined;
   let areas: Surface['rect'][] = [];
+  let geometry: Surface[] | undefined;
   const changed = (a: Surface['rect'] | undefined, b: Surface['rect']) =>
     !a || a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
   let stop: (() => void) | undefined;
@@ -63,7 +69,7 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
   }
   function tick(dt: number, reduced: boolean) {
     // A moving target can steer a flight many times within a single leg.
-    let steering = false;
+    let steering = false, rerouting = false;
     const direct = options.movement === 'direct';
     if (direct || options.movement === 'fly') {
       const tracking = 'rect' in goal && control.resolveGoal;
@@ -79,6 +85,23 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
         route = [];
         if (!direct) elapsed = 0;
       }
+      if (!direct && options.dynamicObstacles && control.query) {
+        // The controller replaces the world snapshot on screen or object
+        // updates. Later legs are planned afresh at every corner anyway.
+        const snapshot = control.getWorld?.();
+        if (route.length && (!snapshot || snapshot !== geometry)) {
+          const { kind, properties, excludeSelf = true } = options;
+          const obstacles = control.query({ kind, properties, excludeSelf, visible: true, collidable: true });
+          if (flightBlocked(obstacles, here, route, options)) {
+            // A moving wall can shift a corner every frame. Replacing the
+            // current leg does not consume another leg of the route budget.
+            rerouting = true;
+            elapsed = 0;
+            route = [];
+          }
+        }
+        geometry = snapshot;
+      }
     }
     while (!done) {
       if (!route.length) {
@@ -86,7 +109,7 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
         const request = profile ? { ...options, [journey]: { profile, velocity } } : options;
         if (customPath) path = directPath(control, start, goal, request, waypoints, turnRadius, entry);
         const plan = customPath ? path?.legs : control.planRoute(direct ? start : here, goal, request);
-        if (!plan || (!steering && ++count > 64)) return end('unreachable');
+        if (!plan || (!steering && !rerouting && ++count > 64)) return end('unreachable');
         if (!plan.length) {
           if (direct) here = start;
           return end('arrived');
@@ -103,7 +126,7 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
           if (direct) directDuration = timing?.duration ?? route[0].duration;
         }
         if (!steering) options.onStep?.(plan[0]);
-        steering = false;
+        steering = rerouting = false;
         if (done) return;
       }
       const leg = route[0];

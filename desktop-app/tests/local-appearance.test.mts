@@ -314,6 +314,14 @@ try {
       brain.needs.hunger.setRate(brain.traits.curiosity);
       const flower = world.nearestInteraction({x:1,y:2}, 'water', 100);
       if (flower) void world.interact(flower, 'water');
+      const seat = world.nearestInteraction({x:1,y:2}, 'sit', {radius:100, reachable:true, movement:'fly'});
+      if (seat) void world.reserveInteraction(seat, 'sit', {ttl:5000}).then(async lease => {
+        if (!lease) return;
+        try {
+          if (await ref.current?.travelTo(seat, {movement:'fly', dynamicObstacles:true, signal:lease.signal}) === 'arrived')
+            await lease.interact();
+        } finally { lease.release(); }
+      });
       ref.current?.travelTo({x:1,y:2}, {acceleration:400, braking:500, inertia:.7, curve:t=>t*t,
         gaits:{walk:1}, onMotion: frame => console.log(frame.gait, frame.velocity.x, frame.phase)});
       brain.react('visit', { expires:5, run: () => brain.remember('shelf') });

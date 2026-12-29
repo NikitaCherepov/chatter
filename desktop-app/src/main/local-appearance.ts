@@ -1602,6 +1602,7 @@ declare module '@chatter/ui' {
   export type SurfaceHit<T extends SurfaceAnchor = SurfaceAnchor> = {
     anchor:T; point:WorldPoint; distance:number; normal:WorldPoint; edge:'top'|'bottom'|'left'|'right';
   };
+  export type InteractionLease = {readonly signal:AbortSignal; release():void; interact(payload?:unknown):Promise<unknown>};
   export type TravelGoal = WorldPoint | SurfaceAnchor;
   export type RouteStep = {
     type:'walk'|'jump'|'wallJump'|'crawl'|'fly'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
@@ -1618,7 +1619,7 @@ declare module '@chatter/ui' {
   export type MotionFrame = { speed:number; velocity:WorldPoint; gait:string; phase:number; type:RouteStep['type']|'idle' };
   export type TravelOptions = Omit<RouteOptions,'size'> & {
     signal?:AbortSignal; onStep?:(step:RouteStep)=>void;
-    waypoints?:readonly WorldPoint[]; turnRadius?:number;
+    waypoints?:readonly WorldPoint[]; turnRadius?:number; dynamicObstacles?:boolean;
     gaits?:Record<string,number>; strideLength?:number; onMotion?:(frame:MotionFrame)=>void;
   };
   export type TravelResult = 'arrived'|'unreachable'|'cancelled'|'unavailable';
@@ -1707,7 +1708,8 @@ declare module '@chatter/ui' {
     at(x:number, y:number, key?:string): WorldAnchor[];
     near(x:number, y:number, radius:number, key?:string): WorldAnchor[];
     nearest(point:WorldPoint, key?:string): WorldAnchor | undefined;
-    nearestInteraction(point:WorldPoint, action:string, radius?:number):WorldAnchor | undefined;
+    nearestInteraction(point:WorldPoint, action:string, options?:number | (RouteOptions & {radius?:number; reachable?:boolean})):WorldAnchor | undefined;
+    reserveInteraction(target:WorldAnchor, action:string, options?:{signal?:AbortSignal; ttl?:number}):Promise<InteractionLease | undefined>;
     interact(target:WorldAnchor, action:string, payload?:unknown):Promise<unknown>;
     /** Probe from the middle of the leading edge in screen units. Defaults to down. */
     nearestSurface(probe:SurfaceProbe & {kind:'window'}): SurfaceHit<WorldWindowHit> | undefined;

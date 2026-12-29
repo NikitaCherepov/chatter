@@ -208,7 +208,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     return subscribeFrame((scene, dt) => step(dt, scene.reducedMotion));
   }
   return { useActions: actions.useActions, updateWorld, publish, windows, windowAt, useAnchor, useWorldObject, contacts: map.contacts, getWorld, displays: map.world.displays,
-    animate, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
+    animate, query: map.world.query, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
 }
 function subscribeFrame(tick: (scene: Scene, dt: number) => void) {
   frames.add(tick);

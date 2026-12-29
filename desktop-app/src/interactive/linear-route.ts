@@ -9,6 +9,7 @@ const normals = {
 export type Side = keyof typeof normals;
 type Border = Record<Side, number> & { anchor: Surface; inside: boolean };
 const sides = Object.keys(normals) as Side[];
+export const traveller = Symbol('traveller');
 
 // Route the bottom center around the expanded obstacle. For display borders
 // the body stays on the inside. Coordinates match platformer and trajectory.
@@ -41,6 +42,33 @@ function crosses(b: Border, a: Point, z: Point) {
   return enter < exit;
 }
 
+// Share the exact planning rules with the in-flight obstruction check. In
+// particular, the enclosing chat window must not trap a departing actor.
+function obstacle(anchor: Surface & { self?: boolean }, target: boolean, start: Point, end: Point,
+  options: TravelOptions, w: number, h: number) {
+  const crawl = options.movement === 'crawl';
+  if (anchor.self && anchor.objectId && anchor.objectId === options[traveller]) return;
+  const b = border(anchor, w, h);
+  if (!target && !options.kind && !options.properties &&
+    !['object', 'widget', 'window', 'display', 'message-user', 'message-assistant', 'composer'].includes(anchor.kind)
+    && !(crawl && sides.some(side => onEdge(b, side, start) || onEdge(b, side, end)))) return;
+  if (b.left > b.right || b.top > b.bottom || (!crawl && b.inside)) return;
+  const enclosing = target || (!options.kind && !options.properties &&
+    (anchor.kind.startsWith('message-') || anchor.kind === 'composer'));
+  if ((anchor.kind === 'window' && !target || !crawl && enclosing) &&
+    (crosses(b, start, start) || crosses(b, end, end))) return;
+  return b;
+}
+
+export function flightBlocked(anchors: Surface[], start: Point, route: Leg[], options: TravelOptions) {
+  const { anchor: target, to: end } = route[route.length - 1];
+  return anchors.some(anchor => {
+    const b = obstacle(anchor, anchor.kind === target?.kind && anchor.id === target.id, start, end,
+      options, options.size?.width ?? 0, options.size?.height ?? 0);
+    return b && crosses(b, start, route[0].to);
+  });
+}
+
 export function linearRoute(space: SurfaceSearch, start: Point, goal: Goal, anchors: Surface[],
   options: TravelOptions, w: number, h: number) {
   const crawl = options.movement === 'crawl';
@@ -71,18 +99,8 @@ export function linearRoute(space: SurfaceSearch, start: Point, goal: Goal, anch
   const corners = new Map<string, Point>();
   const corner = (x: number, y: number) => corners.set(x + ',' + y, { x, y });
   for (const anchor of anchors) {
-    const b = border(anchor, w, h);
-    if (anchor !== target && !options.kind && !options.properties &&
-      !['object', 'widget', 'window', 'display', 'message-user', 'message-assistant', 'composer'].includes(anchor.kind)
-      && !(crawl && sides.some(side => onEdge(b, side, start) || onEdge(b, side, end)))) continue;
-    if (b.left > b.right || b.top > b.bottom) continue;
-    if (!crawl && b.inside) continue;
-    // A flight can leave its enclosing target. Underlying UI must not seal
-    // a dialog's landing spot. Keep explicitly requested obstacles solid.
-    const enclosing = anchor === target || (!options.kind && !options.properties &&
-      (anchor.kind.startsWith('message-') || anchor.kind === 'composer'));
-    if ((anchor.kind === 'window' && anchor !== target || !crawl && enclosing) &&
-      (crosses(b, start, start) || crosses(b, end, end))) continue;
+    const b = obstacle(anchor, anchor === target, start, end, options, w, h);
+    if (!b) continue;
     if (options.allowIntermediateSurfaces !== false) {
       for (const x of [b.left, b.right]) for (const y of [b.top, b.bottom]) corner(x, y);
       if (crawl) for (const other of borders) {

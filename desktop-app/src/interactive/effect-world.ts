@@ -1,4 +1,4 @@
-import { interact, offerFor } from './object-interactions';
+import { interact, offerFor, reserveInteraction } from './object-interactions';
 import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
 import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
@@ -195,14 +195,20 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
   const space = surfaceSearch(query, windows, displays);
   const { trajectory, invalidate } = trajectories(space);
   const { nearestSurface, contacts } = space;
-  function closest({ x, y }: Point, accepts: (a: WorldAnchor) => boolean, radius = Infinity) {
+  function closest(point: Point, accepts: (a: WorldAnchor) => boolean, radius = Infinity, route?: TravelOptions) {
+    const candidates: { anchor: WorldAnchor; distance: number }[] | undefined = route ? [] : undefined;
     let best: WorldAnchor | undefined, min = Infinity;
     for (const a of read()) {
       if (!accepts(a)) continue;
-      const d = visibleDistance(a, x, y);
-      if (d <= radius && d < min) { min = d; best = a; }
+      const d = visibleDistance(a, point.x, point.y);
+      if (!(d <= radius && d < min)) continue;
+      if (candidates) candidates.push({ anchor: a, distance: d });
+      else { min = d; best = a; }
     }
-    return best;
+    if (!candidates) return best;
+    // Keep geometric order. Stop at the first viable route, including an empty one at the goal.
+    candidates.sort((a, b) => a.distance - b.distance);
+    return candidates.find(({ anchor }) => planRoute(space, point, anchor, route) !== undefined)?.anchor;
   }
   const world = {
     find, waitFor, query, attach, windows, displays, nearestSurface,
@@ -220,8 +226,13 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     near: (x: number, y: number, radius: number, key?: string) =>
       read().filter(a => match(a, key) && visibleDistance(a, x, y) <= radius),
     nearest: (point: Point, key?: string) => closest(point, a => match(a, key)),
-    nearestInteraction: (point: Point, action: string, radius?: number) =>
-      closest(point, a => !!offerFor(a, action), radius),
+    nearestInteraction(point: Point, action: string, options?: number | (TravelOptions & { radius?: number; reachable?: boolean })) {
+      const search = typeof options === 'number' ? { radius: options } : options;
+      return closest(point, a => !(search?.excludeSelf && a.self) && !(search?.reachable && a.collidable === false)
+        && !!offerFor(a, action), search?.radius, search?.reachable ? search : undefined);
+    },
+    reserveInteraction: (target: WorldAnchor, action: string, options?: { signal?: AbortSignal; ttl?: number }) =>
+      reserveInteraction(target, liveAnchor(target), action, options),
     interact: (target: WorldAnchor, action: string, payload: unknown = null) =>
       interact(target, liveAnchor(target), action, payload),
     intersect({ x, y, width, height }: Rect, key?: string) {

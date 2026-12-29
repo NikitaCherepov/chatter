@@ -676,7 +676,26 @@ For SpatialObject use properties={{ species:'iris', ...offers }} instead of publ
       }
     }
 
-- The nearest offer is selected by distance to its rectangle. Check reachability separately. Actions are user-defined, e.g. water, feed, harvest, play. Agree on a payload and return value. The SDK does not infer a shared vocabulary or enforce physical proximity.
+- Actions are free-form. Use the same name and payload on both sides. A published offer works in its own controller and across extensions. Set excludeSelf:true to search outside this controller. A number as the third argument limits distance to the object's rectangle. This lookup alone does not check the path or enforce physical proximity.
+- For a reachable destination use {radius, reachable:true, movement, size, ...routeOptions}. The nearest eligible surface with a valid plan wins, including routes via intermediate supports. Supply the actor's body size and pass the same movement settings to travelTo. Restrict the radius in dense scenes and search when choosing an activity, not every frame.
+- When several actors compete for one action, reserve it BEFORE travelling. This is optional. For example, given an object offering an author-defined action called 'sit':
+
+    async function visit(feet, signal) {
+      const route = { movement:'fly' as const, speed:260 }
+      const seat = world.nearestInteraction(feet, 'sit', {
+        ...route, radius:800, reachable:true, size:{width:40,height:48}
+      })
+      if (!seat || !actor.current) return
+      const lease = await world.reserveInteraction(seat, 'sit', { signal, ttl:15000 })
+      if (!lease) return // lost the race, choose again on the next decision
+      try {
+        const result = await actor.current.travelTo(seat, { ...route, dynamicObstacles:true, signal:lease.signal })
+        if (result === 'arrived' && !lease.signal.aborted && await lease.interact())
+          await restUntilReady(lease.signal) // your own activity, finish before expiry
+      } finally { lease.release() }
+    }
+
+- A lease hides only this action from discovery. Other actions stay available. Keep the action registered in useInteractions while occupied. The owner checks competing requests atomically even if a snapshot is stale. Use lease.interact(payload?) instead of world.interact for the reserved action. The lease ends on release(), intent cancellation (pass the run signal), removal of the object or action, peer disconnect, or expiry. Its signal aborts on loss. TTL is 1–60000 ms, default 15000. Reservations have their own 16-slot channel budget. Individual calls still have the ordinary channel timeout. Treat disconnects, timeouts and busy errors as failed attempts and reconsider later.
 - Actions use the existing extension channels. All useInteractions hooks in a controller share one of its 16 channels. For a forest render a child component per tree, keyed by its stable object id. Each child can call useInteractions and useWorldObject. Do not call hooks inside a variable-length loop. Send actions on demand, never once per frame. In previews, on startup or before the peer is known there may be no results. Dispatch rechecks the exact published object, owner and peer. Never switch copies on failure. Use the handler's second argument for source.peer and source.signal. Withdrawing the object, disconnecting or unsubscribing cancels pending requests. Treat calls as untrusted, never expose privileged tools. See docs/channels.md for timeouts and idempotent transfers.
 
 ### Autonomous actions and reactions
@@ -746,6 +765,7 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
     }
 
 - For smooth linear motion use e.g. { movement:'fly', speed:300, acceleration:600, braking:800, inertia:.9, curve:t=>t*t*(3-2*t), gaits:{ idle:0, walk:1, trot:110, run:240 }, strideLength:90, onMotion: frame => { pose.current = frame } }. No ramp is added unless acceleration, braking, curve or inertia is set. Acceleration and braking use screen units per second squared. If only one is supplied it sets both. Otherwise the ramp defaults to 900. A custom speed curve must rise monotonically from 0 to 1. Inertia (0..1, default 1 with a ramp) carries compatible speed. Jumps and direct ballistic arcs keep physical timing. planRoute and travelTo price ramps and braking when choosing a route. An explicit cost(step) overrides this. step.duration stays nominal for ballistic sampling and is not an ETA.
+- Explicit destinations may belong to your own controller. Other local objects are excluded as obstacles by default. To include them pass excludeSelf:false.
 - To retarget in flight, call travelTo on the same ref before the current trip finishes. The earlier Promise resolves 'cancelled'. Enable a ramp or set inertia:1 on the new trip to carry velocity and stride phase. Use inertia:0 for a fresh start. Awaiting arrival first stops the object.
 - For free motion through intermediate points use one direct trip, e.g.:
 
@@ -761,7 +781,7 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
 - world.canReach(from, goal, options) checks a direct move, including a run-up and optional wall rebound. world.planRoute(from, goal, options) returns steps or undefined. An empty array means already there. Each step has type ('walk', 'jump', 'wallJump', 'crawl', 'fly'), from, to, duration in seconds, initial velocity, gravity and optional anchor. Supply size: {width,height} when planning by hand. travelTo gets size from the object.
 - Choose movement: 'crawl' for horizontal or vertical travel on an exposed rectangular contour. Start on its perimeter, for example after landing. With a surface goal, edge: 'right' takes the actor around the corner to the middle of the right side. Other choices are top, bottom and left. onStep receives edge and the outward normal (inward on a display). The body stays axis-aligned. Rotate the artwork yourself. A disconnected destination returns unreachable.
 - Choose movement: 'direct' for a single trip over other objects. For example, await actor.current?.travelTo(reply, { movement: 'direct', arcHeight: 40, speed: 700 }). The optional arcHeight is the lift above the straight line at half-time (default 0). Duration is max(initial distance, twice the lift) / speed, so a hop in place works too. The destination tracks scrolling without restarting the arc. Work area boundaries still apply.
-- Choose movement: 'fly' to take straight segments around rectangular obstacles. A flight follows a moving anchor from the current position. If the goal disappears, the trip returns 'unreachable' at the last position. These modes use speed in screen units per second (default 300) and the same signal, size and controller as platformer. Default obstacles for fly include windows, objects, widgets, message bubbles and the composer. Narrow the set with kind or properties, especially in busy scenes. With an anchor goal the default side is top, or bottom on a display. For an exact point use the same bottom-center coordinates as platformer.
+- Choose movement: 'fly' to take straight segments around rectangular obstacles. In travelTo, opt into dynamicObstacles:true to recheck the remaining flight segment when the scene changes and replan if blocked. Uses the same size, filters and enclosing-window rules as the original flight. A blocked flight without a detour returns 'unreachable'. This does not change direct movement or mid-air physics. A flight follows a moving anchor from the current position. If the goal disappears, the trip returns 'unreachable' at the last position. These modes use speed in screen units per second (default 300) and the same signal, size and controller as platformer. Default obstacles for fly include windows, objects, widgets, message bubbles and the composer. Narrow the set with kind or properties, especially in busy scenes. With an anchor goal the default side is top, or bottom on a display. For an exact point use the same bottom-center coordinates as platformer.
 
     await actor.current.travelTo(panel, { movement: 'crawl', edge: 'right', speed: 90 })
     await actor.current.travelTo({ x, y }, { movement: 'fly', kind: 'object', speed: 240 })

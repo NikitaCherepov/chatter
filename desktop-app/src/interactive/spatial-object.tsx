@@ -8,6 +8,7 @@ import { surfaceSearch, type SurfaceHit } from './surface-search';
 import type { Query, WorldAnchor, WorldObject } from './effect-world';
 import type { layerEvents } from './layer-events';
 import type { Goal } from './route-planner';
+import { traveller } from './linear-route';
 import { travel, type MotionControl, type Travel, type TravelResult } from './spatial-travel';
 
 type SpatialHandle = {
@@ -169,7 +170,7 @@ export function spatialObject({
           // Freeze takeoff before a simultaneous publish changes anchor/position.
           place({ x: feet.x - footprint.width / 2, y: feet.y - footprint.height });
           destination.current = 'rect' in goal ? (goal.kind === 'window' ? goal.id : goal.windowId) : undefined;
-          journey.current = travel(control, feet, goal, { ...options, size: footprint }, (p, arrived) => {
+          journey.current = travel(control, feet, goal, { ...options, size: footprint, [traveller]: id }, (p, arrived) => {
             const next = { x: p.x - footprint.width / 2, y: p.y - footprint.height };
             const anchor = arrived && 'rect' in goal ? goal : undefined;
             if (anchor && anchor.kind !== 'display' && anchor.kind !== 'window') {

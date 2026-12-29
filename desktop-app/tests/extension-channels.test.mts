@@ -49,6 +49,47 @@ test('only the addressed active peer can receive and answer, including duplicate
   assert.deepEqual(a.received, []);
 });
 
+test('spatial reservations route to the exact controller and expire on suspension, release or removal', () => {
+  const broker = new ExtensionChannels();
+  const bar: any[] = [], guest: any[] = [];
+  let active = true;
+  const host = broker.attach('theme', () => 'a', (m: unknown) => bar.push(m));
+  const visitor = broker.attach('widget', () => active ? 'a' : undefined, (m: unknown) => guest.push(m));
+  const channel = 'spatial.bar';
+  host.receive({type:'subscribe', id:'local', channel, events:[{name:'reserve'}, {name:'invoke'}]});
+  const seat = {type:'emit', id:'chair', channel, event:'reserve', peer:host.id, ttl:4000, payload:{}};
+  const release = {type:'release', id:seat.id};
+  function accept() {
+    const call = bar.pop();
+    assert.equal(call.hold, true);
+    host.receive({type:'result', id:call.id, result:true});
+    return call.id;
+  }
+  host.receive(seat);
+  const local = accept();
+  assert.equal(bar.pop().result, true);
+  visitor.receive(release);
+  assert.equal(bar.length, 0);
+  host.receive(release);
+  assert.equal(bar.pop().type, 'released');
+  assert.deepEqual(bar.pop(), {type:'cancel', id:local});
+  visitor.receive({...seat, ttl:60001});
+  assert.equal(guest.pop().error, 'channel_invalid');
+  visitor.receive(seat);
+  const remote = accept();
+  assert.equal(guest.pop().result, true);
+  active = false;
+  visitor.suspend();
+  assert.deepEqual(bar.pop(), {type:'cancel', id:remote});
+  assert.equal(guest.pop().type, 'released');
+  active = true;
+  visitor.receive(seat);
+  const removed = accept();
+  host.receive({type:'result', id:removed, cancelled:true});
+  assert.equal(guest.pop().type, 'released');
+  assert.deepEqual(bar.pop(), {type:'cancel', id:removed});
+});
+
 test('object actions select by footprint and keep the original recipient across movement and removal', async () => {
   const { effectWorld } = createRequire(import.meta.url)('../src/interactive/effect-world');
   const plant = (id: number, x: number) => ({
@@ -59,7 +100,9 @@ test('object actions select by footprint and keep the original recipient across 
   const a = plant(1, 10), b = plant(2, 60);
   const items = [{ ...plant(3, 0), self: true }, { ...plant(4, 0), visible: false }, a, b];
   const { world } = effectWorld(() => items, () => () => {}, [], async () => {});
-  assert.equal(world.nearestInteraction({x:0,y:0}, 'water', 9), undefined);
+  assert.equal(world.nearestInteraction({x:0,y:0}, 'water', 9), items[0]);
+  assert.equal(world.nearestInteraction({x:0,y:0}, 'water', {radius:9, excludeSelf:true}), undefined);
+  items[0] = { ...items[0], visible: false };
   assert.equal(world.nearestInteraction({x:0,y:0}, 'water', 10), a);
   assert.equal(world.nearestInteraction({x:0,y:0}, 'feed'), undefined);
   const emit = channels.emit;

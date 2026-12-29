@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { effectWorld, prepareExternalControls } = require('../src/interactive/effect-world');
 const { travel } = require('../src/interactive/spatial-travel');
+const { traveller } = require('../src/interactive/linear-route');
 const { positionAt } = require('../src/interactive/trajectory');
 const { autoWindow } = require('../src/interactive/spatial-plane');
 const platform = (id: number, x: number, y: number, width = 60, height = 1) =>
@@ -200,6 +201,76 @@ test('fly detours around an obstacle with room for its body and respects gaps be
   assert.deepEqual(legs.map((l:any)=>l.to), [{x:90,y:100},{x:210,y:100},b]);
   const monitors = [0, 200].map((x, id) => ({id,workArea:{x,y:0,width:150,height:400}}));
   assert(!scene([],monitors).planRoute({x:40,y:100},b,options));
+});
+
+test('dynamic flight replans only for an obstacle on the remaining swept body', () => {
+  const blocker = { ...platform(8, 160, 240, 40, 30), kind: 'object', objectId: 'gate', properties: { solid: true } };
+  const actor = { ...blocker, self: true, id: 9, objectId: 'bird', rect: { x: -10, y: 136, width: 20, height: 24 } };
+  let items = [actor, blocker], plans = 0, checks = 0, result = '', tick: Function;
+  const { world } = effectWorld(() => items, () => () => {}, [], async () => {}, () => [], () => []);
+  const control = {
+    getWorld: () => items,
+    query: (filter: any) => { checks++; return world.query(filter); },
+    planRoute: (...args: any[]) => { plans++; return world.planRoute(...args); },
+    animate(step: Function) { tick = step; return () => {}; },
+  };
+  const goal = { x: 300, y: 160 };
+  const options = { ...opts, movement: 'fly', speed: 100, acceleration: 400, dynamicObstacles: true,
+    excludeSelf: false, [traveller]: 'bird', properties: { solid: true } };
+  let pos = { x: 0, y: 160 };
+  travel(control, pos, goal, options, (p: any) => { pos = p; }, (v: string) => { result = v; });
+  for (let i = 0; i < 50; i++) tick!(.02, false);
+  assert.equal(checks, 0);
+  const across = { ...blocker, rect: { ...blocker.rect, y: 112 } }; // clips the head but not the feet
+  for (const extra of [{ ...across, visible: false }, { ...across, collidable: false },
+    { ...across, properties: { solid: false } }, { ...across, rect: { ...across.rect, x: 0 } }]) {
+    items = [actor, extra];
+    tick!(.02, false);
+    assert.equal(plans, 1);
+  }
+  items = [actor, across];
+  const before = pos;
+  tick!(.02, false);
+  assert.equal(plans, 2);
+  assert(pos.y > before.y && pos.x - before.x > 1.8);
+  for (let i = 0; i < 240 && !result; i++) {
+    items = [...items];
+    tick!(.02, false);
+    if (pos.x > 150 && pos.x < 210) assert(pos.y >= 166);
+  }
+  assert.equal(result, 'arrived');
+  assert.deepEqual(pos, goal);
+});
+
+test('explicit local destination does not add other local obstacles', () => {
+  const local = { ...platform(1, 200, 200), kind: 'object', objectId: 'seat', self: true };
+  const world = scene([local, { ...local, id: 2, objectId: 'actor', rect: { x: 40, y: 120, width: 40, height: 140 } }]);
+  const start = { x: 60, y: 200 };
+  assert.equal(world.planRoute(start, local, { movement: 'fly' }).length, 1);
+  assert.equal(world.planRoute(start, local, { movement: 'fly', excludeSelf: true }), undefined);
+  assert.equal(world.planRoute(start, local, { movement: 'fly', excludeSelf: false, [traveller]: 'actor' }).length, 1);
+});
+
+test('a moving window can trigger repeated detours without consuming the leg budget', () => {
+  const win = { ...platform(8, 530, 180, 130, 200), kind: 'external', visible: true };
+  const world = scene([], [], [win]);
+  let result = '', plans = 0, tick: Function;
+  const control = { ...world, animate(step: Function) { tick = step; return () => {}; } };
+  travel(control, { x: 20, y: 200 }, { x: 600, y: 200 }, { speed: 100, movement: 'fly',
+    dynamicObstacles: true, onStep: () => plans++ }, () => {}, (r: string) => { result = r; });
+  tick!(.01, false);
+  win.rect.x = 510; // Still encloses the goal. The actor can enter that window.
+  tick!(.01, false);
+  assert.equal(plans, 1);
+  win.rect.x = 350;
+  for (let i = 0; i < 90; i++) {
+    win.rect.x -= .1;
+    win.rect.y -= .1;
+    tick!(1 / 60, false);
+  }
+  assert(plans > 64);
+  for (let i = 0; i < 500 && !result; i++) tick!(1 / 60, false);
+  assert.equal(result, 'arrived');
 });
 
 const direct = { movement: 'direct', arcHeight: 40, speed: 500, size: opts.size };
