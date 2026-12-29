@@ -58,6 +58,18 @@ test('builders can propose vertical and sloping connections without enabling a b
   assert.equal(plan({ ...to, y: 500 }), undefined);
 });
 
+test('custom offers take precedence and only enabled presets can fill a declined gap', () => {
+  const world = scene();
+  const plan = (propose: () => { id: string; cost: number } | null) =>
+    world.planRoute(from, to, { ...limits, build: { bridgeLength: 600, bridgeRise: 400, propose } })[0];
+  const thread = plan(() => ({ id: 'silk', cost: 2 }));
+  assert.equal(thread.type, 'transition');
+  assert.equal(thread.transitionId, 'silk');
+  assert.equal(thread.transitionCost, 2);
+  assert.equal(plan(() => null).type, 'bridge');
+  assert.equal(plan(() => ({ id: 'silk', cost: Infinity })).type, 'bridge');
+});
+
 test('a shared polyline follows its curve and removing it interrupts the trip', () => {
   const start = { x: 0, y: 100 }, middle = { x: 100, y: 200 }, end = { x: 200, y: 100 };
   const web = { kind: 'object', owner: 'other', objectId: 'web', surface: 1, id: 8, collidable: false,

@@ -297,6 +297,10 @@ try {
         return <WidgetSurface><button onClick={increment}>{count}</button></WidgetSurface>;
       }
     });`);
+  const effects = fs.readFileSync(path.join(directory, 'docs/native-effects.md'), 'utf8');
+  const example = effects.split('#### Proposing a missing transition')[1]?.match(/^    import [\s\S]*?(?=^\S)/m);
+  assert.ok(example, 'the transition example should be part of the generated SDK guide');
+  virtualFiles.set(path.join(virtualRoot, 'Transitions.ts'), example[0] + '\ndeclare const feet: WorldPoint, goal: WorldPoint;');
   virtualFiles.set(path.join(virtualRoot, 'Spatial.tsx'), `
     import React from 'react';
     import { SpatialObject, world, channels, ui, useMessageEvents, useActivity, useBehavior, useNeeds, useInteractions, useFrame, useAnchors, useInteraction, type SpatialHandle } from '@chatter/ui';

@@ -81,7 +81,7 @@ Export Background for drawing behind the chat, Foreground (or default) for drawi
 - useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
 - useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
 - useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables all layers.
-- For a private map, obstacles, pixel terrain or a route inside a widget use useSpace. For a journey between maps use world.travelBetween. See docs/native-effects.md for shared paths, collision shapes, createPhysics and createCrowd.
+- For a private map, obstacles, pixel terrain or a route inside a widget use useSpace. For a journey between maps use world.travelBetween. Use transitions for connections between anchors and build.propose for missing ones. See docs/native-effects.md for examples, collision shapes, createPhysics and createCrowd.
 - For autonomous choices, interruptions and delayed reactions see useBehavior in docs/native-effects.md. Keep one decision maker in SharedRuntime.
 - For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
 
@@ -874,16 +874,7 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
 - Coordinates are in screen units. A route point is the center of the feet, while SpatialObject position remains the top left. An anchor from world.query or nearestSurface targets the nearest free place to its top center (bottom for a display). The object follows its support after arrival. A plain {x,y} is an exact point. Provide width and height in position for immediate travel or wait for layout.
 - travelTo owns placement during movement. It runs on the shared frame clock and checks the route again after each landing. A grab, another trip, stopTravel(), resetPosition(), unmount or an aborted signal cancels the trip. Results are 'arrived', 'unreachable' (including a vanished goal), 'cancelled' and 'unavailable' (no controller or no usable body). Reduced motion jumps to the planned destination. The author chooses the goal, animation and response to each outcome.
 - world.canReach(from, goal, options) checks a direct move, including a run-up and optional wall rebound. world.planRoute(from, goal, options) returns steps or undefined. An empty array means already there. Each step has type ('walk', 'jump', 'wallJump', 'crawl', 'fly', 'transition'), from, to, duration in seconds, initial velocity, gravity and optional anchor. Supply size: {width,height} when planning by hand. travelTo gets size from the object.
-- For a builder, pass build to world.planRoute only. The same platformer search can now propose 'ladder' (vertical) and 'bridge' (a gap) steps alongside normal movement. No link is drawn, paid for or executed automatically. Each enabled limit uses screen units. Omit a limit to disable that structure. bridgeRise defaults to zero. maxDrop limits unassisted descents. The optional platform filter selects intermediate surfaces, including display floors. For example:
-
-    const route = world.planRoute(feet, door, {
-      size:{width:32,height:44}, maxDrop:100, maxJumpHeight:80, maxJumpDistance:180,
-      build:{ ladderHeight:500, bridgeLength:380, bridgeRise:40,
-        platform: a => a.kind==='display' || a.kind==='window' || a.kind==='object' },
-      cost: s => s.duration + (s.type==='bridge'?2:s.type==='ladder'?1:0)
-    })
-
-- Handle undefined (wait for geometry changes) and [] (already there). Check inventory before construction. Replan after moving a support. Publish the built surface with useWorldObject if others should be able to find it. For a suspended deck, use the same polyline for its drawing, collider and direct waypoints. Keep long free-standing structures at depth="desktop" so foreground windows clip them. Use travelTo only on an actual traversable path, never pass build to travelTo.
+- Use transitions for paths between anchors. To plan a missing connection, pass build.propose to world.planRoute. See [Transitions between anchors](#transitions-between-anchors).
 - Choose movement: 'crawl' for horizontal or vertical travel on an exposed rectangular contour. Start on its perimeter, for example after landing. With a surface goal, edge: 'right' takes the actor around the corner to the middle of the right side. Other choices are top, bottom and left. onStep receives edge and the outward normal (inward on a display). The body stays axis-aligned. Rotate the artwork yourself. A disconnected destination returns unreachable.
 - Choose movement: 'direct' for a single trip over other objects. For example, await actor.current?.travelTo(reply, { movement: 'direct', arcHeight: 40, speed: 700 }). The optional arcHeight is the lift above the straight line at half-time (default 0). Duration is max(initial distance, twice the lift) / speed, so a hop in place works too. The destination tracks scrolling without restarting the arc. Work area boundaries still apply.
 - Choose movement: 'fly' to take straight segments around rectangular obstacles. In travelTo, opt into dynamicObstacles:true to recheck the remaining flight segment when the scene changes and replan if blocked. Uses the same size, filters and enclosing-window rules as the original flight. A blocked flight without a detour returns 'unreachable'. This does not change direct movement or mid-air physics. A flight follows a moving anchor from the current position. If the goal disappears, the trip returns 'unreachable' at the last position. These modes use speed in screen units per second (default 300) and the same signal, size and controller as platformer. Default obstacles for fly include windows, objects, widgets, message bubbles and the composer. Narrow the set with kind or properties, especially in busy scenes. With an anchor goal the default side is top, or bottom on a display. For an exact point use the same bottom-center coordinates as platformer.
@@ -898,7 +889,11 @@ Use the same SpatialObject in a theme or widget. Call travelTo on its WindowOver
     Object.assign(drop, step.point, { velocity: step.velocity })
     if (step.hit) splash(step.hit.point)
 
-### Crossings between anchors
+### Transitions between anchors
+
+Use a RouteTransition for any traversable connection between two points. The author chooses its appearance, availability and cost. Pass existing connections in transitions to world.planRoute, travelTo or world.travelBetween. Use build.propose only in world.planRoute when an actor can create a missing connection.
+
+#### Existing transitions
 
 To offer a shared path, publish a polyline with transition:true in properties. Keep collidable:false if the path should only serve as a crossing. Other controllers choose which offers to use. Removing the object closes the crossing.
 
@@ -919,7 +914,40 @@ world.transitions returns live endpoints and a sampler for each current matching
     const route = world.planRoute(feet, door, { size, transitions:[vine] })
 
 - A 'transition' step carries transitionId and reverse. Its speed defaults to walkSpeed, then speed, then 300. Link cost can be a number or a synchronous function of the step. The route-level cost(step) takes precedence. To preserve link prices in a custom score use step.transitionCost ?? step.duration. Without either price the planner uses travel time including any configured speed ramp. Planning checks the straight line between endpoints against work areas. Use available to check extra constraints on a curved path.
-- For a missing crossing, build.propose({from,to,source,target}) can return a construction offer such as {id:'spin-web',speed:120,cost:4} or skip it by returning null. The platformer planner tries vertical and gap connections where normal movement fails. Source and target surfaces may be absent at free points. A selected offer becomes a 'transition' step with proposed:true. Keep propose free of side effects. Build only the chosen connection, then replan with the actual transition.
+
+#### Proposing a missing transition
+
+When ordinary movement fails, the platformer planner checks vertical, horizontal and sloping gaps. build.propose receives {from,to,source,target} in screen coordinates. Either surface may be absent at free points. Return an offer or null to decline. Here feet and goal are screen points. The offer prices both construction and travel.
+
+    import { world, type WorldPoint } from '@chatter/ui'
+
+    function planThread(feet: WorldPoint, goal: WorldPoint, doorWindows: readonly number[] = []) {
+      return world.planRoute(feet, goal, {
+        transitions: world.transitions({properties:{material:'silk'}}),
+        maxJumpHeight:80, maxJumpDistance:180, maxDrop:100,
+        build: {
+          platform: a => a.kind !== 'window' || !doorWindows.includes(a.id),
+          propose({from, to}) {
+            const length = Math.hypot(to.x - from.x, to.y - from.y)
+            if (length > 420) return null
+            return {id:'spin-thread', speed:120, cost:2 + length / 120}
+          }
+        }
+      })
+    }
+
+    const route = planThread(feet, goal)
+    const next = route?.find(step => step.proposed)
+
+- Handle undefined (no route) and [] (already there). A selected offer becomes a step with type 'transition', proposed:true and transitionId equal to the offer id. Reuse an offer id for a construction action. Give each completed connection its own unique id.
+- Keep propose synchronous and free of side effects. The planner may call it many times. Approach next.from, check materials and supports again, then build only that step. Supply the completed connection in transitions or publish it with useWorldObject and rediscover it with world.transitions(). Replan from the current feet after construction or a support change.
+- Use the same curve for drawing and sampling. Keep long free-standing paths at depth="desktop" so foreground windows clip them. The SDK never spends resources, draws the path or executes a proposal. Pass only existing transitions to travelTo.
+- Construction checks window interiors. For doors inside two desktop cards, pass their numeric window ids as the third argument to planThread. Match world.windows() by widget?.instanceId. Only exclude cards you intend to enter. Other windows still block construction. Leave doorWindows empty for free endpoints.
+- build.platform filters both intermediate supports and the windows checked for construction. maxDrop limits unassisted descents. All distances use screen units.
+
+#### Optional construction presets
+
+For a fixed vertical reach, build.ladderHeight enables 'ladder' steps. For a fixed span, build.bridgeLength enables 'bridge' steps with at most build.bridgeRise of height difference (default zero). Omit the limits to disable the presets. A valid custom offer takes precedence. If it is absent or invalid, an enabled preset can still apply. Preset steps retain their original types for compatibility. Check their type when handling them, since only custom offers set proposed:true.
 
 ### Rigid bodies, contacts and suspended loads
 

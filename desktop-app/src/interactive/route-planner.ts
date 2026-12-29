@@ -7,7 +7,7 @@ import { border, crosses, linearRoute, shapeApproach, traveller, type Side } fro
 import { journey, speedProfile, type MotionOptions } from './motion-profile';
 
 export type Goal = Point | Surface;
-export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly' | 'ladder' | 'bridge' | 'transition';
+export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly' | 'transition' | 'ladder' | 'bridge';
   anchor?: Surface; edge?: Side; normal?: Point;
   transitionId?: string; reverse?: boolean; transitionCost?: number; proposed?: boolean };
 type Endpoint = Point | { readonly current: Point | null } | (() => Point | null | undefined);
@@ -19,10 +19,11 @@ export type RouteTransition = {
 // Planning only. A leg describes a proposed connection, never permission to
 // move through thin air. The owner must acquire materials and build it first.
 export type BuildOptions = {
-  ladderHeight?: number; bridgeLength?: number; bridgeRise?: number;
-  platform?: (surface: Surface) => boolean;
   propose?: (gap: { from: Point; to: Point; source?: Surface; target?: Surface }) =>
     { id: string; speed?: number; cost?: number } | null | undefined;
+  platform?: (surface: Surface) => boolean;
+  // Optional presets keep their original step types for existing builders.
+  ladderHeight?: number; bridgeLength?: number; bridgeRise?: number;
 };
 type Drive = { profile: ReturnType<typeof speedProfile>; velocity: Point };
 export type TravelOptions = Body & SurfaceFilter & Pick<MotionOptions, 'acceleration' | 'braking' | 'inertia' | 'curve'> & {
@@ -329,21 +330,26 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
       }
       if (!build) return;
       const rise = Math.abs(a.y - b.y);
-      const construct = (type: 'ladder' | 'bridge', from: Point, to: Point, enabled: boolean) => {
-        if (!enabled && !build.propose) return;
-        const leg = connection(type, from, to, type === 'ladder' ? walkSpeed * .6 : walkSpeed, b.anchor);
+      const verticalPreset = rise <= (build.ladderHeight ?? 0);
+      const construct = (from: Point, to: Point) => {
+        // The shape of a gap does not dictate what an author builds there.
+        // Only explicitly enabled presets supply a fallback step.
+        const preset = from.x === to.x
+          ? verticalPreset && 'ladder'
+          : rise <= (build.bridgeRise ?? 0) && Math.hypot(to.x - from.x, rise) <= (build.bridgeLength ?? 0) && 'bridge';
+        if (!preset && !build.propose) return;
+        const leg = connection(preset || 'transition', from, to, preset === 'ladder' ? walkSpeed * .6 : walkSpeed, b.anchor);
         if (!onScreens(leg, areas, w, h) || walls.some(r => crosses(r, from, to))) return;
         const offer = build.propose?.({ from, to, source: a.anchor, target: b.anchor });
         if (offer) {
           const step = resolveTransition({ ...offer, from, to }, false, walkSpeed);
           if (step) return { ...step, proposed: true, anchor: b.anchor };
         }
-        if (enabled) return leg;
+        if (preset) return leg;
       };
-      // A ladder along a window must be outside its frame. Include the
-      // short step between the rung and the roof in the route and its cost.
-      const canClimb = rise <= (build.ladderHeight ?? 0);
-      if (rise && (canClimb || build.propose)) {
+      // A vertical transition runs outside the frame. Include the short
+      // step between the endpoint and the roof in the route and its cost.
+      if (rise && (build.propose || verticalPreset)) {
         const top = a.y < b.y ? a : b, low = top === a ? b : a;
         const r = top.anchor?.kind === 'window' ? top.anchor.rect : undefined;
         const xs = r ? [r.x - w / 2, r.x + r.width + w / 2] : [takeoff.x];
@@ -352,7 +358,7 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
         const score = (x: number) => Math.abs(a.x - x) + Math.abs(x - end.x);
         for (const x of exits.sort((l, r) => score(l) - score(r))) {
           const foot = { x, y: a.y }, head = { x, y: b.y };
-          const climb = construct('ladder', foot, head, canClimb);
+          const climb = construct(foot, head);
           if (!climb) continue;
           const before = { x: a.x, y: a.y }, after = { x: clamp(x, b), y: b.y };
           const route = [climb];
@@ -362,8 +368,7 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
         }
       }
       if (land.x === takeoff.x) return;
-      const crossing = construct('bridge', takeoff, land, rise <= (build.bridgeRise ?? 0) &&
-        Math.hypot(land.x - takeoff.x, rise) <= (build.bridgeLength ?? 0));
+      const crossing = construct(takeoff, land);
       if (!crossing) return;
       steps.push(crossing);
     }

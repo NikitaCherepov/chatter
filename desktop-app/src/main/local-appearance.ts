@@ -1669,9 +1669,12 @@ declare module '@chatter/ui' {
     speed?:number; available?:(step:RouteStep)=>boolean; cost?:number|((step:RouteStep)=>number);
   };
   export type RouteBuild = {
-    ladderHeight?:number; bridgeLength?:number; bridgeRise?:number; platform?:(surface:SurfaceAnchor)=>boolean;
+    /** Planning only. Return an offer for a missing transition, without side effects. */
     propose?:(gap:{from:WorldPoint; to:WorldPoint; source?:SurfaceAnchor; target?:SurfaceAnchor})=>
       {id:string; speed?:number; cost?:number}|null|undefined;
+    platform?:(surface:SurfaceAnchor)=>boolean;
+    /** Optional fallback presets. Only these produce 'ladder' or 'bridge' steps. */
+    ladderHeight?:number; bridgeLength?:number; bridgeRise?:number;
   };
   export type JourneyPlace = WorldPoint | {
     space:LocalSpace; point:WorldPoint; exits:readonly WorldPoint[];
@@ -1684,12 +1687,14 @@ declare module '@chatter/ui' {
     onMove(screen:WorldPoint, phase:JourneyPhase, local?:WorldPoint):void;
   };
   export type RouteStep = {
-    type:'walk'|'jump'|'wallJump'|'crawl'|'fly'|'ladder'|'bridge'|'transition'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
+    type:'walk'|'jump'|'wallJump'|'crawl'|'fly'|'transition'|'ladder'|'bridge'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
+    /** A proposed transition must be built before travel. Its transitionId comes from the offer. */
     transitionId?:string; reverse?:boolean; transitionCost?:number; proposed?:boolean;
     edge?:SurfaceHit['edge']; normal?:WorldPoint;
     gravity:number; duration:number; anchor?:SurfaceAnchor;
   };
   export type RouteOptions = SurfaceFilter & {
+    /** Existing connections only. Use world.transitions() to discover published paths. */
     transitions?:readonly RouteTransition[];
     size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer'|'crawl'|'fly'|'direct';
     edge?:SurfaceHit['edge']; speed?:number; arcHeight?:number;
