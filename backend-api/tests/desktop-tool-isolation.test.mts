@@ -174,6 +174,16 @@ try {
     if (message.type === 'execute_ipc') { desktopExecutions++; desktop.terminate(); }
   });
   await new Promise<void>(resolve => desktop.once('open', resolve));
+  const skill = { name: 'illustration', description: 'Draw characters and animated backgrounds.' };
+  desktop.send(JSON.stringify({ type: 'skills_local_sync', skills: [skill], total: 1, management: true }));
+  // The pong follows the catalogue frame on the same connection.
+  await new Promise<void>(resolve => { desktop.once('pong', resolve); desktop.ping(); });
+  const { getAvailableToolDefinitions } = await import('../src/services/ai.js');
+  const tools = getAvailableToolDefinitions(userId, { desktop: true, localSkills: true });
+  assert.ok(tools.find(t => t.function.name === 'read_skill')?.function.description.includes(skill.description),
+    'the model can match a skill by its description when desktop management is enabled');
+  assert.ok(!getAvailableToolDefinitions(userId, { localSkills: true }).some(t => t.function.name === 'read_skill'));
+
   scenario = 'lost-pc';
   const lost = await sendFromMessenger();
   assert.equal(desktopExecutions, 1, 'a command is sent only once');
