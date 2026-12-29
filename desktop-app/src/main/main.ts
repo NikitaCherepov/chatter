@@ -276,7 +276,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     case 'docs': {
       const guide = store.documentation(payload.kind);
       const workspace = store.load().workspace;
-      return { readme: guide.readme, desktopVersion: app.getVersion(), workspace: { ...workspace, documentation: guide.path },
+      return { sdk: guide.sdk, readme: guide.readme, desktopVersion: app.getVersion(), workspace: { ...workspace, documentation: guide.path },
         ...(payload.kind === 'appearance' ? {} : { packages: await appearancePackages.settings() }) };
     }
     case 'migrate': return store.migrate(payload.legacy, payload.images, payload.imageErrors);
@@ -464,9 +464,9 @@ const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
   const store = widget ? widgetStore(owner).projects : themeStore(owner).store;
   const profile = store.readDraft(input.id);
   const mode = input.dark === true ? 'dark' : 'light';
-  const versionOf = () => createHash('sha256').update(JSON.stringify(store.readDraft(input.id))).digest('hex');
-  const version = versionOf();
-  const current = () => { try { return versionOf() === version; } catch { return false; } };
+  const versionOf = (draft: typeof profile) => createHash('sha256').update(JSON.stringify(draft)).digest('hex');
+  const version = versionOf(profile);
+  const current = () => { try { return versionOf(store.readDraft(input.id)) === version; } catch { return false; } };
   const preset = WIDGET_PREVIEW_PRESETS.find(item => item.id === input.preset) ?? DEFAULT_WIDGET_SIZE;
   const size = inspectionSize(input, widget ? preset : { width: 1100, height: 760 });
   const state = { ...thumbnailDemoState(profile, mode), canSend: true };
@@ -507,9 +507,17 @@ const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
   } catch (error) { await view.close(); throw error; }
   return { view, ...size, version, current };
 });
-ipcMain.handle('ui-inspection:command', (event, scope: string, input: any) => {
+ipcMain.handle('ui-inspection:command', async (event, scope: string, input: any) => {
   assertTrustedIpcSender(event);
-  return uiInspections.command(event.sender, scope, input);
+  try { return await uiInspections.command(event.sender, scope, input); }
+  catch (error: any) {
+    // Electron serializes thrown errors as a message only. Keep the same
+    // file/line diagnostics that the draft proposal tools return.
+    if (Array.isArray(error?.diagnostics)) return { error: error.code || error.message, diagnostics: error.diagnostics };
+    if (error?.message === 'widget_capture_busy' || error?.message?.startsWith('ui_sessions_busy'))
+      return { error: error.message.split(':')[0], message: 'Close an unused inspect_ui session of your own or continue other work until a slot is free. Do not retry in a loop.' };
+    throw error;
+  }
 });
 function assertWidgetCaptureSender(event: Electron.IpcMainInvokeEvent) {
   if (!widgetCaptures.owns(event.sender) || event.senderFrame !== event.sender.mainFrame || !isTrustedRendererUrl(event.senderFrame.url)) throw Error('untrusted_widget_sender');

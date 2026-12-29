@@ -358,10 +358,12 @@ export class WidgetStore {
     if (command?.action === 'load') return this.load(scope);
     if (command?.action === 'docs') {
       const { profiles, ...workspace } = this.load(scope);
+      const sdk = this.projects.sdkFiles(true);
       return {
+        sdk,
         readme: fs.readFileSync(path.join(this.directory, 'WIDGETS.md'), 'utf8'),
-        nativeEffects: path.join(this.directory, 'docs', 'native-effects.md'),
-        declarations: path.join(this.directory, 'chatter-ui.d.ts'),
+        nativeEffects: sdk.nativeEffects,
+        declarations: sdk.declarations,
         workspace,
       };
     }
@@ -516,6 +518,15 @@ export class WidgetStore {
 
 ${EXTENSION_CHOICES}
 
+Find the requested ID in workspace.projects. To edit a draft, read sdk.draftsDirectory/<id>/theme.json first, then the entry and its relative imports using read_file. No directory listing is needed. Leave unrelated user projects alone. For new work choose a fresh ID and write the manifest and entry directly in sdk.draftsDirectory/<id>/.
+
+## Choosing a simulation API
+
+These are @chatter/ui imports available in defineWidget.controller() for App.tsx cards too. Before writing your own pathfinder, read the matching example with read_file({file_path: sdk.nativeEffects, ...sdk.sections.createCrowd}). Use the actual path and numbers from this result.
+
+- Multiple residents walking around obstacles, queuing or sharing narrow passages: createCrowd. Keep one crowd in the controller, call step(dt) in useFrame (seconds), give agents distinct goals and send compact positions to view(). Choose the queue slots and service rules in your widget.
+- One local route or collision map: useSpace. Travel across maps: world.travelBetween. Physical constraints: createPhysics. Ropes, webs and vines: world.createNetwork. Select the corresponding sdk.sections entry.
+
 Before creating a widget, ask the user how they want to use it and wait for their answer unless they have already specified the intended use or explicitly left the choice to you. Ask one short question in their language. Offer relevant options in everyday terms, such as a playful desktop object, a compact Chatter card, or a full workspace pane. Allow a combination or another idea. Leave SDK details and pixel sizes to the implementation.
 
 ${DESKTOP_LAYERS}
@@ -541,7 +552,6 @@ ${CUSTOM_TOOL_GUIDANCE}
 
 For a local map or pixel world use useSpace in controller(). It handles weighted paths, solid shapes, trip cancellation and projection through space.viewport. To share an entrance or a growing vine see [local navigation and collisions](docs/native-effects.md#local-coordinates-paths-and-collision-shapes). Keep the map private. Publish only the points or shapes that other extensions need.
 For one trip across maps use world.travelBetween. For connections between anchors use [transitions](docs/native-effects.md#transitions-between-anchors). Discover shared paths with world.transitions(). Offer missing ones with build.propose in world.planRoute. Build only a selected proposal, then replan.
-For crowds, moving platforms and suspended loads see createCrowd and createPhysics in docs/native-effects.md.
 For a moving companion use travelTo with acceleration, braking, gaits and onMotion. For plants and resources use useNeeds. For object actions shared across projects see useInteractions and world.nearestInteraction in docs/native-effects.md.
 For autonomous choices, memory and interruptions, use useBehavior in controller() or SharedRuntime. See [autonomous actions](docs/native-effects.md#autonomous-actions-and-reactions). Keep behavior in the controller across view changes.
 
@@ -612,6 +622,7 @@ Start with the user's goal. These are design directions, not required variants o
 - A workspace tool such as a notebook or dashboard can prioritize a resizable pane or a large screen. Use the extra room for lists, editing and details. In a narrow slot a concise summary or a cue to open the workspace can suffice. A full editor in miniature is unnecessary.
 
 Chatter handles docking. The user can drag a card to a workspace edge or corner, choose Move to workspace in its menu, or expand the pane. useWidget()?.layout.placement is "workspace" in a pane. Use actual width and height to decide what fits, including in a narrow split. Keep ongoing work in controller().
+For card size use useWidget()?.layout or a ref on your own root. Prefer the widgetViewport container queries below. Check short heights with menus, paused and end states open. Reserve room for actions or switch to a summary when the full scene cannot fit. For timed controls see sdk.testing before changing any timing for a test.
 
 ## Layout and controls
 

@@ -1,9 +1,9 @@
 /// <reference lib="dom" />
 /** Local test surfaces only. Element references live in an isolated JS world, not authored code. */
 export function inspectPreviewDom() {
-  const store = (globalThis as any).__chatterUiInspection = { snapshot: crypto.randomUUID(), refs: new Map<string, Element>() };
+  const store = (globalThis as any).__chatterUiInspection = { snapshot: 'ui-' + crypto.randomUUID(), refs: new Map<string, Element>() };
   const roots: (Document | ShadowRoot)[] = [document];
-  const elements: any[] = [], text: string[] = [];
+  const elements: any[] = [], text = [document.body?.innerText ?? ''];
   let visited = 0;
   for (let index = 0; index < roots.length && visited < 6000; index++) {
     for (const element of Array.from(roots[index].querySelectorAll('*'))) {
@@ -12,7 +12,10 @@ export function inspectPreviewDom() {
       if (!(element instanceof HTMLElement || element instanceof SVGElement)) continue;
       const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
       if (!rect.width || !rect.height || style.visibility === 'hidden' || style.display === 'none') continue;
-      if (element.matches('h1,h2,h3,p,label,li,[role=status],[role=alert]')) text.push((element.textContent ?? '').trim().slice(0, 1000));
+      // body.innerText stops at shadow boundaries. Read the rendered roots,
+      // including ordinary spans used for scores and timers, once per tree.
+      if (index && element.parentNode === roots[index] && element instanceof HTMLElement)
+        text.push(element.innerText.slice(0, 12000));
       const scrollable = element.scrollHeight > element.clientHeight + 2 && /auto|scroll/.test(style.overflowY);
       if (!element.matches('button,input,textarea,select,a[href],summary,[role=button],[role=tab],[role=switch],[role=checkbox],[role=combobox],[role=option],[contenteditable=true],[tabindex],canvas') && !scrollable) continue;
       if (elements.length >= 150) continue;
@@ -28,6 +31,8 @@ export function inspectPreviewDom() {
         disabled: Boolean(input.disabled || element.getAttribute('aria-disabled') === 'true'),
         checked: input.checked ?? element.getAttribute('aria-checked') ?? undefined,
         expanded: element.getAttribute('aria-expanded') ?? undefined, scrollable,
+        ...(rect.left < -0.5 || rect.top < -0.5 || rect.right > innerWidth + 0.5 || rect.bottom > innerHeight + 0.5
+          ? { outside_viewport: true } : {}),
         ...(scrollable && { scroll: { top: element.scrollTop, left: element.scrollLeft, height: element.scrollHeight, viewport: element.clientHeight } }),
         bounds: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) } });
     }
@@ -35,7 +40,7 @@ export function inspectPreviewDom() {
   let active: Element | null = document.activeElement;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   const focused_ref = [...store.refs.entries()].find(([, element]) => element === active)?.[0];
-  return { snapshot_id: store.snapshot, focused_ref, scroll: { top: scrollY, left: scrollX }, text: [document.body?.innerText ?? '', ...text].join('\n').slice(0, 12000), elements, truncated: visited >= 6000 || elements.length >= 150 };
+  return { snapshot_id: store.snapshot, focused_ref, scroll: { top: scrollY, left: scrollX }, text: text.filter(Boolean).join('\n').slice(0, 12000), elements, truncated: visited >= 6000 || elements.length >= 150 };
 }
 
 export function previewDomTarget(input: { snapshot_id?: string; ref?: string; action: string; amount?: number }) {

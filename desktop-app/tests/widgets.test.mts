@@ -251,6 +251,15 @@ try {
   assert.equal(restored.load('account-a').profiles.length, 1, 'remove instance keeps project');
   const docs = restored.manage('account-a', { action: 'docs' });
   assert(!('profiles' in docs.workspace), 'discovery returns metadata, not entire source files');
+  assert.equal(docs.sdk.draftsDirectory, path.join(root, '.drafts'));
+  assert.equal(docs.sdk.nativeEffects, docs.nativeEffects);
+  const effects = fs.readFileSync(docs.nativeEffects, 'utf8').split('\n');
+  for (const [api, range] of Object.entries(docs.sdk.sections) as [string, { offset: number; limit: number }][]) {
+    const example = effects.slice(range.offset - 1, range.offset - 1 + range.limit).join('\n');
+    assert.ok(example.startsWith('##') && example.includes(api), 'read_file example for ' + api);
+  }
+  for (const key of ['useFrame','SpatialObject','useBehavior','useSpace','travelBetween','createCrowd','world','transitions','createPhysics','createNetwork'])
+    assert.ok(docs.sdk.sections[key], 'discoverable section for ' + key);
   assert.match(docs.readme, /docs\/runtime-tools.md/);
   assert.match(docs.readme, /depth="auto"/);
   const lamp = fs.readFileSync(docs.nativeEffects, 'utf8')

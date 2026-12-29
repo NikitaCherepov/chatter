@@ -295,7 +295,9 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       }
       if (colon < 1 || !value || value.length > 512 || !(decoration && decorativeProperty(key, value)) &&
           parts.some(part => !allowed(key, value, part, families))) {
-        report(index, 'Unsupported property or value: ' + raw.trim().slice(0, 100) + '. See docs/appearance.md.');
+        const hint = key === 'box-shadow' || key === 'text-shadow'
+          ? ' Use offsets within ±24px and blur 0–48px' + (key === 'box-shadow' ? ', spread ±8px.' : '.') : '';
+        report(index, 'Unsupported property or value: ' + raw.trim().slice(0, 100) + '.' + hint + ' See docs/appearance.md.');
         continue;
       }
       // Only replace the tint. The photo URL always comes from the validated theme manifest.

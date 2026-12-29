@@ -39,6 +39,16 @@ try {
   assert.equal(result.inspection.status, 'loaded_for_direct_view'); assert.equal(sink.items.length, 1);
   assert.ok(!JSON.stringify(result).includes(png), 'pixels never leak into textual tool output');
   assert.equal(helperCalls, 0);
+  const points = [{x:4,y:3},{x:41,y:55}];
+  assert.ok(vision.function.parameters.properties.action.enum.includes('move_pointer'));
+  await inspectUiTool.handler({ action: 'move_pointer', session_id, points }, context);
+  assert.deepEqual(last, { action: 'move_pointer', session_id, points });
+  const then_click = { name:'Pause', after_ms:500 };
+  await inspectUiTool.handler({ action:'click', session_id, ref:'e1', snapshot_id:'snapshot-1', then_click }, context);
+  assert.deepEqual(last.then_click, then_click);
+  assert.equal(JSON.parse(await inspectUiTool.handler({ action:'click', session_id, then_click:{ ...then_click, after_ms:-1 } }, context)).error, 'ui_invalid_then_click');
+  for (const invalid of [[], [{ x:-1,y:0 }], [{ x:0.5,y:1 }], Array(33).fill(points[0])])
+    assert.equal(JSON.parse(await inspectUiTool.handler({ action:'move_pointer', session_id, points:invalid }, context)).error, 'ui_invalid_pointer_path');
   context.currentModelSupportsVision = false;
   result = JSON.parse(await inspectUiTool.handler({ action: 'click', session_id, snapshot_id: 'snapshot-1', ref: 'e1', question: 'Check button', image_mode: 'description' }, context));
   assert.equal(result.inspection.vision_result, 'Looks correct'); assert.equal(helperCalls, 1);

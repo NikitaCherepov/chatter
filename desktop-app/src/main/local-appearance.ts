@@ -7,7 +7,7 @@ import {TOOL_SURFACES_SDK_TYPES,TOOL_SURFACES_TYPES,TOOL_SURFACES_UI_EXPORTS} fr
 import {SETTINGS_INTEGRATIONS_SDK_TYPES,SETTINGS_INTEGRATIONS_CONTRACT_TYPES,SETTINGS_IMPORT_TYPES,SETTINGS_LOCAL_MCP_TYPES,SETTINGS_INTEGRATIONS_UI_EXPORTS} from './theme-settings-integrations-sdk-declarations';
 import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
 import { APPEARANCE_CSS_BYTES } from './appearance-styles';
-import { THEME_README, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES } from './theme-documentation';
+import { THEME_README, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES, NATIVE_EFFECT_SECTIONS } from './theme-documentation';
 import {SETTINGS_SDK_TYPES,SETTINGS_STORE_TYPES,SETTINGS_SDK_UI_EXPORTS} from './theme-settings-sdk-declarations';
 import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-sdk-declarations';
 import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES,BEHAVIOR_TYPES} from './theme-effects-sdk-declarations';
@@ -1291,9 +1291,25 @@ export class LocalAppearanceStore {
       watcher.close();
     };
   }
+  // Return exact read_file paths before the long guide, including in workspaces
+  // where directory listing is disabled. Derive line numbers from the same
+  // markdown written by writeDocumentation, never from user project files.
+  sdkFiles(widget = false) {
+    return {
+      instructions: 'For an existing draft requested by the user, start with read_file on draftsDirectory/<id>/theme.json. Substitute its folder ID, follow the entry and relative imports. Skip explore_fs and terminal commands. For a new project choose an unused ID and write under draftsDirectory/<id>/. For nativeEffects use the offset and limit in sections. Before edit_file_lines read the target lines with read_file for a fresh file snapshot_id, even after write_file. UI snapshots only identify controls.',
+      draftsDirectory: this.location('.drafts'),
+      ...(widget ? { components: this.location('docs/ui-components.md') } : {
+        template: this.location('template.json'), wallpaper: this.location('docs/live-wallpapers.md'),
+      }),
+      testing: this.location('docs/testing-ui.md'),
+      declarations: this.location('chatter-ui.d.ts'),
+      nativeEffects: this.location('docs/native-effects.md'),
+      sections: NATIVE_EFFECT_SECTIONS,
+    };
+  }
   documentation(kind?: 'appearance' | 'shell') {
     const file = kind === 'appearance' ? 'docs/appearance.md' : kind === 'shell' ? 'docs/shells.md' : 'THEMES.md';
-    return { path: this.location(file), readme: this.read(file, 256_000) };
+    return { path: this.location(file), readme: this.read(file, 256_000), sdk: this.sdkFiles() };
   }
   readDocumentation(): string {
     return this.documentation().readme;

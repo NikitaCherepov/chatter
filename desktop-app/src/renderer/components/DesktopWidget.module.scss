@@ -2,14 +2,6 @@
   container-type: inline-size;
   -webkit-app-region: no-drag;
 
-  .tools {
-    inset: 5px 5px auto auto;
-    transform: none;
-  }
-}
-
-// The floating widget uses the same controls in a stationary portal.
-.overlay {
   position: fixed;
   z-index: 190;
   block-size: 31px;
@@ -23,6 +15,8 @@
     &:active { cursor: grabbing; }
   }
   .tools {
+    inset: 5px 5px auto auto;
+    transform: none;
     opacity: 1;
     &:empty { display: none; }
     span {

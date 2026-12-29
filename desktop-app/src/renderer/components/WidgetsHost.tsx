@@ -465,25 +465,23 @@ function WidgetWindow({
       width: number;
       height: number;
     } | null>(null),
-    [toolbar, setToolbar] = useState({ top: 0, left: 0, width: 0, edge: "top" }),
+    [toolbar, setToolbar] = useState({ top: 0, left: 0, edge: "top" }),
     enter = useRef<ReturnType<typeof setTimeout>>(undefined),
     leave = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [settling, setSettling] = useState(false);
-  // Keep the grip layout at pickup even when the preview switches docks.
-  const inside = !!screenView || toolbar.edge === "inside";
+  // Only a native desktop projection is clipped to the widget rectangle.
+  const inside = !!screenView;
   const positionToolbar = useCallback(() => {
     const bounds = box.current?.getBoundingClientRect();
     if (!bounds) return;
-    if (instance.placement === "floating") {
-      const { left, top, width } = bounds;
-      setToolbar(old => old.edge === "inside" && old.left === left && old.top === top && old.width === width
-        ? old : { left, top, width, edge: "inside" });
-      return;
-    }
+    // Floating cards share the dock toolbar. Overlaying the card intercepts
+    // clicks on controls such as a game's pause button in the top corner.
     const toolbarWidth = toolbarBox.current?.offsetWidth ?? 36;
     const toolbarHeight = toolbarBox.current?.offsetHeight ?? 24;
-    const leftSide = instance.placement === "composer-left";
-    const rightSide = instance.placement === "composer-right";
+    const tall = instance.placement === "floating" && bounds.top < toolbarHeight + 40
+      && bounds.bottom + toolbarHeight > innerHeight;
+    const leftSide = instance.placement === "composer-left" || (tall && bounds.right + toolbarWidth <= innerWidth);
+    const rightSide = instance.placement === "composer-right" || (tall && !leftSide && bounds.left >= toolbarWidth);
     const edge = leftSide ? "right" : rightSide ? "left"
       : instance.placement === "top" || bounds.top < toolbarHeight + 40 ? "bottom" : "top";
     const left = leftSide
@@ -500,7 +498,6 @@ function WidgetWindow({
     const next = {
       left: Math.max(0, Math.min(innerWidth - toolbarWidth, left)),
       top: Math.max(0, Math.min(innerHeight - toolbarHeight, top)),
-      width: 0,
       edge,
     };
     setToolbar((old) =>
@@ -829,7 +826,6 @@ function WidgetWindow({
         ref={projection ? undefined : box}
         data-desktop-widget={screenView ? instance.id : undefined}
         data-widget-pane={pane || undefined}
-        data-widget-detachable={!pane && canMoveToDesktop && instance.placement === "floating" || undefined}
         className={`${s.window} ${docked ? s.docked : ""} ${inline ? s.inline : ""}`}
         id={"widget-surface-" + instance.id}
         data-widget-instance={instance.id}
@@ -944,7 +940,7 @@ function WidgetWindow({
                 data-compact={!inside && !editing && !canMoveToDesktop && !pending || undefined}
                 style={{
                   ...(screenView ? { ...displayStyle(screenView), height: undefined, zIndex: 190 } :
-                    { top: toolbar.top, left: toolbar.left, width: toolbar.width || undefined }),
+                    { top: toolbar.top, left: toolbar.left }),
                   pointerEvents: inside || dragging || settling ? "none" : "auto",
                 }}
                 initial={{ opacity: 0 }}

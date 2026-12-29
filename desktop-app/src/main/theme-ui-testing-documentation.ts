@@ -5,10 +5,18 @@ the production renderer and SDK in its own hidden test surface. It never opens t
 user's preview modal, changes the live chat, proposes an update, or applies files.
 Read text/elements and look at the screenshots together: DOM alone cannot prove
 readability, colors, spacing or clipping; screenshots alone cannot prove a control works.
+Check elements marked outside_viewport against the screenshot. In scrollable content they may be expected. In a fixed card make sure every action fits, especially in open dialogs or pause screens. Use bounds and the returned width and height before adding any debug UI.
+Keep test-only changes out of a draft. If extra instrumentation is necessary, keep it inline, remove it before the final test and verify the original timings. Use the supported editing tools for draft work.
+
+Reuse a session for clicks, snapshots and resizes. Close it before editing, switching projects or finishing. Open again after edits. Up to four sessions can coexist. If busy, close your own unused sessions, then continue with other work. Do not retry in a loop. After expiry or a renderer failure, open once for a fresh session and use its new references.
+The ui- snapshot_id identifies controls in this preview only. To change code with edit_file_lines, first use read_file on the target lines and pass that file's snapshot_id. Do this even for a file you just wrote.
 
 Use surface "shell" for ordinary themes too. They render real message components with sample data. Remote wallpapers are offline.
 For effects.tsx the chat and window layers run with the bundled libraries and draft assets.
 For a standalone wallpaper (wallpaper:true) use surface "shell" too. The inspector renders the wallpaper alone at the requested size. See docs/live-wallpapers.md. DesktopOverlay, window occlusion, click-through and transitions between displays require a real desktop.
+If inspect_ui lists move_pointer, test hover and trails inside a preview before and after motion. Supply 1–32 points within the current width and height in CSS pixels. Example for a 640 × 360 preview:
+    inspect_ui({action:"move_pointer",session_id:"...",points:[{x:80,y:120},{x:130,y:125},{x:180,y:140}],wait_ms:100})
+This sends motion only. For clicks use element refs.
 Runtime can query the non-admin ui.tree() and live sample geometry. The sample shows a
 streaming reply with idle voice. SDK storage lasts only for this inspection session.
 Click Settings in the sample chat header to inspect the dialog, real navigation and
@@ -30,10 +38,14 @@ Inspection cannot run account tools or expose draft tools to a chat.
    control by its name/role. Do not guess refs, coordinates or CSS selectors.
 3. Use the latest returned ref and snapshot_id:
    inspect_ui({action:"click",session_id:"...",snapshot_id:"...",ref:"e3"})
+   For timed controls, if then_click is supported, start and pause the actual round in one call. Keep the original game speed and timings. Use a unique button name from the preview or draft:
+   inspect_ui({action:"click",session_id:"...",snapshot_id:"...",ref:"e3",then_click:{name:"Пауза",after_ms:500}})
+   The inspector looks up that button again after the first click. If it is gone, ambiguous, covered or disabled, only the first click is sent. wait_ms applies after the second click.
    inspect_ui({action:"fill",session_id:"...",snapshot_id:"...",ref:"e2",text:"Test message"})
    inspect_ui({action:"press_key",session_id:"...",key:"Enter"})
    Each command returns a NEW snapshot_id and refs. Continue in the same session
    so open menus, input, selected tabs and component state survive between calls.
+   If a control disappears or is covered, use action "snapshot" in the same session and reassess. For short rounds and timed effects use screenshot:false between steps for faster checks. Verify the visuals separately with a screenshot.
 4. Scroll a container using its current ref, or omit ref to scroll the page:
    inspect_ui({action:"scroll",session_id:"...",snapshot_id:"...",ref:"e8",direction:"down",amount:300})
 5. Test responsive layouts without restarting the component:

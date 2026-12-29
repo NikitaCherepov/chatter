@@ -203,7 +203,7 @@ export async function executeAppearanceWorkspace(
   const kind: ProjectKind | undefined = payload.kind;
   if (payload.action === 'docs') {
     const documentation = await localAppearance('docs', { kind });
-    return { readme: documentation.readme, packages: documentation.packages, desktopVersion: documentation.desktopVersion,
+    return { sdk: documentation.sdk, readme: documentation.readme, packages: documentation.packages, desktopVersion: documentation.desktopVersion,
       state: summarizeLocalAppearance(documentation.workspace, kind) };
   }
   let profile: AppearanceProfile;

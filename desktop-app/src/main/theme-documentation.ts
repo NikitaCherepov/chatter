@@ -30,13 +30,13 @@ Unless the user explicitly asks, never search for or inspect the Chatter install
 
 ${IMAGE_GENERATION_RULE}
 
-Resolve paths from state.directory and state.draftsDirectory. Use IDs in state.profiles and state.drafts only to avoid collisions or locate an explicitly requested project. Check the exact new draft path before writing. For an edit, read only the requested project's files and preserve unrelated work. Never scan .saved.`;
+Resolve paths from state.directory and state.draftsDirectory. Use state.profiles, state.drafts and state.incompleteDraftIds to choose an unused ID. Write new files directly in state.draftsDirectory/<id>/. For an edit, read only the requested project's files and preserve unrelated work. No directory scan or shell command is needed. Never scan .saved.`;
 
 const APPEARANCE_GUIDE = `# Chatter themes and live wallpapers · Settings → Extensions
 
 ${EXTENSION_CHOICES}
 
-For a standalone desktop wallpaper, use read_file on docs/live-wallpapers.md in state.directory. This is a local file, not a skill. Use wallpaper:true in theme.json. For a combined theme and wallpaper, omit this flag and export DesktopWallpaper alongside the theme's effects. See docs/native-effects.md for the effects SDK.
+Use read_file with the exact paths in sdk. Start with sdk.template. For a standalone desktop wallpaper read sdk.wallpaper (docs/live-wallpapers.md), then use wallpaper:true in theme.json. For a combined theme and wallpaper, omit this flag and export DesktopWallpaper alongside the theme's effects. Use sdk.nativeEffects with the relevant sdk.sections offset and limit for focused examples.
 
 ${DESKTOP_LAYERS}
 
@@ -316,6 +316,8 @@ Outgoing messages use animations.userMessage or fall back to motion. An explicit
 Optional mask types pixels, dissolve, ink, scan, image. Set image for an image mask (alpha channel), size 3..96 px for pixels, direction bottom-up/top-down/left-right/right-left for a sweep. Optional particles use kind/image, color, count, size, speed, opacity, wind, motion gather/scatter and delay in ms.
 
 ## Drawing with effects.tsx
+
+For animation import useFrame from @chatter/ui. Call useFrame((scene, dt) => { /* draw using dt in seconds */ }) in a layer or defineWidget.controller(). On a widget card keep one simulation in the controller and pass a compact snapshot to view(). For pointer trails in a visual layer use usePointer(e => { if (e.type === 'move') addPoint(e.x, e.y) }). Under reduced motion draw a still image.
 
 Keep the public layer and runtime exports in effects.tsx. A single file still works.
 For larger themes use the same local imports as shells and widgets. Example with three files:
@@ -2248,6 +2250,31 @@ The isolated shell has no general network, filesystem, package installation or e
 
 `,
 };
+
+// read_file offsets are 1-based. Keep the tool index in sync with the guide.
+export const NATIVE_EFFECT_SECTIONS = (() => {
+  const lines = THEME_GUIDES['native-effects.md'].split('\n');
+  const sections: Record<string, { offset: number; limit: number }> = {};
+  for (const [topic, heading] of Object.entries({
+    useFrame: 'Drawing with effects.tsx',
+    SpatialObject: 'SpatialObject',
+    useBehavior: 'Autonomous actions and reactions',
+    useSpace: 'Local coordinates, paths and collision shapes',
+    travelBetween: 'From one map to another',
+    createCrowd: 'Crowd navigation',
+    world: 'Public objects across themes and widgets',
+    transitions: 'Transitions between anchors',
+    createPhysics: 'Rigid bodies, contacts and suspended loads',
+    createNetwork: 'Flexible links, ropes and nets',
+  })) {
+    const start = lines.findIndex(line => line.replace(/^#+ /, '') === heading);
+    if (start < 0) continue;
+    let end = start + 1;
+    while (end < lines.length && !/^#{1,3} /.test(lines[end])) end++;
+    sections[topic] = { offset: start + 1, limit: end - start };
+  }
+  return sections;
+})();
 
 export const THEME_SETTINGS_EXAMPLES=THEME_SETTINGS_RESOURCE_EXAMPLES;
 export const THEME_CHAT_SDK_EXAMPLES=THEME_CHAT_EXAMPLES;

@@ -7,7 +7,7 @@ import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
 import { ThemeStorage } from './theme-storage';
 import { InteractiveSample } from './interactive-sample';
 import { cloneThemeStorageValue } from './theme-storage-types';
-import type { InspectionSurface } from './ui-inspection';
+import { UI_INSPECTION_LIMIT, type InspectionSurface } from './ui-inspection';
 import { WIDGET_PRESETS, WIDGET_PREVIEW_PRESETS } from './widget-shape';
 import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-frame';
 import { widgetEffectProfile } from './widget-effects';
@@ -124,8 +124,10 @@ export class WidgetCaptures {
     return opened;
   }
   async capture(owner: WebContents, input: { id: string; scope: string; projectId: string; version: string; screenshots: string; waitMs: number; state: AppearanceShellState; sample?: boolean; installedOnly?: boolean }, inspect?: (surface: InspectionSurface) => Promise<void>) {
-    if (this.jobs.size) throw Error('widget_capture_busy');
     if (!/^[a-f0-9-]{36}$/.test(input.id)) throw Error('widget_capture_invalid');
+    // Each inspection holds its own window and scratch storage until close.
+    // Include one-shot screenshots in the same budget and never reuse a live job ID.
+    if (this.jobs.has(input.id) || this.jobs.size >= UI_INSPECTION_LIMIT) throw Error('widget_capture_busy');
     const layout = inspect && input.state.widget?.layout;
     const presets = layout
       ? WIDGET_PREVIEW_PRESETS.filter(p => p.id === input.screenshots).map(p => ({ ...p, width: layout.width, height: layout.height }))
@@ -138,8 +140,10 @@ export class WidgetCaptures {
     const storage = new ThemeStorage(directory), storageId = 'capture-' + randomUUID();
     let window: BrowserWindow;
     try {
-      const installed = store.load(input.scope).instances.find(item => item.projectId === input.projectId);
-      if (installed && !input.sample) for (const [key, value] of Object.entries(this.options.storage.read(store.storageId(input.scope, installed.id)).values))
+      // Disposable previews use fixtures only. Loading the live layout also
+      // parses every other draft in the library.
+      const installed = input.sample ? undefined : store.load(input.scope).instances.find(item => item.projectId === input.projectId);
+      if (installed) for (const [key, value] of Object.entries(this.options.storage.read(store.storageId(input.scope, installed.id)).values))
         storage.request(storageId, { operation: 'set', key, value });
       window = this.options.create(presets[0].width, presets[0].height);
     } catch (error) { fs.rmSync(directory, { recursive: true, force: true }); throw error; }

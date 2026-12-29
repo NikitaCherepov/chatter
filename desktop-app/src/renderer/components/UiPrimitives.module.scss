@@ -41,9 +41,6 @@
 }
 .heading, .identity, .actions, .row { display: flex; align-items: center; gap: var(--widget-gap, 12px); min-width: 0; }
 .heading { justify-content: space-between; }
-.surface[data-widget-layout='card'] > .heading:has(.actions) {
-  padding-inline-end: var(--widget-heading-inset, 0px);
-}
 .actions { margin-inline-start: auto; }
 .identity { flex: 1; strong { font-size: calc(12px * var(--appearance-ui-scale, 1)); font-weight: 600; overflow-wrap: anywhere; } }
 .icon { display: grid; place-items: center; color: var(--accent-icon, var(--accent)); }

@@ -26,17 +26,25 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'chatter-interactive', privileges: { standard: true, secure: true } },
   { scheme: EMBEDDED_WIDGET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
-const source = `import React from 'react'; import {useThemeStorage,useToolResource} from '@chatter/ui';
-export default function App(){const [count,setCount]=React.useState(0),[text,setText]=React.useState(''),[open,setOpen]=React.useState(false); const [saved,setSaved]=useThemeStorage('testCount',0); const resource=useToolResource('get_weather',{}); const [broken,setBroken]=React.useState(false); if(broken)throw Error('fixture_runtime_error');
+const fixture = `import React from 'react'; import {useThemeStorage,useToolResource} from '@chatter/ui';
+function useFixture() {
+  const [saved,setSaved,meta]=useThemeStorage('testCount',0);
+  const resource=useToolResource('get_weather',{});
+  return {saved, increment:()=>{setSaved(n=>n+1); void meta.flush()}, temperature:resource.data?.temperature};
+}
+function Controls({saved,increment,temperature}){const [count,setCount]=React.useState(0),[text,setText]=React.useState(''),[open,setOpen]=React.useState(false); const [broken,setBroken]=React.useState(false); if(broken)throw Error('fixture_runtime_error');
 return <main style={{position:'relative',width:'100vw',height:'100vh',background:'#dce4ef',padding:8,boxSizing:'border-box',overflow:'hidden'}}>
 <button aria-label="Increment" onClick={()=>setCount(n=>n+1)}>Count {count}</button>
 <input aria-label="Name" value={text} onChange={e=>setText(e.target.value)}/><p>Name: {text}</p>
 <button aria-label="Details" onClick={()=>setOpen(!open)}>Details</button>{open&&<p>Details are open</p>}
 <button disabled aria-label="Disabled">Disabled</button>
+<button style={{position:'absolute',top:'110vh'}} aria-label="Clipped">Clipped</button>
 <div aria-label="Items" tabIndex={0} style={{height:40,overflowY:'auto'}}>{Array.from({length:20},(_,i)=><p key={i}>Item {i}</p>)}</div>
-<button aria-label="Storage" onClick={()=>setSaved(n=>n+1)}>Stored {saved}</button><p>Fixture {resource.data?.temperature}</p><button aria-label="Break UI" onClick={()=>setBroken(true)}>Break UI</button>
+<button aria-label="Storage" onClick={increment}>Stored {saved}</button><p>Fixture {temperature}</p><button aria-label="Break UI" onClick={()=>setBroken(true)}>Break UI</button>
 <span style={{position:'absolute',right:0,bottom:0,width:6,height:6,background:'#fa0000'}}/>
 </main>}`;
+const source = fixture + '\nexport default function App(){return <Controls {...useFixture()} />}';
+const widgetSource = fixture + "\nimport {defineWidget} from '@chatter/ui'; export default defineWidget({controller:useFixture,view:Controls})";
 let shells, windows = [], captures, owner, other;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const deadline = setTimeout(() => { console.error('Inspection integration timeout'); app.exit(1); }, 90000);
@@ -45,9 +53,10 @@ app.whenReady().then(async () => {
   await owner.loadURL('data:text/html,untouched host'); await other.loadURL('data:text/html,other owner');
   const store = new WidgetStore(path.join(directory, 'widgets'), path.join(directory, 'widget-state'));
   const profile = { ...newAppearance('test-ui'), shell: { version: 1, language: 'tsx', scope: 'workspace', entry: 'App.tsx', files: { 'App.tsx': source, 'widget.json': JSON.stringify({preview:{storage:{testCount:7},tools:{get_weather:{temperature:20}}}}) } } };
-  store.projects.writeDraft(profile);
+  store.projects.writeDraft({ ...profile, shell: { ...profile.shell, files: { ...profile.shell.files, 'App.tsx': widgetSource } } });
   const storage = new ThemeStorage(path.join(directory, 'storage'));
   const embedded = new EmbeddedWidgets(storage, () => { throw Error('unexpected_asset'); });
+  store.load = () => { throw Error('sample preview must not load the installed catalog'); };
   shells = new InteractivePreviews();
   captures = new WidgetCaptures({ store: () => store, embedded, storage,
     create: (width, height) => { const win = new BrowserWindow(widgetCaptureWindowOptions(width, height, path.resolve(__dirname, '../dist/main/widget-capture-preload.js'))); windows.push(win); return win; },
@@ -111,6 +120,10 @@ app.whenReady().then(async () => {
     let result = await command({ action: 'open', surface, id: profile.id, width: 420, height: 300 });
     const session_id = result.session_id;
     assert.equal(result.data_source, 'sample'); assert.equal(result.errors.length, 0);
+    assert.match(result.snapshot_id, /^ui-/);
+    assert.match(result.text, /Count 0/);
+    assert.equal(result.elements.find(item=>item.name==='Clipped').outside_viewport, true);
+    assert.equal(result.text.match(/Fixture 20/g)?.length, 1, 'visible text reported once including shadow content');
     const image = nativeImage.createFromBuffer(Buffer.from(result.captures[0].screenshot_base64, 'base64'));
     assert.deepEqual(image.getSize(), { width: 420, height: 300 });
     const raw = image.toBitmap(), corner = (299 * 420 + 419) * 4;
@@ -129,6 +142,16 @@ app.whenReady().then(async () => {
     result = await command({ action: 'press_key', session_id, key: 'Tab' });
     result = await command({ action: 'press_key', session_id, key: 'Enter' });
     assert.ok(result.text.includes('Details are open'));
+    result = await command({ action: 'click', session_id, snapshot_id: result.snapshot_id, ref: find(result, 'Increment'),
+      then_click: { name: 'Details', after_ms: 100 }, screenshot: false });
+    assert.equal(result.then_click.status, 'sent');
+    assert.ok(!result.text.includes('Details are open') && result.text.includes('Count 2'));
+    const partial = await command({ action: 'click', session_id, snapshot_id: result.snapshot_id, ref: find(result, 'Increment'),
+      then_click: { name: 'Missing', after_ms: 50 }, screenshot: false });
+    assert.equal(partial.error, 'ui_button_not_unique');
+    assert.match(partial.message, /Only the first click/);
+    result = await command({ action: 'snapshot', session_id, screenshot: false });
+    assert.ok(result.text.includes('Count 3'));
     result = await command({ action: 'click', session_id, snapshot_id: result.snapshot_id, ref: find(result, 'Storage') });
     assert.equal(result.elements.find(item=>item.name==='Storage').text,'Stored 8');
     result = await command({ action: 'scroll', session_id, snapshot_id: result.snapshot_id, ref: find(result, 'Items'), direction: 'down', amount: 200 });
@@ -144,14 +167,32 @@ app.whenReady().then(async () => {
     }
     await assert.rejects(manager.command(other.webContents, 'account-a', { action: 'snapshot', session_id }), /session_not_found/);
     await assert.rejects(manager.command(owner.webContents, 'account-b', { action: 'snapshot', session_id }), /session_not_found/);
-    await assert.rejects(command({ action: 'click', session_id, snapshot_id: oldSnapshot, ref: 'e1' }), /snapshot_stale/);
-    await assert.rejects(command({ action: 'snapshot', session_id }), /session_not_found/);
+    const stale = await command({ action: 'click', session_id, snapshot_id: oldSnapshot, ref: 'e1' });
+    assert.equal(stale.error, 'ui_snapshot_stale');
+    const missing = await command({ action: 'click', session_id, snapshot_id: result.snapshot_id, ref: 'gone' });
+    assert.equal(missing.error, 'ui_element_stale');
+    result = await command({ action: 'snapshot', session_id: missing.session_id, screenshot: false });
+    assert.equal(result.elements.find(item=>item.name==='Name').value,'Hello React', 'stale click preserves the current form');
+    await command({ action: 'close', session_id });
   }
   for (const surface of ['shell', 'widget']) {
     const test = await command({action:'open',surface,id:profile.id,width:420,height:500});
     await assert.rejects(command({action:'click',session_id:test.session_id,snapshot_id:test.snapshot_id,ref:find(test,'Break UI')}), /fixture_runtime_error/);
     await assert.rejects(command({action:'snapshot',session_id:test.session_id}), /session_not_found/);
   }
+  // Overlapping inspect_ui calls from different conversations in one renderer.
+  const openWidget = () => command({ action: 'open', surface: 'widget', id: profile.id, screenshot: false });
+  const sessions = await Promise.all(Array.from({ length: 4 }, openWidget));
+  await assert.rejects(openWidget(), /ui_sessions_busy/);
+  const [first, second] = sessions;
+  const mutated = await command({ action: 'click', session_id: first.session_id,
+    snapshot_id: first.snapshot_id, ref: find(first, 'Storage'), screenshot: false });
+  assert.equal(mutated.elements.find(item => item.name === 'Storage').text, 'Stored 8');
+  await command({ action: 'close', session_id: first.session_id });
+  sessions[0] = await openWidget();
+  const unchanged = await command({ action: 'snapshot', session_id: second.session_id, screenshot: false });
+  assert.equal(unchanged.elements.find(item => item.name === 'Storage').text, 'Stored 7');
+  await Promise.all(sessions.map(s => command({ action: 'close', session_id: s.session_id })));
   let preview = await command({ action: 'open', surface: 'shell', id: native.id, width: 900, height: 640 });
   // Frame readiness precedes asynchronous storage hydration and hook registration.
   const registered = () => preview.sample_actions.some(a => a.type === 'registerTools' && a.names.includes('sample_ready'));
@@ -160,6 +201,9 @@ app.whenReady().then(async () => {
   assert.deepEqual(preview.errors, []);
   assert.ok(registered(),
     'native Runtime sees the SDK catalog, reads and writes session storage and registers locally');
+  await inspectionContents.executeJavaScript(`window.moves = []; document.addEventListener('mousemove', e => window.moves.push([e.clientX, e.clientY]), true)`);
+  preview = await command({ action: 'move_pointer', session_id: preview.session_id, points: [{x:30,y:96},{x:87,y:128}], screenshot:false });
+  assert.deepEqual(await inspectionContents.executeJavaScript('window.moves.at(-1)'), [87,128], 'movement stays in preview CSS pixels at HiDPI');
   const settingsLabel = await inspectionContents.executeJavaScript(
     `document.querySelector('[data-appearance-part="settings-button"]').getAttribute('aria-label')`);
   preview = await command({ action: 'click', session_id: preview.session_id, snapshot_id: preview.snapshot_id,

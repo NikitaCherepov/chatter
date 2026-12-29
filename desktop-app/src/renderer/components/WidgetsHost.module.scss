@@ -17,11 +17,6 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   transition: box-shadow 0.16s;
 }
-// Reserve the internal desktop button even before hover so the heading stays put.
-.window[data-widget-detachable] {
-  --widget-heading-inset: 26px;
-  &[data-widget-update] { --widget-heading-inset: 51px; }
-}
 .window[data-desktop-widget] {
   max-height: none;
   container-type: inline-size;
