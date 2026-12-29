@@ -173,8 +173,10 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
       [width, height, cellSize, geometry, tiles]);
     React.useLayoutEffect(() => { previous.current = tiles; trips.mount(map); }, [map, trips, tiles]);
     React.useLayoutEffect(() => trips.dispose, [trips]);
-    const view = React.useSyncExternalStore(subscribe, () => viewport);
-    return React.useMemo(() => ({ ...map.api, viewport: view, travelTo: trips.travelTo }), [map, trips, view]);
+    const placement = React.useSyncExternalStore(subscribe, () => scene.widgetViewport);
+    const view = React.useSyncExternalStore(subscribe, () => scene.widgetViewport ?? viewport);
+    return React.useMemo(() => ({ ...map.api, viewport: view, onDesktop: !!placement,
+      travelTo: trips.travelTo }), [map, trips, view, placement]);
   }
   expose({ getWorld, useWorld, useSpace, useWorldObject, useInteractions, useBehavior, useNeeds, publish, world: map.world, ui: map.ui });
   function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, reason, targets, screenUpdate, worldObjects, externalControls }: {

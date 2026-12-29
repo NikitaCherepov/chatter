@@ -80,6 +80,19 @@ test('auto preserves the source plane until the body leaves, and only enters an 
   assert.equal(autoWindow([{ ...win, minimized: true }], bounds, { bounds, windowId: 1 }), undefined);
 });
 
+test('auto follows a visible desktop card on arrival without lifting over other windows', () => {
+  const card = { kind: 'widget', id: 8, visible: true, rect: {x:-220, y:30, width:200, height:160} };
+  const cover = { ...card, id: 9, kind: 'external' };
+  const outside = {x:-300,y:40,width:30,height:30};
+  const inside = {...outside,x:-230};
+  const windows = [cover,card];
+  assert.equal(autoWindow(windows, inside), card);
+  assert.equal(autoWindow(windows, inside, {bounds:outside,windowId:-1}), card);
+  assert.equal(autoWindow(windows, inside, {bounds:inside,windowId:-1}), undefined);
+  assert.equal(autoWindow(windows, outside, {bounds:inside,windowId:8}), undefined);
+  assert.equal(autoWindow([{...card,visible:false}],inside), undefined);
+});
+
 test('external controls keep stable edges and pins through partial and full window occlusion', () => {
   const owner = { ...platform(40, -500, 0, 460, 420), kind: 'external', visible: true, minimized: false };
   const top = { ...platform(41, -500, 0, 260, 250), kind: 'external', visible: true };
@@ -381,6 +394,59 @@ test('direct reach combines height and range, continuous ledges allow run-up, se
   const route = scene([platform(1, -20, 400, 400), goal]).planRoute(from, goal, opts);
   assert.deepEqual(route.map((l: any) => l.type), ['walk', 'jump']);
   assert.equal(route[0].to.x, 370);
+});
+
+test('builders can climb beside a window, use its roof and bridge a gap', () => {
+  const roof = { ...platform(7, 130, 180, 240, 200), kind: 'external', visible: true };
+  const display = { id: 1, workArea: { x: 0, y: 0, width: 900, height: 500 } };
+  const start = { x: 50, y: 500 }, end = { x: 680, y: 180 };
+  const world = scene([], [display], [roof]);
+  const build = { ladderHeight: 350, bridgeLength: 330 };
+  assert.equal(world.planRoute(start, end, opts), undefined);
+  const route = world.planRoute(start, end, { ...opts, build, cost: (s: any) =>
+    s.type === 'ladder' && s.from.x > 400 ? Infinity : s.duration });
+  assert.deepEqual(route.map((l: any) => l.type), ['walk', 'ladder', 'walk', 'walk', 'bridge']);
+  assert.equal(route[1].to.x, 120);
+  assert.equal(route[1].to.y, roof.rect.y);
+  assert.equal(route.at(-1).to.x, end.x);
+  assert.equal(world.planRoute(start, end, { ...opts, build: { ...build, ladderHeight: 319 } }), undefined);
+});
+
+test('a builder uses a window roof instead of running a ladder through its interior', () => {
+  const roof = { ...platform(7, 120, 300, 200, 100), kind: 'external', visible: true };
+  const display = { id: 1, workArea: { x: 0, y: 0, width: 900, height: 500 } };
+  const route = scene([], [display], [roof]).planRoute({ x: 20, y: 500 }, { x: 200, y: 130 },
+    { ...opts, build: { ladderHeight: 400 } });
+  assert.deepEqual(route.filter((s: any) => s.type === 'ladder').map((s: any) => s.to.y), [300, 130]);
+});
+
+test('a full body clears a staggered desktop seam in both directions', () => {
+  const world = scene([], [
+    { id: 1, workArea: { x: -1920, y: 351, width: 1920, height: 1040 } },
+    { id: 2, workArea: { x: 0, y: 0, width: 2560, height: 1400 } },
+  ]);
+  const left = { x: -240, y: 1391 }, right = { x: 341, y: 1400 };
+  for (const [a, b] of [[left, right], [right, left]]) {
+    const route = world.planRoute(a, b, { ...opts, size: { width: 32, height: 44 } });
+    assert.deepEqual(route.map((s: any) => s.type), ['walk', 'jump', 'walk']);
+    assert.deepEqual(route.at(-1).to, b);
+    assert.equal(world.planRoute(a, b, { ...opts, maxJumpDistance: 19 }), undefined);
+  }
+});
+
+test('construction respects drop limits, excluded surfaces, prices and monitor gaps', () => {
+  const build = { ladderHeight: 400, bridgeLength: 500, bridgeRise: 20 };
+  const options = { ...opts, build, maxDrop: 40 };
+  const floor = { x: 0, y: 500 };
+  assert.equal(scene([]).planRoute(from, floor, options)[0].type, 'ladder');
+  assert.equal(scene([]).planRoute(from, floor, { ...opts, maxDrop: 40 }), undefined);
+  const across = { x: 410, y: 400 };
+  const world = scene([platform(2, 170, 400, 80)]);
+  assert(world.planRoute(from, across, { ...options, cost: (s: any) => s.type === 'bridge' ? Infinity : 1 })
+    .every((s: any) => s.type !== 'bridge'));
+  assert.equal(world.planRoute(from, across, { ...options, build: { ...build, platform: () => false } })[0].type, 'bridge');
+  const displays = [-40, 260].map((x, id) => ({ id, workArea: { x, y: 0, width: 240, height: 600 } }));
+  assert.equal(scene([], displays).planRoute(from, across, options), undefined);
 });
 
 test('a wall jump needs a real exposed wall and opt-in', () => {

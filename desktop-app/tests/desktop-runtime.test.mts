@@ -74,6 +74,8 @@ test('a passive wallpaper keeps its controller alive without hiding local object
   assert.ok(messages.some(m => m.keepAlive));
   assert.ok(!messages.some(m => m.desktop));
   runtime.setScreens(state, true);
+  assert.ok(messages.at(-2).screenUpdate);
+  assert.equal(messages.at(-1).desktop, true);
   runtime.setScreens(state, false);
   assert.deepEqual(messages.filter(m => 'desktop' in m).map(m => m.desktop), [true, false]);
 });

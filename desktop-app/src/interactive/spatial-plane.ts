@@ -14,8 +14,8 @@ export function autoWindow(windows: ScreenView[], bounds: Box, last?: Pose, dest
   for (const w of windows) {
     if (!w.visible || w.minimized || !intersects(bounds, w.rect)) continue;
     if (w === previous || w.id === destination) return w;
-    // Enter Chatter by crossing its edge. Moving an unrelated window over
+    // Enter Chatter or a projected card by crossing its edge. Moving an unrelated window over
     // a resting object must never pull it to the front.
-    if ((w.kind === 'main' || w.kind === 'chat') && (!last || !intersects(last.bounds, w.rect))) return w;
+    if ((w.kind === 'main' || w.kind === 'chat' || w.kind === 'widget') && (!last || !intersects(last.bounds, w.rect))) return w;
   }
 }

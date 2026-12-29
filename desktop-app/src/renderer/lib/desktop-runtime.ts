@@ -261,6 +261,11 @@ export class DesktopRuntime {
     return () => { this.placementObservers.delete(notify); };
   };
   surfacesFor(id: string) { return this.interactive.get(id); }
+  // The card may span displays. Its owner needs the full world rectangle,
+  // independent of which monitor holds the primary DOM projection.
+  cardBounds(id: string) {
+    return this.interactive.has(id) ? this.placements.get(id)?.rect : undefined;
+  }
 
   // A local projection is valid while its entire rectangle fits its owner.
   project(id: string, rect: Box, held: boolean, local: boolean) {

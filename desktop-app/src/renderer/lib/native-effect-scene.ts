@@ -10,6 +10,7 @@ export type Anchor = Partial<WidgetIdentity> & { regionId?: string; properties?:
   peer?: string; target?: string; active?: boolean; expanded?: boolean };
 export type Scene = {
   viewport?: Rect;
+  widgetViewport?: Rect;
   view?: Point & { id: number; scale: number }; keepAlive?: boolean; widgetVisible?: boolean; desktop?: boolean;
   surface: number; origin: Point; scrollTop: number;
   rowChanges?: { id: number; state: 'virtualized' | 'offscreen' | 'removed' }[];

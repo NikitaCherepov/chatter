@@ -167,6 +167,9 @@ export function spatialObject({
       gesture.delta = zero;
       redraw();
     }
+    // Awaiting travelTo can resume before React commits the landing. Keep the
+    // last simulated foot position until the next render has caught up.
+    const pendingFeet = React.useRef<Point | undefined>(undefined);
     function travelTo(goal: Goal, options: Travel = {}): Promise<TravelResult> {
       if (!control || gesture.held || hidden || !bounds.width || !bounds.height) {
         journey.current?.();
@@ -177,13 +180,14 @@ export function spatialObject({
       const incoming = carry ? journey.current?.handoff() : undefined;
       if (!incoming) journey.current?.();
       const footprint = { width: bounds.width, height: bounds.height };
-      const feet = incoming?.feet ?? { x: point.x + footprint.width / 2, y: point.y + footprint.height };
+      const feet = incoming?.feet ?? pendingFeet.current ?? { x: point.x + footprint.width / 2, y: point.y + footprint.height };
       return new Promise<TravelResult>((resolve, reject) => {
         if (options.signal?.aborted) return resolve('cancelled');
         // Freeze takeoff before a simultaneous publish changes anchor/position.
         place({ x: feet.x - footprint.width / 2, y: feet.y - footprint.height });
         destination.current = 'rect' in goal ? (goal.kind === 'window' ? goal.id : goal.windowId) : undefined;
         journey.current = travel(control, feet, goal, { ...options, size: footprint, [traveller]: id }, (p, arrived) => {
+          pendingFeet.current = p;
           const next = { x: p.x - footprint.width / 2, y: p.y - footprint.height };
           const anchor = arrived && 'rect' in goal ? goal : undefined;
           if (anchor && anchor.kind !== 'display' && anchor.kind !== 'window') {
@@ -211,11 +215,11 @@ export function spatialObject({
     }
     // A search or reservation may span renders. Start from the current pose.
     const move = React.useRef(travelTo);
-    React.useLayoutEffect(() => { move.current = travelTo; });
+    React.useLayoutEffect(() => { move.current = travelTo; pendingFeet.current = undefined; });
     React.useImperativeHandle(owner ? ref : null, () => ({
       travelTo(goal, options) {
         activity.current?.abort();
-        return travelTo(goal, options);
+        return move.current(goal, options);
       },
       async perform(action, options = {}) {
         if (options.signal?.aborted) return 'cancelled';

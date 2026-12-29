@@ -14,7 +14,7 @@ export const traveller = Symbol('traveller');
 
 // Route the bottom center around the expanded obstacle. For display borders
 // the body stays on the inside. Coordinates match platformer and trajectory.
-function border(anchor: Surface, w: number, h: number): Border {
+export function border(anchor: Surface, w: number, h: number): Border {
   const r = anchor.rect, inside = anchor.kind === 'display';
   const half = inside ? -w / 2 : w / 2;
   return { anchor, inside, left: r.x - half, right: r.x + r.width + half,
@@ -39,7 +39,7 @@ function onEdge(b: Border, side: Side, p: Point) {
 }
 
 // Open rectangle: touching a corner or running along a side is allowed.
-function crosses(b: Border, a: Point, z: Point) {
+export function crosses(b: Border, a: Point, z: Point) {
   let enter = 0, exit = 1;
   for (const axis of ['x', 'y'] as const) {
     const low = axis === 'x' ? b.left : b.top, high = axis === 'x' ? b.right : b.bottom;

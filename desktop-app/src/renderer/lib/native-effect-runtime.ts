@@ -80,11 +80,13 @@ class EffectRuntime {
     const changed = projecting !== this.projecting;
     this.projecting = projecting;
     this.screens = state;
+    // The first automatic plane is chosen when desktop rendering starts.
+    // Send its window geometry first, including existing desktop cards.
+    this.syncScreens();
     for (const [port, dest] of this.connections) {
       if (changed && dest.layer === 'WindowOverlay') port.postMessage({ desktop: projecting });
       if (dest.attachments) this.updateAttachments(port, dest.attachments);
     }
-    this.syncScreens();
     if (this.controlRequest) watchControls(this.controllerToken, this.owner, projecting ? state : undefined, this.controlRequest);
   }
 
@@ -215,7 +217,6 @@ class EffectRuntime {
     this.connections.set(port, entry);
     const view = this.views.get(surface);
     if (view) port.postMessage({ view });
-    if (this.projecting && layer === 'WindowOverlay') port.postMessage({ desktop: true });
     if (entry.controller) {
       this.owner = port;
       if (this.screens) this.syncScreens();
@@ -224,6 +225,7 @@ class EffectRuntime {
       if (this.snapshot !== null) port.postMessage({ snapshot: this.snapshot });
       if (layer === 'Widget' && this.card) port.postMessage({ card: { full: true, rows: [...this.card.rows.values()] } });
     }
+    if (this.projecting && layer === 'WindowOverlay') port.postMessage({ desktop: true });
   }
 
   listen(port: MessagePort, name: string, enabled: boolean) {

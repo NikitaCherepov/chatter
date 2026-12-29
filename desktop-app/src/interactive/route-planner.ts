@@ -3,18 +3,24 @@ import { DESKTOP_PLANE, visibleParts, windowPlane } from '../renderer/lib/window
 import type { Surface, SurfaceFilter, SurfaceSearch } from './surface-search';
 import { contains, intersects, type Box } from './spatial';
 import { crossing, epsilon, positionAt, type Body, type Flight } from './trajectory';
-import { linearRoute, shapeApproach, traveller, type Side } from './linear-route';
+import { border, crosses, linearRoute, shapeApproach, traveller, type Side } from './linear-route';
 import { journey, speedProfile, type MotionOptions } from './motion-profile';
 
 export type Goal = Point | Surface;
-export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly';
+export type Leg = Flight & { from: Point; to: Point; type: 'walk' | 'jump' | 'wallJump' | 'crawl' | 'fly' | 'ladder' | 'bridge';
   anchor?: Surface; edge?: Side; normal?: Point };
+// Planning only. A leg describes a proposed connection, never permission to
+// move through thin air. The owner must acquire materials and build it first.
+export type BuildOptions = {
+  ladderHeight?: number; bridgeLength?: number; bridgeRise?: number;
+  platform?: (surface: Surface) => boolean;
+};
 type Drive = { profile: ReturnType<typeof speedProfile>; velocity: Point };
 export type TravelOptions = Body & SurfaceFilter & Pick<MotionOptions, 'acceleration' | 'braking' | 'inertia' | 'curve'> & {
   [journey]?: Drive;
   [traveller]?: string;
   movement?: 'platformer' | 'crawl' | 'fly' | 'direct'; edge?: Side; speed?: number; arcHeight?: number;
-  maxJumpHeight?: number; maxJumpDistance?: number; gravity?: number;
+  maxJumpHeight?: number; maxJumpDistance?: number; maxDrop?: number; gravity?: number;
   walkSpeed?: number; wallJump?: boolean; allowIntermediateSurfaces?: boolean;
   cost?: (leg: Leg) => number;
 };
@@ -107,15 +113,15 @@ export type RouteBatch = {
   ceiling?: number; pause?: () => boolean;
 };
 
-export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, options: TravelOptions = {}) {
-  const search = routeSteps(space, start, goal, options);
+export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, options: TravelOptions & { build?: BuildOptions } = {}) {
+  const search = routeSteps(space, start, goal, options, undefined, options.build);
   let step = search.next();
   while (!step.done) step = search.next();
   return step.value;
 }
 
 export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, options: TravelOptions,
-  batch?: RouteBatch): Generator<void, Leg[] | undefined> {
+  batch?: RouteBatch, build?: BuildOptions): Generator<void, Leg[] | undefined> {
   const { gravity = 1800, maxJumpHeight: height = 220, maxJumpDistance: range = 420, walkSpeed = options.speed ?? 300,
     size, wallJump, allowIntermediateSurfaces = true } = options;
   const w = size?.width ?? epsilon, h = size?.height ?? epsilon;
@@ -123,7 +129,9 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
     || !Number.isFinite(start.x) || !Number.isFinite(start.y)) return;
   const areas = batch?.areas ?? space.displays().map(d => d.workArea);
   const direct = options.movement === 'direct';
-  const base = batch?.anchors ?? (direct ? [] : space.candidates(options));
+  if (options.maxDrop != null && !(options.maxDrop >= 0)) return;
+  const candidates = batch?.anchors ?? (direct ? [] : space.candidates(options));
+  const base = build?.platform ? candidates.filter(build.platform) : candidates;
   if (batch) {
     batch.areas = areas;
     batch.anchors = base;
@@ -205,7 +213,7 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
   const speed = range / (2 * Math.sqrt(2 * height / gravity));
   function jump(from: Point, to: Point, anchor?: Surface, rebound = false): Leg | undefined {
     const dx = to.x - from.x, dy = to.y - from.y;
-    if (Math.abs(dx) > range || -dy > height) return;
+    if (Math.abs(dx) > range || -dy > height || dy > (options.maxDrop ?? Infinity)) return;
     // At full height the apex is reached halfway through a level jump.
     const minTime = Math.max(Math.abs(dx) / speed, Math.sqrt(2 * Math.abs(dy) / gravity), .001);
     const maxTime = Math.sqrt(2 * height / gravity) + Math.sqrt(2 * (height + dy) / gravity);
@@ -226,13 +234,16 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
       if (!blocked) return leg;
     }
   }
+  // A built span cannot run through a window. Use the same swept footprint
+  // as linear travel. Contact along a roof or the outside of a frame is OK.
+  const walls = build ? anchors.filter(a => a.kind === 'window').map(a => border(a, w, h)) : [];
   const finish = node({ ...point(end), anchor: target });
   const nodes = [finish, ...(allowIntermediateSurfaces ? spans.map(node) : [])];
   const initial = spans.filter(s => within(start, s));
   if (!initial.length) initial.push(point(start));
   for (const s of initial) nodes.push({ ...node(s), x: start.x, cost: 0 });
   return yield* shortest(nodes, finish, options, (a, b) => {
-    if (a.y - b.y > height * (wallJump ? 2 : 1)) return;
+    if (!build && a.y - b.y > height * (wallJump ? 2 : 1)) return;
     const takeoff = { x: clamp(clamp(end.x, b), a), y: a.y };
     const land = { x: clamp(takeoff.x, b), y: b.y };
     const walk = takeoff.x - a.x;
@@ -241,15 +252,62 @@ export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, opti
       velocity: { x: Math.sign(walk) * walkSpeed, y: 0 }, gravity: 0, duration: Math.abs(walk) / walkSpeed });
     if (takeoff.x !== land.x || takeoff.y !== land.y) {
       const direct = jump(takeoff, land, b.anchor);
-      if (direct) steps.push(direct);
-      else if (wallJump && Math.abs(land.x - takeoff.x) <= range) {
+      if (direct) return [...steps, direct];
+      // When floors meet at different heights, jumping between the closest
+      // edges can clip the higher display with the trailing foot. Leave room
+      // on the lower side and retest the complete trajectory in either direction.
+      if (a.anchor?.kind === 'display' && b.anchor?.kind === 'display' && a.y !== b.y) {
+        const dir = Math.sign(land.x - takeoff.x);
+        const spare = range - Math.abs(land.x - takeoff.x);
+        for (const margin of [Math.min(w, spare), spare]) {
+          if (!dir || margin <= 0) break;
+          const from = a.y > b.y ? { x: clamp(takeoff.x - dir * margin, a), y: a.y } : takeoff;
+          const to = a.y < b.y ? { x: clamp(land.x + dir * margin, b), y: b.y } : land;
+          const hop = jump(from, to, b.anchor);
+          if (hop) return from.x === a.x ? [hop] :
+            [connection('walk', { x: a.x, y: a.y }, from, walkSpeed, a.anchor), hop];
+        }
+      }
+      if (wallJump && Math.abs(land.x - takeoff.x) <= range) {
         const via = rebound(space, anchors, takeoff, land, b.anchor, w, h, jump);
-        if (!via) return;
-        steps.push(...via);
-      } else return;
+        if (via) return [...steps, ...via];
+      }
+      if (!build) return;
+      const rise = Math.abs(a.y - b.y);
+      // A ladder along a window must be outside its frame. Include the
+      // short step between the rung and the roof in the route and its cost.
+      if (rise && rise <= (build.ladderHeight ?? 0)) {
+        const top = a.y < b.y ? a : b, low = top === a ? b : a;
+        const r = top.anchor?.kind === 'window' ? top.anchor.rect : undefined;
+        const xs = r ? [r.x - w / 2, r.x + r.width + w / 2] : [takeoff.x];
+        const exits = xs.filter(x => x >= low.left && x <= low.right &&
+          Math.abs(clamp(x, top) - x) <= (r ? w + epsilon : epsilon));
+        const score = (x: number) => Math.abs(a.x - x) + Math.abs(x - end.x);
+        for (const x of exits.sort((l, r) => score(l) - score(r))) {
+          const foot = { x, y: a.y }, head = { x, y: b.y };
+          const climb = connection('ladder', foot, head, walkSpeed * .6, b.anchor);
+          if (!onScreens(climb, areas, w, h) || walls.some(r => crosses(r, foot, head))) continue;
+          const before = { x: a.x, y: a.y }, after = { x: clamp(x, b), y: b.y };
+          const route = [climb];
+          if (x !== a.x) route.unshift(connection('walk', before, foot, walkSpeed, a.anchor));
+          if (x !== after.x) route.push(connection('walk', head, after, walkSpeed, b.anchor));
+          return route;
+        }
+      }
+      if (land.x === takeoff.x || rise > (build.bridgeRise ?? 0) ||
+          Math.hypot(land.x - takeoff.x, rise) > (build.bridgeLength ?? 0)) return;
+      const crossing = connection('bridge', takeoff, land, walkSpeed, b.anchor);
+      if (!onScreens(crossing, areas, w, h) || walls.some(r => crosses(r, takeoff, land))) return;
+      steps.push(crossing);
     }
     return steps;
   }, batch?.pause);
+}
+
+function connection(type: 'walk' | 'ladder' | 'bridge', from: Point, to: Point, speed: number, anchor?: Surface): Leg {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const duration = Math.hypot(dx, dy) / speed;
+  return { type, from, to, duration, anchor, gravity: 0, velocity: { x: dx / duration, y: dy / duration } };
 }
 
 // A ramp's exit speed depends on the next edge. Initially price a through

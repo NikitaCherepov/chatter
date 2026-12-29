@@ -1586,6 +1586,8 @@ declare module '@chatter/ui' {
   export type LocalHit = Omit<SurfaceHit,'anchor'> & {anchor:LocalSurface};
   export type LocalSpace = {
     readonly viewport?: WorldRect;
+    /** This card is projected onto the desktop. Independent of overlay permission. */
+    readonly onDesktop: boolean;
     findPath(from:WorldPoint,to:WorldPoint,radius?:number):WorldPoint[]|null;
     travelTo(from:WorldPoint,to:WorldPoint,options:LocalTrip):Promise<TravelResult>;
     toLocal(point:WorldPoint,view:WorldRect):WorldPoint;
@@ -1630,7 +1632,7 @@ declare module '@chatter/ui' {
   export type InteractionLease = {readonly signal:AbortSignal; release():void; interact(payload?:unknown):Promise<unknown>};
   export type TravelGoal = WorldPoint | SurfaceAnchor;
   export type RouteStep = {
-    type:'walk'|'jump'|'wallJump'|'crawl'|'fly'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
+    type:'walk'|'jump'|'wallJump'|'crawl'|'fly'|'ladder'|'bridge'; from:WorldPoint; to:WorldPoint; velocity:WorldPoint;
     edge?:SurfaceHit['edge']; normal?:WorldPoint;
     gravity:number; duration:number; anchor?:SurfaceAnchor;
   };
@@ -1638,7 +1640,7 @@ declare module '@chatter/ui' {
     size?:Pick<WorldRect,'width'|'height'>; movement?:'platformer'|'crawl'|'fly'|'direct';
     edge?:SurfaceHit['edge']; speed?:number; arcHeight?:number;
     acceleration?:number; braking?:number; inertia?:number; curve?:(t:number)=>number;
-    gravity?:number; walkSpeed?:number; maxJumpHeight?:number; maxJumpDistance?:number;
+    gravity?:number; walkSpeed?:number; maxJumpHeight?:number; maxJumpDistance?:number; maxDrop?:number;
     wallJump?:boolean; allowIntermediateSurfaces?:boolean; cost?:(step:RouteStep)=>number;
   };
   export type MotionFrame = { speed:number; velocity:WorldPoint; gait:string; phase:number; type:RouteStep['type']|'idle' };
@@ -1737,7 +1739,10 @@ declare module '@chatter/ui' {
     /** Bottom-center positions, screen units and seconds. Stops at first contact. */
     trajectory(probe:TrajectoryProbe): {point:WorldPoint; velocity:WorldPoint; duration:number; hit?:SurfaceHit};
     canReach(from:WorldPoint, to:TravelGoal, options?:RouteOptions):boolean;
-    planRoute(from:WorldPoint, to:TravelGoal, options?:RouteOptions):RouteStep[]|undefined;
+    /** Planning only. Build the proposed connections before crossing them. */
+    planRoute(from:WorldPoint, to:TravelGoal, options?:RouteOptions & {build?:{
+      ladderHeight?:number; bridgeLength?:number; bridgeRise?:number; platform?:(surface:SurfaceAnchor)=>boolean
+    }}):RouteStep[]|undefined;
     find(target:string, kind?:string): WorldAnchor | undefined;
     waitFor(target:string, options?:{kind?:string; active?:boolean; expanded?:boolean; timeout?:number; signal?:AbortSignal}): Promise<WorldAnchor>;
     regions(widget:WorldAnchor | undefined, regionId?:string): WorldAnchor[];

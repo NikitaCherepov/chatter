@@ -160,6 +160,8 @@ export function travel(control: MotionControl, start: Point, goal: Goal, options
           path = directPath(control, start, goal, request, next.value.slice(1, -1), 0, velocity);
         } else if (customPath) path = directPath(control, start, goal, request, waypoints, turnRadius, entry);
         const plan = navigation || customPath ? path?.legs : control.planRoute(direct ? start : here, goal, request);
+        // Never execute an unbuilt route passed by an untyped caller.
+        if (plan?.some(step => step.type === 'ladder' || step.type === 'bridge')) return end('unreachable');
         if (!plan || (!steering && !rerouting && ++count > 64 && !navigation)) return end('unreachable');
         if (!plan.length) {
           if (direct) here = start;

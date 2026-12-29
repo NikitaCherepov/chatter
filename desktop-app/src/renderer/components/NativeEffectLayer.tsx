@@ -237,6 +237,17 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     });
   }, [runtime, controller, overlay, widget?.scope, widget?.instanceId]);
   useLayoutEffect(() => {
+    if (!desktop || !runtime || !controller || overlay !== 'WindowOverlay' || !widget || widget.preview) return;
+    // Bind only the host's own instance. A visible card has a position even
+    // without permission to observe other windows or draw outside Chatter.
+    const sync = () => {
+      const widgetViewport = desktop.cardBounds(widget.instanceId);
+      if (scene.current.widgetViewport !== widgetViewport) update({ widgetViewport });
+    };
+    sync();
+    return desktop.subscribePlacement(sync);
+  }, [desktop, runtime, controller, overlay, widget?.instanceId, widget?.preview]);
+  useLayoutEffect(() => {
     if (!painting) return;
     const binding = runtime?.mount(surface, layers, chatId,
       detached ? marker.current?.ownerDocument.defaultView?.name : '', controller);
