@@ -314,6 +314,13 @@ try {
       brain.needs.hunger.setRate(brain.traits.curiosity);
       const flower = world.nearestInteraction({x:1,y:2}, 'water', 100);
       if (flower) void world.interact(flower, 'water');
+      const ctrl = new AbortController();
+      void world.findInteraction({x:1,y:2}, 'sit', {radius: 800, signal:ctrl.signal}).then(target => {
+        if (target) void world.reserveInteraction(target, 'sit', {autoRenew:true, signal:ctrl.signal});
+      });
+      void ref.current?.perform('sit', {movement:'fly',duration:75000,signal:ctrl.signal,
+        onStart: target => console.log(target.objectId), onEnd: target => console.log(target.id)});
+
       const seat = world.nearestInteraction({x:1,y:2}, 'sit', {radius:100, reachable:true, movement:'fly'});
       if (seat) void world.reserveInteraction(seat, 'sit', {ttl:5000}).then(async lease => {
         if (!lease) return;

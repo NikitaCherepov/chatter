@@ -93,22 +93,41 @@ export function onScreens(leg: Leg, areas: Box[], w: number, h: number) {
   return true;
 }
 
-export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, options: TravelOptions = {}): Leg[] | undefined {
+// A batch belongs to one interaction lookup, footprint and snapshot. Only
+// geometry is shared. Each goal keeps its own graph, momentum and edge costs.
+export type RouteBatch = {
+  anchors?: Surface[]; areas?: Box[]; buttons?: Surface[]; spans?: Span[];
+  ceiling?: number; pause?: () => boolean;
+};
+
+export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, options: TravelOptions = {}) {
+  const search = routeSteps(space, start, goal, options);
+  let step = search.next();
+  while (!step.done) step = search.next();
+  return step.value;
+}
+
+export function* routeSteps(space: SurfaceSearch, start: Point, goal: Goal, options: TravelOptions,
+  batch?: RouteBatch): Generator<void, Leg[] | undefined> {
   const { gravity = 1800, maxJumpHeight: height = 220, maxJumpDistance: range = 420, walkSpeed = options.speed ?? 300,
     size, wallJump, allowIntermediateSurfaces = true } = options;
   const w = size?.width ?? epsilon, h = size?.height ?? epsilon;
   if (![gravity, height, range, walkSpeed, w, h].every(n => Number.isFinite(n) && n > 0)
     || !Number.isFinite(start.x) || !Number.isFinite(start.y)) return;
-  const areas = space.displays().map(d => d.workArea);
+  const areas = batch?.areas ?? space.displays().map(d => d.workArea);
   const direct = options.movement === 'direct';
-  const anchors = direct ? [] : space.candidates(options);
+  const base = batch?.anchors ?? (direct ? [] : space.candidates(options));
+  if (batch) {
+    batch.areas = areas;
+    batch.anchors = base;
+  }
   // An explicit local destination is eligible even when other objects
   // published by this controller are omitted from the obstacle set.
-  const target = 'rect' in goal ? space.candidates({ kind: goal.kind, excludeSelf: options.excludeSelf ?? false })
-    .find(a => same(a, goal)) : undefined;
+  const target = 'rect' in goal ? (batch ? goal : space.candidates({ kind: goal.kind, excludeSelf: options.excludeSelf ?? false })
+    .find(a => same(a, goal))) : undefined;
   if ('rect' in goal && !target) return;
-  const live = target && anchors.find(a => same(a, target));
-  if (target && !live && !direct) anchors.push(target);
+  const live = target && base.find(a => same(a, target));
+  const anchors = target && !live && !direct ? [...base, target] : base;
   if (direct || options.movement === 'fly' || options.movement === 'crawl') {
     const width = size?.width ?? 0, bodyHeight = size?.height ?? 0;
     const graph = linearRoute(space, start, live ?? target ?? goal, anchors, options, width, bodyHeight);
@@ -128,13 +147,42 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
     const finish = node(point(graph.end));
     const nodes = [finish, { ...node(point(start)), cost: 0 }];
     if (allowIntermediateSurfaces) for (const p of graph.corners) nodes.push(node(point(p)));
-    return shortest(nodes, finish, options, (a, b) => {
+    return yield* shortest(nodes, finish, options, (a, b) => {
       const step = graph.connect({ x: a.x, y: a.y }, { x: b.x, y: b.y });
       if (step && onScreens(step, areas, width, bodyHeight)) return [step];
-    });
+    }, batch?.pause);
   }
-  const buttons = space.controls();
-  const spans = anchors.flatMap(a => ledges(space, a, buttons, w, h));
+  if (batch && target) {
+    if (target.rect.width < w) return;
+    // Even with unlimited horizontal range, a gap larger than a jump (or
+    // both halves of a wall jump) cannot be bridged by any sequence of ledges.
+    const rise = height * (wallJump ? 2 : 1);
+    if (target.rect.y < start.y - rise - epsilon) {
+      if (batch.ceiling === undefined) {
+        let ceiling = start.y - rise - epsilon;
+        if (allowIntermediateSurfaces) {
+          const levels = base.map(a => a.rect.y + (a.kind === 'display' ? a.rect.height : 0));
+          for (const y of levels.sort((a, b) => b - a)) {
+            if (y < ceiling) break;
+            ceiling = Math.min(ceiling, y - rise - epsilon);
+          }
+        }
+        batch.ceiling = ceiling;
+      }
+      if (target.rect.y < batch.ceiling) return;
+    }
+  }
+  const buttons = batch?.buttons ?? space.controls();
+  let baseSpans = batch?.spans;
+  if (!baseSpans) {
+    baseSpans = [];
+    for (const a of base) {
+      if (batch?.pause?.()) yield;
+      baseSpans.push(...ledges(space, a, buttons, w, h));
+    }
+    if (batch) { batch.buttons = buttons; batch.spans = baseSpans; }
+  }
+  const spans = target && !live ? baseSpans.concat(ledges(space, target, buttons, w, h)) : baseSpans;
   let end: Point;
   if (target) {
     const x = target.rect.x + target.rect.width / 2;
@@ -176,7 +224,7 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
   const initial = spans.filter(s => within(start, s));
   if (!initial.length) initial.push(point(start));
   for (const s of initial) nodes.push({ ...node(s), x: start.x, cost: 0 });
-  return shortest(nodes, finish, options, (a, b) => {
+  return yield* shortest(nodes, finish, options, (a, b) => {
     if (a.y - b.y > height * (wallJump ? 2 : 1)) return;
     const takeoff = { x: clamp(clamp(end.x, b), a), y: a.y };
     const land = { x: clamp(takeoff.x, b), y: b.y };
@@ -194,7 +242,7 @@ export function planRoute(space: SurfaceSearch, start: Point, goal: Goal, option
       } else return;
     }
     return steps;
-  });
+  }, batch?.pause);
 }
 
 // A ramp's exit speed depends on the next edge. Initially price a through
@@ -226,11 +274,13 @@ function motionCost(a: Node, steps: Leg[], terminal: boolean, drive: Drive, iner
 }
 
 // All movement modes share graph traversal, cost overrides and route reconstruction.
-function shortest(nodes: Node[], finish: Node, options: TravelOptions, connect: (a: Node, b: Node) => Leg[] | undefined) {
+function* shortest(nodes: Node[], finish: Node, options: TravelOptions, connect: (a: Node, b: Node) => Leg[] | undefined,
+  pause?: () => boolean) {
   const { cost, inertia = 1 } = options;
   const drive = !cost && (options[journey] ?? (
     options.acceleration != null || options.braking != null || options.curve || options.inertia != null
       ? { profile: speedProfile(options), velocity: { x: 0, y: 0 } } : undefined));
+  let checks = 0;
   for (;;) {
     let current: Node | undefined;
     for (const n of nodes) if (!n.closed && n.cost < (current?.cost ?? Infinity)) current = n;
@@ -244,6 +294,7 @@ function shortest(nodes: Node[], finish: Node, options: TravelOptions, connect: 
     a.closed = true;
     for (const b of nodes) {
       if (b.closed || b.cost <= a.cost) continue;
+      if (pause && ++checks % 16 === 0 && pause()) yield;
       const steps = connect(a, b);
       if (!steps) continue;
       let total = a.cost, approach: Approach | undefined;

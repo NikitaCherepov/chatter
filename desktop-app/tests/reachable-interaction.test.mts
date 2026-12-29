@@ -53,3 +53,41 @@ test('an explicit local seat at the current position needs no steps and can be e
   assert.equal(world.nearestInteraction(from, 'sit', { ...options, radius: 0 }), here);
   assert.equal(world.nearestInteraction(from, 'sit', { ...options, excludeSelf: true }), next);
 });
+
+test('the vertical bound keeps valid wall jumps and async search can skip an occupied place', async () => {
+  const wall = { ...seat(1, 60, 100, 40, 'stand'), rect: { x: 60, y: 100, width: 40, height: 200 } };
+  const target = seat(2, -40, 130);
+  const world = scene([wall, target]);
+  const options = { maxJumpDistance: 200, maxJumpHeight: 100, size, allowIntermediateSurfaces: false };
+  assert.equal(await world.findInteraction(from, 'sit', options), undefined);
+  assert.equal(await world.findInteraction(from, 'sit', { ...options, wallJump: true }), target);
+  assert.equal(await world.findInteraction(from, 'sit', { ...options, reachable: false }), target);
+  assert.equal(await world.findInteraction(from, 'sit', { ...options, wallJump: true, skip: new Set([2]) }), undefined);
+});
+
+test('long lookups yield, recheck object identity on resume and promptly release an aborted frame', async t => {
+  let time = 0, tick: (() => void) | undefined;
+  t.mock.method(performance, 'now', () => time);
+  const a = seat(1, 40), b = seat(2, 80), c = seat(3, 120);
+  let objects = [a, b, c];
+  const { world } = effectWorld(() => objects, () => () => {}, [], async () => {}, undefined, undefined,
+    (cb: () => void) => { tick = cb; return () => { tick = undefined; }; });
+  const options = { movement: 'direct', cost: ({ to }: { to: typeof from }) => {
+    if (to.x === 60) { time += 5; return Infinity; }
+    return 1;
+  } };
+  const pending = world.findInteraction(from, 'sit', options);
+  await Promise.resolve();
+  assert(tick);
+  objects = [a, { ...b, id: 20 }, c];
+  tick();
+  assert.equal(await pending, c);
+  assert.equal(tick, undefined);
+  const abort = new AbortController();
+  const cancelled = world.findInteraction(from, 'sit', { ...options, signal: abort.signal });
+  await Promise.resolve();
+  assert(tick);
+  abort.abort();
+  assert.equal(tick, undefined);
+  assert.equal(await cancelled, undefined);
+});

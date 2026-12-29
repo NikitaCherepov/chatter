@@ -138,7 +138,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     React.useLayoutEffect(() => { if (spec) publisher.publishObject(spec); });
   }
   const map = effectWorld(getWorld, subscribe, targets, sdk?.navigate ?? (async () => { throw Error('runtime_unavailable'); }),
-    windows, () => screens?.displays ?? []);
+    windows, () => screens?.displays ?? [], animate);
   Object.assign(map.world, publisher, {
     moveWindow: sdk?.moveWindow ?? (async () => false),
     minimizeWindow: sdk?.minimizeWindow ?? (async () => false),
@@ -208,7 +208,8 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     return subscribeFrame((scene, dt) => step(dt, scene.reducedMotion));
   }
   return { useActions: actions.useActions, updateWorld, publish, windows, windowAt, useAnchor, useWorldObject, contacts: map.contacts, getWorld, displays: map.world.displays,
-    animate, query: map.world.query, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
+    animate, findInteraction: map.world.findInteraction, reserveInteraction: map.world.reserveInteraction,
+    query: map.world.query, planRoute: map.world.planRoute, liveAnchor: map.liveAnchor, resolveGoal: map.resolveGoal };
 }
 function subscribeFrame(tick: (scene: Scene, dt: number) => void) {
   frames.add(tick);

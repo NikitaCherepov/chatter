@@ -665,20 +665,22 @@ To let a character water a plant across extensions, register actions in the plan
     })
     useWorldObject({ id:'plant', bounds, properties:{ species:'iris', ...offers } })
 
-For SpatialObject use properties={{ species:'iris', ...offers }} instead of publishing twice. In a different controller:
+For SpatialObject use properties={{ species:'iris', ...offers }} instead of publishing twice. To use an offered action, prefer perform on the owning WindowOverlay ref. Return its Promise from useBehavior's run so the activity stays active. Example for an object offering an action named 'nap':
 
-    const plant = world.nearestInteraction(feet, 'water', 800)
-    if (plant && actor.current) {
-      const result = await actor.current.travelTo(plant, { movement:'fly', signal })
-      if (result === 'arrived' && !signal.aborted) {
-        try { if (await world.interact(plant, 'water')) celebrate() }
-        catch { /* lost, busy or timed out; reconsider next time */ }
-      }
-    }
+    run: signal => actor.current?.perform('nap', {
+      movement:'fly', dynamicObstacles:true, radius:800, signal,
+      duration:10 * 60 * 1000,
+      onStart: () => setPose('sleeping'),
+      onEnd: () => setPose('awake')
+    })
+
+- perform uses the current body size, finds a reachable offer, reserves it before travelling and tries another candidate if the reservation is taken. After arrival it calls the action with payload (default null). Return false from the handler to decline. Keep the handler quick. duration is the stay AFTER acceptance in milliseconds (default 0). The actor can stay for longer than a minute. You own the artwork and the next destination.
+- onStart(target, result) and onEnd(target) are synchronous pose callbacks. Once started, the stay always gets one onEnd, even on cancellation. Dragging, stopTravel(), a new trip or activity, or aborting signal releases the reservation. Host removal also interrupts the activity. Results are 'completed', 'unavailable' (including no eligible offer), 'unreachable' (path lost), 'declined' or 'cancelled'. Handler errors can reject the Promise. In useBehavior supply onError. Do not start a search on every frame.
+- For custom movement, await world.findInteraction(feet, action, {radius, movement, size, signal}). It checks reachability by default, shares geometry across candidates and yields during expensive searches. Check the returned anchor and cancellation before starting work. world.nearestInteraction is the synchronous alternative for cheap lookups.
 
 - Actions are free-form. Use the same name and payload on both sides. A published offer works in its own controller and across extensions. Set excludeSelf:true to search outside this controller. A number as the third argument limits distance to the object's rectangle. This lookup alone does not check the path or enforce physical proximity.
-- For a reachable destination use {radius, reachable:true, movement, size, ...routeOptions}. The nearest eligible surface with a valid plan wins, including routes via intermediate supports. Supply the actor's body size and pass the same movement settings to travelTo. Restrict the radius in dense scenes and search when choosing an activity, not every frame.
-- When several actors compete for one action, reserve it BEFORE travelling. This is optional. For example, given an object offering an author-defined action called 'sit':
+- For a reachable destination with nearestInteraction use {radius, reachable:true, movement, size, ...routeOptions}. The nearest eligible surface with a valid plan wins, including routes via intermediate supports. Supply the actor's body size and pass the same movement settings to travelTo. Restrict the radius in dense scenes and search when choosing an activity, not every frame.
+- For manual control of a shared action, reserve it BEFORE travelling. perform already does this. For example, given an object offering an author-defined action called 'sit':
 
     async function visit(feet, signal) {
       const route = { movement:'fly' as const, speed:260 }
@@ -686,16 +688,16 @@ For SpatialObject use properties={{ species:'iris', ...offers }} instead of publ
         ...route, radius:800, reachable:true, size:{width:40,height:48}
       })
       if (!seat || !actor.current) return
-      const lease = await world.reserveInteraction(seat, 'sit', { signal, ttl:15000 })
+      const lease = await world.reserveInteraction(seat, 'sit', { signal, autoRenew:true })
       if (!lease) return // lost the race, choose again on the next decision
       try {
         const result = await actor.current.travelTo(seat, { ...route, dynamicObstacles:true, signal:lease.signal })
         if (result === 'arrived' && !lease.signal.aborted && await lease.interact())
-          await restUntilReady(lease.signal) // your own activity, finish before expiry
+          await restUntilReady(lease.signal) // finish your activity or respond to cancellation
       } finally { lease.release() }
     }
 
-- A lease hides only this action from discovery. Other actions stay available. Keep the action registered in useInteractions while occupied. The owner checks competing requests atomically even if a snapshot is stale. Use lease.interact(payload?) instead of world.interact for the reserved action. The lease ends on release(), intent cancellation (pass the run signal), removal of the object or action, peer disconnect, or expiry. Its signal aborts on loss. TTL is 1–60000 ms, default 15000. Reservations have their own 16-slot channel budget. Individual calls still have the ordinary channel timeout. Treat disconnects, timeouts and busy errors as failed attempts and reconsider later.
+- A lease hides only this action from discovery. Other actions stay available. Keep the action registered in useInteractions while occupied. The owner checks competing requests atomically even if a snapshot is stale. Use lease.interact(payload?) instead of world.interact for the reserved action. The lease ends on release(), intent cancellation (pass the run signal), removal of the object or action, peer disconnect, or expiry. Its signal aborts on loss. TTL is 1–60000 ms, default 15000. For a long stay pass autoRenew:true with a cancellation signal and TTL of at least 1000 ms. The active client renews halfway through each TTL without reacquiring the slot. Always release in finally. If the controller stalls, the host expires the lease. Reservations have their own 16-slot channel budget. Individual calls still have the ordinary channel timeout. Treat disconnects, timeouts and busy errors as failed attempts and reconsider later.
 - Actions use the existing extension channels. All useInteractions hooks in a controller share one of its 16 channels. For a forest render a child component per tree, keyed by its stable object id. Each child can call useInteractions and useWorldObject. Do not call hooks inside a variable-length loop. Send actions on demand, never once per frame. In previews, on startup or before the peer is known there may be no results. Dispatch rechecks the exact published object, owner and peer. Never switch copies on failure. Use the handler's second argument for source.peer and source.signal. Withdrawing the object, disconnecting or unsubscribing cancels pending requests. Treat calls as untrusted, never expose privileged tools. See docs/channels.md for timeouts and idempotent transfers.
 
 ### Autonomous actions and reactions

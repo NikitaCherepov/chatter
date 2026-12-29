@@ -69,12 +69,11 @@ function bridge() {
   return api;
 }
 
-function request<T>(message: object, lease?: AbortController): Promise<T> {
+function request<T>(message: object, lease?: AbortController, id = crypto.randomUUID()): Promise<T> {
   return new Promise((resolve, reject) => {
     const api = bridge();
     if (!api) return reject(Error('channel_unavailable'));
     if (pending.size >= 16) return reject(Error('channel_busy'));
-    const id = crypto.randomUUID();
     if (lease) {
       leases.set(id, lease);
       lease.signal.addEventListener('abort', () => {
@@ -89,8 +88,16 @@ function request<T>(message: object, lease?: AbortController): Promise<T> {
 }
 
 /** @internal Retain the receiver's abort signal until release, expiry or disconnect. */
-export function holdInteraction(channel: string, peer: string, payload: unknown, ttl: number, lease: AbortController) {
-  return request<boolean>({ type: 'emit', channel, event: 'reserve', peer, payload, ttl }, lease);
+export async function holdInteraction(channel: string, peer: string, payload: unknown, ttl: number, lease: AbortController, autoRenew = false) {
+  const id = crypto.randomUUID();
+  const accepted = await request<boolean>({ type: 'emit', channel, event: 'reserve', peer, payload, ttl }, lease, id);
+  // A stalled or disconnected controller stops renewing. The host still owns expiry.
+  if (accepted && autoRenew && !lease.signal.aborted) {
+    const api = bridge();
+    const timer = setInterval(() => api.sendChannel({ type: 'renew', id }), ttl / 2);
+    lease.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+  }
+  return accepted;
 }
 
 export const channels = {

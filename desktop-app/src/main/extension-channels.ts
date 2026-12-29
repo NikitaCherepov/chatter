@@ -52,10 +52,13 @@ export class ExtensionChannels {
     const reply = (error?: string, result?: unknown) => peer.send({ type: 'reply', id, error, result });
     const scope = peer.scope();
     // Release is scoped to the requester and must work even at the message limit.
-    if (type === 'release') {
-      for (const [key, call] of this.pending)
-        if (call.ttl && call.from === peer && call.request === id)
+    if (type === 'release' || type === 'renew') {
+      for (const [key, call] of this.pending) {
+        if (!call.ttl || call.from !== peer || call.request !== id) continue;
+        if (type === 'release' || scope !== call.scope || call.to.scope() !== call.scope)
           this.finish(key, call, 'channel_disconnected');
+        else if (call.held) call.timer.refresh();
+      }
       return;
     }
     if (type === 'result') {

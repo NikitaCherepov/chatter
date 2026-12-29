@@ -111,7 +111,8 @@ export async function interact(target: WorldAnchor, current: WorldAnchor | undef
 }
 
 export async function reserveInteraction(target: WorldAnchor, current: WorldAnchor | undefined, action: string,
-  { signal, ttl = 15000 }: { signal?: AbortSignal; ttl?: number } = {}) {
+  { signal, ttl = 15000, autoRenew = false }: { signal?: AbortSignal; ttl?: number; autoRenew?: boolean } = {}) {
+  if (autoRenew && (!signal || ttl < 1000)) throw Error('interaction_renewal_requires_signal_and_ttl_at_least_1000');
   const offer = currentOffer(target, current, action);
   if (!offer || !current?.peer || signal?.aborted) return;
   const peer = current.peer;
@@ -121,7 +122,7 @@ export async function reserveInteraction(target: WorldAnchor, current: WorldAnch
   lease.signal.addEventListener('abort', () => signal?.removeEventListener('abort', release), { once: true });
   const request = { id: current.id, objectId: offer.objectId, action, token: crypto.randomUUID() };
   try {
-    if (await holdInteraction(offer.channel, peer, request, ttl, lease) && !lease.signal.aborted) {
+    if (await holdInteraction(offer.channel, peer, request, ttl, lease, autoRenew) && !lease.signal.aborted) {
       return {
         signal: lease.signal, release,
         async interact(payload: unknown = null) {

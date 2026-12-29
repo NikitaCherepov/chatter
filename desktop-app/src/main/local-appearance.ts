@@ -1622,6 +1622,12 @@ declare module '@chatter/ui' {
     waypoints?:readonly WorldPoint[]; turnRadius?:number; dynamicObstacles?:boolean;
     gaits?:Record<string,number>; strideLength?:number; onMotion?:(frame:MotionFrame)=>void;
   };
+  export type PerformOptions = Omit<TravelOptions,'turnRadius'|'waypoints'> & {
+    radius?:number; duration?:number; payload?:unknown;
+    onStart?(target:WorldAnchor,result:unknown):void;
+    onEnd?(target:WorldAnchor):void;
+  };
+  export type PerformResult = 'completed'|'unavailable'|'unreachable'|'cancelled'|'declined';
   export type TravelResult = 'arrived'|'unreachable'|'cancelled'|'unavailable';
   export type NetworkPoint = WorldPoint & {mass:number};
   export type NetworkSource = WorldPoint | Pick<WorldPin,'current'>;
@@ -1646,6 +1652,7 @@ declare module '@chatter/ui' {
     /** Current world bounds, or null until placed. This does not publish the object. */
     bounds(): WorldRect | null;
     travelTo(goal:TravelGoal, options?:TravelOptions):Promise<TravelResult>;
+    perform(action:string, options?:PerformOptions):Promise<PerformResult>;
     stopTravel():void;
     attach(windowId:number):boolean;
     detach():void;
@@ -1709,7 +1716,8 @@ declare module '@chatter/ui' {
     near(x:number, y:number, radius:number, key?:string): WorldAnchor[];
     nearest(point:WorldPoint, key?:string): WorldAnchor | undefined;
     nearestInteraction(point:WorldPoint, action:string, options?:number | (RouteOptions & {radius?:number; reachable?:boolean})):WorldAnchor | undefined;
-    reserveInteraction(target:WorldAnchor, action:string, options?:{signal?:AbortSignal; ttl?:number}):Promise<InteractionLease | undefined>;
+    findInteraction(point:WorldPoint, action:string, options?:RouteOptions & {radius?:number; reachable?:boolean; signal?:AbortSignal}):Promise<WorldAnchor | undefined>;
+    reserveInteraction(target:WorldAnchor, action:string, options?:{ttl?:number} & ({signal?:AbortSignal; autoRenew?:false} | {signal:AbortSignal; autoRenew:true})):Promise<InteractionLease | undefined>;
     interact(target:WorldAnchor, action:string, payload?:unknown):Promise<unknown>;
     /** Probe from the middle of the leading edge in screen units. Defaults to down. */
     nearestSurface(probe:SurfaceProbe & {kind:'window'}): SurfaceHit<WorldWindowHit> | undefined;

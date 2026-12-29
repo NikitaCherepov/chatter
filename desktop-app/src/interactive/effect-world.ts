@@ -3,7 +3,7 @@ import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
 import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
 import type { ScreenDisplay, ScreenView } from '../main/effect-desktop';
 import { surfaceSearch, type Surface, type WindowEdgeProbe } from './surface-search';
-import { planRoute, type Goal, type TravelOptions } from './route-planner';
+import { planRoute, routeSteps, type Goal, type RouteBatch, type TravelOptions } from './route-planner';
 import { visibleParts, windowPlane } from '../renderer/lib/window-attachment';
 import { contains, intersects } from './spatial';
 import { trajectories } from './trajectory';
@@ -17,6 +17,8 @@ export type Query = Pick<WorldAnchor, 'properties' | 'visible' | 'collidable'> &
   kind?: string; excludeSelf?: boolean; near?: Point & { radius: number };
 };
 type WaitOptions = { kind?: string; active?: boolean; expanded?: boolean; timeout?: number; signal?: AbortSignal };
+type InteractionSearch = TravelOptions & { radius?: number; reachable?: boolean };
+type InteractionTask = InteractionSearch & { signal?: AbortSignal; skip?: ReadonlySet<number> };
 type Place = EffectTarget & { visible: boolean; active: boolean; expanded?: boolean; anchors: WorldAnchor[] };
 type Branch = Place & { children: Branch[] };
 type SurfaceLife = {
@@ -86,7 +88,8 @@ function visibleDistance(anchor: Pick<WorldAnchor, 'rect'>, x: number, y: number
 
 export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => void) => () => void,
   catalog: EffectTarget[], navigate: (target: string, action: EffectAction) => Promise<unknown>,
-  windows: () => ScreenView[] = () => [], displays: () => ScreenDisplay[] = () => []) {
+  windows: () => ScreenView[] = () => [], displays: () => ScreenDisplay[] = () => [],
+  animate?: (tick: () => void) => () => void) {
   const match = (a: WorldAnchor, key?: string) => key === undefined || a.kind === key || a.target === key;
   function find(target: string, kind?: string) {
     return read().find(a => match(a, target) && (!kind || a.kind === kind));
@@ -195,8 +198,8 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
   const space = surfaceSearch(query, windows, displays);
   const { trajectory, invalidate } = trajectories(space);
   const { nearestSurface, contacts } = space;
-  function closest(point: Point, accepts: (a: WorldAnchor) => boolean, radius = Infinity, route?: TravelOptions) {
-    const candidates: { anchor: WorldAnchor; distance: number }[] | undefined = route ? [] : undefined;
+  function closest(point: Point, accepts: (a: WorldAnchor) => boolean, radius = Infinity,
+    candidates?: { anchor: WorldAnchor; distance: number }[]) {
     let best: WorldAnchor | undefined, min = Infinity;
     for (const a of read()) {
       if (!accepts(a)) continue;
@@ -205,10 +208,64 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       if (candidates) candidates.push({ anchor: a, distance: d });
       else { min = d; best = a; }
     }
-    if (!candidates) return best;
-    // Keep geometric order. Stop at the first viable route, including an empty one at the goal.
+    return best;
+  }
+  function* interactions(point: Point, action: string, search: InteractionTask, pause?: () => boolean)
+    : Generator<void, WorldAnchor | undefined> {
+    const accepts = (a: WorldAnchor) => !(search.excludeSelf && a.self) && !(search.reachable && a.collidable === false)
+      && !search.skip?.has(a.id) && !!offerFor(a, action);
+    if (!search.reachable) return closest(point, accepts, search.radius);
+    const candidates: { anchor: WorldAnchor; distance: number }[] = [];
+    closest(point, accepts, search.radius, candidates);
     candidates.sort((a, b) => a.distance - b.distance);
-    return candidates.find(({ anchor }) => planRoute(space, point, anchor, route) !== undefined)?.anchor;
+    const snapshot = read();
+    let scene = snapshot, batch: RouteBatch = { pause };
+    for (const { anchor } of candidates) {
+      if (pause?.()) yield;
+      if (search.signal?.aborted) return;
+      // Reuse ledges only in the same scene. A delayed search may not take
+      // over a newly published seat under the same name.
+      if (pause && scene !== read()) { scene = read(); batch = { pause }; }
+      const current = scene === snapshot ? anchor : liveAnchor(anchor);
+      if (!current || current.id !== anchor.id || current.peer !== anchor.peer || !accepts(current)
+        || visibleDistance(current, point.x, point.y) > (search.radius ?? Infinity)) continue;
+      const route = yield* routeSteps(space, point, current, search, batch);
+      if (!route) continue;
+      if (!pause || scene === read()) return current;
+      const live = liveAnchor(current);
+      if (live && live.id === current.id && live.peer === current.peer && accepts(live)
+        && live.rect.x === current.rect.x && live.rect.y === current.rect.y
+        && live.rect.width === current.rect.width && live.rect.height === current.rect.height) return live;
+    }
+    return;
+  }
+  function nextFrame(signal?: AbortSignal) {
+    return new Promise<void>(resolve => {
+      // Subscribe after the current draw loop, which visits its callbacks in insertion order.
+      const resume = () => {
+        stop?.();
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', resume);
+        resolve();
+      };
+      let stop: (() => void) | undefined;
+      const timer = setTimeout(resume, animate ? 50 : 0);
+      signal?.addEventListener('abort', resume, { once: true });
+      if (animate) queueMicrotask(() => { if (!signal?.aborted) stop = animate(resume); });
+    });
+  }
+  async function findInteraction(point: Point, action: string, options: number | InteractionTask = {}) {
+    const search = typeof options === 'number' ? { radius: options } : options;
+    let deadline = performance.now() + 2;
+    const work = interactions(point, action, { ...search, reachable: search.reachable ?? true },
+      () => !!search.signal?.aborted || performance.now() >= deadline);
+    while (!search.signal?.aborted) {
+      const step = work.next();
+      if (step.done) return search.signal?.aborted ? undefined : step.value;
+      if (search.signal?.aborted) return;
+      await nextFrame(search.signal);
+      deadline = performance.now() + 2;
+    }
   }
   const world = {
     find, waitFor, query, attach, windows, displays, nearestSurface,
@@ -226,12 +283,14 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     near: (x: number, y: number, radius: number, key?: string) =>
       read().filter(a => match(a, key) && visibleDistance(a, x, y) <= radius),
     nearest: (point: Point, key?: string) => closest(point, a => match(a, key)),
-    nearestInteraction(point: Point, action: string, options?: number | (TravelOptions & { radius?: number; reachable?: boolean })) {
-      const search = typeof options === 'number' ? { radius: options } : options;
-      return closest(point, a => !(search?.excludeSelf && a.self) && !(search?.reachable && a.collidable === false)
-        && !!offerFor(a, action), search?.radius, search?.reachable ? search : undefined);
+    findInteraction,
+    nearestInteraction(point: Point, action: string, options: number | InteractionSearch = {}) {
+      const search = interactions(point, action, typeof options === 'number' ? { radius: options } : options);
+      let step = search.next();
+      while (!step.done) step = search.next();
+      return step.value;
     },
-    reserveInteraction: (target: WorldAnchor, action: string, options?: { signal?: AbortSignal; ttl?: number }) =>
+    reserveInteraction: (target: WorldAnchor, action: string, options?: { signal?: AbortSignal; ttl?: number; autoRenew?: boolean }) =>
       reserveInteraction(target, liveAnchor(target), action, options),
     interact: (target: WorldAnchor, action: string, payload: unknown = null) =>
       interact(target, liveAnchor(target), action, payload),

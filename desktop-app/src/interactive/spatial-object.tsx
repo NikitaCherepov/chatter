@@ -8,11 +8,13 @@ import { surfaceSearch, type SurfaceHit } from './surface-search';
 import type { Query, WorldAnchor, WorldObject } from './effect-world';
 import type { layerEvents } from './layer-events';
 import type { Goal } from './route-planner';
+import { perform, type ActionWorld, type PerformOptions, type PerformResult } from './spatial-perform';
 import { traveller } from './linear-route';
 import { travel, type MotionControl, type Travel, type TravelResult } from './spatial-travel';
 
 type SpatialHandle = {
   travelTo(goal: Goal, options?: Travel): Promise<TravelResult>;
+  perform(action: string, options?: PerformOptions): Promise<PerformResult>;
   stopTravel(): void;
   attach(windowId: number): boolean;
   detach(): void;
@@ -59,7 +61,7 @@ export function spatialObject({
     proximity?: number, onProximity?: (event: Proximity) => void, passive?: boolean): void;
   toScreen(p: Point): Point; fromScreen(p: Point): Point;
   visitSettings(): () => void;
-  control?: MotionControl & {
+  control?: MotionControl & ActionWorld & {
     windows(): ScreenView[];
     displays(): ScreenDisplay[];
     contacts: ReturnType<typeof surfaceSearch>['contacts'];
@@ -85,7 +87,12 @@ export function spatialObject({
     const gesture = React.useRef<Gesture>({ origin: zero, delta: zero, held: false, hover: false, moved: false }).current;
     const placed = React.useRef<Binding | undefined>(undefined);
     const journey = React.useRef<ReturnType<typeof travel> | undefined>(undefined);
-    React.useLayoutEffect(() => () => journey.current?.(), [channel]);
+    const activity = React.useRef<AbortController | undefined>(undefined);
+    function stop() {
+      activity.current?.abort();
+      journey.current?.();
+    }
+    React.useLayoutEffect(() => stop, [channel]);
     const front = React.useRef(false);
     const last = React.useRef<Pose | undefined>(undefined);
     const destination = React.useRef<number | undefined>(undefined);
@@ -153,64 +160,84 @@ export function spatialObject({
       gesture.delta = zero;
       redraw();
     }
-    React.useImperativeHandle(owner ? ref : null, () => ({
-      travelTo(goal, options = {}) {
-        if (!control || gesture.held || hidden || !bounds.width || !bounds.height) {
-          journey.current?.();
-          return Promise.resolve('unavailable' as const);
-        }
-        const carry = !options.signal?.aborted && options.inertia !== 0 && (options.inertia != null ||
-          options.acceleration != null || options.braking != null || options.curve || options.turnRadius);
-        const incoming = carry ? journey.current?.handoff() : undefined;
-        if (!incoming) journey.current?.();
-        const footprint = { width: bounds.width, height: bounds.height };
-        const feet = incoming?.feet ?? { x: point.x + footprint.width / 2, y: point.y + footprint.height };
-        return new Promise<TravelResult>((resolve, reject) => {
-          if (options.signal?.aborted) return resolve('cancelled');
-          // Freeze takeoff before a simultaneous publish changes anchor/position.
-          place({ x: feet.x - footprint.width / 2, y: feet.y - footprint.height });
-          destination.current = 'rect' in goal ? (goal.kind === 'window' ? goal.id : goal.windowId) : undefined;
-          journey.current = travel(control, feet, goal, { ...options, size: footprint, [traveller]: id }, (p, arrived) => {
-            const next = { x: p.x - footprint.width / 2, y: p.y - footprint.height };
-            const anchor = arrived && 'rect' in goal ? goal : undefined;
-            if (anchor && anchor.kind !== 'display' && anchor.kind !== 'window') {
-              const at = control.liveAnchor(anchor);
-              if (at) {
-                placed.current = { id: at.windowId, support: at.id, offset: sub(next, at.rect) };
-                gesture.delta = zero;
-                front.current = false;
-                redraw();
-                return;
-              }
+    function travelTo(goal: Goal, options: Travel = {}): Promise<TravelResult> {
+      if (!control || gesture.held || hidden || !bounds.width || !bounds.height) {
+        journey.current?.();
+        return Promise.resolve('unavailable' as const);
+      }
+      const carry = !options.signal?.aborted && options.inertia !== 0 && (options.inertia != null ||
+        options.acceleration != null || options.braking != null || options.curve || options.turnRadius);
+      const incoming = carry ? journey.current?.handoff() : undefined;
+      if (!incoming) journey.current?.();
+      const footprint = { width: bounds.width, height: bounds.height };
+      const feet = incoming?.feet ?? { x: point.x + footprint.width / 2, y: point.y + footprint.height };
+      return new Promise<TravelResult>((resolve, reject) => {
+        if (options.signal?.aborted) return resolve('cancelled');
+        // Freeze takeoff before a simultaneous publish changes anchor/position.
+        place({ x: feet.x - footprint.width / 2, y: feet.y - footprint.height });
+        destination.current = 'rect' in goal ? (goal.kind === 'window' ? goal.id : goal.windowId) : undefined;
+        journey.current = travel(control, feet, goal, { ...options, size: footprint, [traveller]: id }, (p, arrived) => {
+          const next = { x: p.x - footprint.width / 2, y: p.y - footprint.height };
+          const anchor = arrived && 'rect' in goal ? goal : undefined;
+          if (anchor && anchor.kind !== 'display' && anchor.kind !== 'window') {
+            const at = control.liveAnchor(anchor);
+            if (at) {
+              placed.current = { id: at.windowId, support: at.id, offset: sub(next, at.rect) };
+              gesture.delta = zero;
+              front.current = false;
+              redraw();
+              return;
             }
-            const win = anchor?.kind === 'window' ? control.windows().find(w => w.id === anchor.id)
-              : arrived && !anchor && depth === 'auto' ? control.windowAt(p.x, p.y) : undefined;
-            place(next, win);
-          }, (result, error) => {
-            journey.current = undefined;
-            destination.current = undefined;
-            redraw();
-            if (error !== undefined) reject(error);
-            else resolve(result);
-          }, incoming);
-        });
+          }
+          const win = anchor?.kind === 'window' ? control.windows().find(w => w.id === anchor.id)
+            : arrived && !anchor && depth === 'auto' ? control.windowAt(p.x, p.y) : undefined;
+          place(next, win);
+        }, (result, error) => {
+          journey.current = undefined;
+          destination.current = undefined;
+          redraw();
+          if (error !== undefined) reject(error);
+          else resolve(result);
+        }, incoming);
+      });
+    }
+    // A search or reservation may span renders. Start from the current pose.
+    const move = React.useRef(travelTo);
+    React.useLayoutEffect(() => { move.current = travelTo; });
+    React.useImperativeHandle(owner ? ref : null, () => ({
+      travelTo(goal, options) {
+        activity.current?.abort();
+        return travelTo(goal, options);
       },
-      stopTravel() { journey.current?.(); },
+      async perform(action, options = {}) {
+        if (options.signal?.aborted) return 'cancelled';
+        if (!control || gesture.held || !located) return 'unavailable';
+        stop();
+        const intent = new AbortController();
+        activity.current = intent;
+        const signal = options.signal ? AbortSignal.any([options.signal, intent.signal]) : intent.signal;
+        try {
+          return await perform(control, id, bounds, (target, trip) => move.current(target, trip), action, options, signal);
+        } finally {
+          if (activity.current === intent) activity.current = undefined;
+        }
+      },
+      stopTravel: stop,
       attach(id: number) {
         const recipient = control?.windows().find(w => w.id === id && w.visible && !w.minimized);
         if (!recipient) return false;
-        journey.current?.();
+        stop();
         place(point, recipient);
         return true;
       },
       detach() {
-        journey.current?.();
+        stop();
         last.current = { bounds, windowId: DESKTOP_PLANE };
         place(point);
       },
       bringToFront() { front.current = true; redraw(); },
       resetPosition() {
-        journey.current?.();
+        stop();
         gesture.held = front.current = false;
         gesture.delta = zero;
         placed.current = undefined;
@@ -234,7 +261,8 @@ export function spatialObject({
       const g = gesture;
       if (event.type === 'enter' || event.type === 'leave') g.hover = event.type === 'enter';
       if (draggable && event.type === 'down') {
-        journey.current?.();
+        if (activity.current && placed.current?.support != null) place(point);
+        stop();
         g.origin = point;
         g.held = true;
         g.moved = false;
