@@ -89,10 +89,29 @@ static partial class WindowGeometry {
             Wallpaper(h, pid, x, y, width, height);
         Console.WriteLine("window:{0}:{1}", id, accepted ? 1 : 0);
     }
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder name, int size);
+
+    // Conservative hint only. Fullscreen browsers and ordinary apps remain interactive.
+    static bool IsGameWindow(IntPtr h) {
+        var name = new StringBuilder(64);
+        GetClassName(h, name, name.Capacity);
+        switch (name.ToString()) {
+            case "sgaWindow":
+            case "grcWindow":
+            case "UnityWndClass":
+            case "UnrealWindow":
+            case "Valve001":
+                return true;
+            default:
+                return false;
+        }
+    }
     static void Snapshot() {
         timer.Stop();
         var output = new StringBuilder();
         var desktop = GetShellWindow();
+        var foreground = GetForegroundWindow();
         EnumWindows(delegate(IntPtr h, IntPtr unused) {
             Rect r;
             if (!ReadFrame(h, desktop, out r)) return true;
@@ -104,7 +123,9 @@ static partial class WindowGeometry {
             bool overlay = (GetWindowLong(h, -20) & passiveLayer) == passiveLayer;
             output.Append(unchecked((uint)h.ToInt64())).Append(',').Append(pid).Append(',')
                 .Append(r.left).Append(',').Append(r.top).Append(',').Append(r.right-r.left).Append(',')
-                .Append(r.bottom-r.top).Append(',').Append(overlay ? 3 : IsIconic(h) ? 1 : IsZoomed(h) ? 2 : 0).Append(';');
+                .Append(r.bottom-r.top).Append(',').Append(overlay ? 3 : IsIconic(h) ? 1 : IsZoomed(h) ? 2 : 0);
+            if (h == foreground && !overlay && IsGameWindow(h)) output.Append(",1");
+            output.Append(';');
             return output.Length < 65536;
         }, IntPtr.Zero);
         string line = output.ToString();

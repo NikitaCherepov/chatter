@@ -24,7 +24,14 @@ export type ScreenState = {
 };
 export type DragSample = { type: 'held' | 'up'; x: number; y: number } | { type: 'idle' } | { type: 'cancel' };
 type Tracked = { id: number; slot: string; kind: ScreenView['kind']; widget?: ScreenView['widget'] };
-type External = { handle: number; pid: number; rect: Rectangle; state: number };
+type External = { handle: number; pid: number; rect: Rectangle; state: number; activeGame: boolean };
+
+function covers(rect: Rectangle, area: Rectangle) {
+  // Allow one physical pixel of DPI rounding.
+  return rect.x <= area.x + 1 && rect.y <= area.y + 1 &&
+    rect.x + rect.width >= area.x + area.width - 1 && rect.y + rect.height >= area.y + area.height - 1;
+}
+
 const portalPrefix = 'chatter-effect-display-';
 const wallpaperPrefix = 'chatter-wallpaper-display-';
 const widgetPrefix = 'chatter-widget-display-';
@@ -115,7 +122,7 @@ export class EffectDesktop {
         return; // Stay hidden until the first non-empty hit region.
       }
       child.setIgnoreMouseEvents(true, { forward: true });
-      child.showInactive();
+      if (!this.gameCovers(display.bounds)) child.showInactive();
       child.setAlwaysOnTop(true, 'floating');
     });
     owner.once('closed', () => { if (this.owner === owner) { this.stop(); this.owner = undefined; } });
@@ -132,6 +139,11 @@ export class EffectDesktop {
 
   // Windows can demote floating surfaces while another app is fullscreen.
   // Recheck the native state on activation, even if the bounds never changed.
+  private gameCovers(bounds: Rectangle) {
+    const game = this.rows?.find(w => w.activeGame && w.state !== 1 && w.state !== 3);
+    return !!game && covers(game.rect, screen.dipToScreenRect(null, bounds));
+  }
+
   private restoreEffectLayers(capturing = false) {
     const raised: BrowserWindow[] = [];
     for (const [name, win] of this.portals) {
@@ -502,9 +514,9 @@ export class EffectDesktop {
       this.rows = [];
       for (const row of line.split(';')) {
         const numbers = row.split(',').map(Number);
-        if (numbers.length !== 7 || !numbers.every(Number.isFinite)) continue;
+        if ((numbers.length !== 7 && numbers.length !== 8) || !numbers.every(Number.isFinite)) continue;
         const [handle, pid, x, y, width, height, state] = numbers;
-        this.rows.push({ handle, pid, rect: { x, y, width, height }, state });
+        this.rows.push({ handle, pid, rect: { x, y, width, height }, state, activeGame: numbers[7] === 1 });
       }
       // The Win32 helper already batches geometry events. A second debounce
       // makes attached visuals trail the window by another frame.
@@ -595,15 +607,25 @@ export class EffectDesktop {
     for (const handle of this.external.keys()) if (!seen.has(handle)) this.external.delete(handle);
     windows.sort((a,b) => a.z - b.z);
     const displays = desktopDisplays();
+    // Keep the controller and its projection documents alive. Only remove the
+    // transparent native surface from composition on the active game's display.
+    for (const d of displays) {
+      const layer = this.portals.get(portalPrefix + this.token + '-' + d.id);
+      if (!layer || layer.isDestroyed()) continue;
+      if (this.gameCovers(d.rect)) {
+        if (layer.isVisible()) layer.hide();
+      } else if (!layer.isVisible()) {
+        layer.showInactive();
+        layer.setAlwaysOnTop(true, 'floating');
+      }
+    }
     // Use DWM's visible frames even for Chatter, so cloaked windows on other
     // virtual desktops and our own display-sized projection windows never count.
     const areas = rows.length ? displays.map(d => screen.dipToScreenRect(null, d.workArea)) : [];
     const wallpaperCovered = this.worker ? this.rows?.some(({ handle, pid, rect, state }) => {
       if (state === 1 || state === 3 || (pid === process.pid && !appWindows.has(handle))) return false;
       if (state === 2) return true;
-      // Borderless fullscreen need not be maximized. Allow one pixel of DPI rounding.
-      return areas.some(a => rect.x <= a.x + 1 && rect.y <= a.y + 1 &&
-        rect.x + rect.width >= a.x + a.width - 1 && rect.y + rect.height >= a.y + a.height - 1);
+      return areas.some(a => covers(rect, a));
     }) : false;
     const state: ScreenState = { token: this.token, widgets, windows, slots, displays, desktop: this.enabled,
       tracking: !!this.worker, wallpaperCovered };
