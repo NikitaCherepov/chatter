@@ -19,6 +19,7 @@
     "gigaam:prepare": "node scripts/prepare-gigaam.cjs",
     "resources:prepare": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-release-resources.ps1",
     "build:win": "npm run resources:prepare && npm run chimera:prepare && npm run build && electron-builder --win",
+    "build:local": "npm run resources:prepare && npm run build && electron-builder --win --x64 --dir -c.npmRebuild=false -c.directories.output=release/local-pilot && node scripts/prepare-local.cjs",
     "build:mac": "npm run gigaam:prepare && npm run build && electron-builder --mac",
     "build:linux": "npm run gigaam:prepare && npm run build && electron-builder --linux",
     "voices:download": "powershell -ExecutionPolicy Bypass -File scripts/download-default-piper-voices.ps1",

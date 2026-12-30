@@ -141,6 +141,7 @@ import {
 } from './services/plan-limits.js';
 import { assignUserPlan, ensureUserMonthlyUsageWindow, quotaView, type PlanDuration } from './services/monthly-usage.js';
 import { runMigrations } from './services/migrations.js';
+import { desktopOwner } from './services/desktop-owner.js';
 import { resolveImageFile, getUploadsDir } from './services/image-storage.js';
 import { attachMediaAsset, deleteMediaAssetIfUnreferenced, detachImageUrlFromEntity, getMediaAssetByUrl, pruneExpiredMediaAssets, removeMediaReferencesForEntity, saveImageAsset, saveChatPhotos } from './services/media-assets.js';
 import { importCharacterCard, listCharacterCardPromptSummaries, MAX_CHARACTER_CARD_BYTES, parseCharacterCard, toCharacterCardPreview } from './services/character-card-import.js';
@@ -8167,13 +8168,19 @@ for (const issue of validateSubagentCatalogMetadata()) console.warn(`[subagents]
 
 // Flush the last unsaved tokens without swallowing a fatal exception.
 process.on('uncaughtExceptionMonitor', flushChatStreams);
-const server = app.listen(PORT, async () => {
+// Only the packaged child has an IPC channel. Never enable desktop bootstrap
+// on a regular HTTP server, even when it happens to be running on localhost.
+const localDesktop = process.env.CHATTER_LOCAL_DESKTOP === '1' && !!process.send;
+const owner = localDesktop ? desktopOwner() : null;
+const onListening = async () => {
   try {
     await recoverInterruptedChatStreams();
   } catch (error) {
     console.warn('[chat] could not load stream checkpoints:', formatSafeError(error));
   }
-  console.log(`[backend-api] started on :${PORT}`);
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('missing_backend_address');
+  console.log(`[backend-api] started on :${address.port}`);
   // Seed plan_limits_config with defaults if empty (first run only).
   try {
     seedPlanLimitsIfEmpty();
@@ -8214,7 +8221,20 @@ const server = app.listen(PORT, async () => {
     }
   });
 
-});
+  if (owner) {
+    process.send!({ port: address.port, key: owner.key, tokens: issueAuthTokens(owner.id, owner.keyId) });
+  }
+};
+const server = localDesktop ? app.listen(0, '127.0.0.1', onListening) : app.listen(PORT, onListening);
+
+if (localDesktop) {
+  process.once('disconnect', () => {
+    flushChatStreams();
+    server.close();
+    db.close();
+    process.exit(0);
+  });
+}
 
 // Increase timeout for long-running AI requests (tool loops, streaming)
 // Allow slow, active uploads (e.g. video themes). The socket idle timeout still applies.

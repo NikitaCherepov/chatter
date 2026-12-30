@@ -1,3 +1,4 @@
+import { localPilot, startLocalBackend } from './local-pilot';
 import { desktopDisplays, EffectDesktop } from './effect-desktop';
 import { configureChatWindows, detachedBounds } from './chat-windows';
 import { LocalTerminals } from './terminal';
@@ -2364,6 +2365,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       // Chatter must keep receiving agent events while minimized or hidden in the tray.
+      ...(localPilot && { additionalArguments: ['--chatter-local-session'] }),
       backgroundThrottling: false,
       ...(savedZoomLevel !== null ? { zoomFactor: Math.pow(1.2, savedZoomLevel) } : {}),
     },
@@ -4704,7 +4706,7 @@ if (!hasSingleInstanceLock) {
 } else {
   app.on('second-instance', () => showMainWindow());
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     const refreshDisplays = () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('monitors-changed');
       if (nativeWidgetScope && localWidgets) refreshNativeWidgetWindows(localWidgets);
@@ -4722,6 +4724,23 @@ if (!hasSingleInstanceLock) {
     loadNotificationSettings();
     loadBrowserRuntimeSettings();
     loadTrustedServerOrigin();
+    if (localPilot) {
+      try {
+        const local = await startLocalBackend();
+        trustedServerOrigin = local.apiBase;
+        ipcMain.handle('local:session', event => {
+          assertTrustedIpcSender(event);
+          if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
+            throw Error('untrusted_local_session');
+          }
+          return local;
+        });
+      } catch (error) {
+        dialog.showErrorBox('Chatter Local', String(error));
+        app.quit();
+        return;
+      }
+    }
     protocol.handle(transcriptScheme, async request => {
       try { return await transcripts.media(request); }
       catch { return new Response(null, { status: 404 }); }
@@ -4737,7 +4756,7 @@ if (!hasSingleInstanceLock) {
     }
     createWindow();
     createTray();
-    setupGithubDesktopUpdater();
+    if (!localPilot) setupGithubDesktopUpdater();
   });
 
   // The app intentionally remains alive in the tray when every window is hidden.

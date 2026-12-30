@@ -32,6 +32,13 @@ export async function configureServerConnection(connectionLink: string) {
 }
 
 export async function ensureServerSecurityPolicy(): Promise<boolean> {
+  if (window.electronAPI.localSession) {
+    const { apiBase, key, tokens } = await window.electronAPI.localSession();
+    localStorage.setItem(CONNECTION_KEY, JSON.stringify({ apiBase, key }));
+    API_BASE = apiBase;
+    saveTokens(tokens);
+    return false;
+  }
   const connection = loadServerConnection();
   if (!connection) return false;
   const authorization = await window.electronAPI.authorizeServer(connection.apiBase, connection.key);

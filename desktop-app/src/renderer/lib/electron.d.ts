@@ -119,6 +119,7 @@ declare global {
       getSystemLanguages: () => Promise<string[]>;
       setTitleBarOverlay: (colors: { color: string; symbolColor: string }) => Promise<void>;
       capturePageRegion: (bounds: BrowserBounds) => Promise<{ dataUrl: string }>;
+      localSession?: () => Promise<import('./api').ServerConnection & { tokens: Parameters<typeof import('./api').saveTokens>[0] }>;
       authorizeServer: (server: string, key: string, forceValidation?: boolean) => Promise<{ apiBase: string; reloadRequired: boolean }>;
       clearTrustedServer: () => Promise<{ reloadRequired: boolean }>;
       browserGetState: () => Promise<BrowserTabsState>;
