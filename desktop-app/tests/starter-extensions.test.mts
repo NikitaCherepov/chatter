@@ -36,12 +36,22 @@ try {
   const clean = first.load('a');
   assert.deepEqual(clean.instances, []);
   assert.deepEqual(clean.projects.filter(p => p.builtin && p.installed && !p.pending && !p.error).map(p => p.id).sort(),
-    ['andrey-fairy', 'pocket-reef', 'pond-hop', 'postcat-bed', 'postcat-bowl', 'postcat-spatial', 'silk-rover', 'sky-garden', 'workshop-trail']);
+    ['andrey-fairy', 'clock', 'pocket-reef', 'pond-hop', 'postcat-bed', 'postcat-bowl', 'postcat-spatial', 'silk-rover', 'sky-garden', 'smart-home', 'workshop-trail']);
+  first.manage('a', { action: 'delete-project', projectId: 'clock' });
+  assert.equal(first.manage('b', { action: 'install', projectId: 'smart-home', installedOnly: true }).instances.length, 1);
   const added = first.manage('a', { action: 'install', projectId: 'pond-hop', installedOnly: true });
   first.manage('a', { action: 'delete-project', projectId: 'postcat-bed' });
   const again = widgets();
   assert.deepEqual(again.load('a').instances, added.instances);
-  assert.deepEqual(again.load('b').instances, []);
+  assert.deepEqual(again.load('b').instances.map(i => i.projectId), ['smart-home']);
+  assert.ok(!again.load('a').projects.some(p => p.id === 'clock'));
+
+  const legacyDir = path.join(root, 'legacy');
+  const legacy = new WidgetStore(legacyDir, path.join(root, 'state2'));
+  legacy.projects.writeDraft({ ...legacy.projects.readDraft('clock'), name: 'My clock' });
+  const upgraded = new WidgetStore(legacyDir, path.join(root, 'state2'), path.join(packages, 'widgets')).load('a');
+  assert.ok(upgraded.projects.some(p => p.id === 'clock' && p.name === 'My clock' && !p.installed && !p.builtin));
+  assert.ok(upgraded.projects.some(p => p.id === 'smart-home' && p.installed && p.builtin && !p.pending));
   assert.ok(!again.load('a').projects.some(p => p.id === 'postcat-bed'));
   console.log('PASS starter themes and widgets: migration, opt-in, drafts, deletion, restart, account layouts');
 } finally {

@@ -17,6 +17,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { APPEARANCE_ASSET_LIMITS } from '../../main/appearance-project';
 import { useTranslation } from 'react-i18next';
 import { useWidgets } from '../lib/widgets';
+import { WidgetImage } from './WidgetImage';
 import { starterCover } from '../assets/starter-widgets/covers';
 import { openWidgetPreview } from '../lib/widget-preview';
 import { Icon } from './Icon';
@@ -137,7 +138,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                   onClick={() => setSelected(item.id)}
                 >
                   <span className={s.projectIcon}>
-                    {cover ? <img src={cover} alt="" /> : <Icon
+                    <WidgetImage src={cover}><Icon
                       name={
                         item.id === 'clock'
                           ? 'calendar'
@@ -146,7 +147,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                             : 'avatar'
                       }
                       size={19}
-                    />}
+                    /></WidgetImage>
                   </span>
                   <span className={s.projectInfo}>
                     <strong>{item.name}</strong>
@@ -189,7 +190,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                 <Button disabled={busy} onClick={() => library.pull(project, update)}>{t('appearance.library.pull')}</Button>
               </div>}
             {project.error && <p className={s.error} role="alert">{project.error}</p>}
-            {portrait && !installed.length && !project.pending && <img className={s.portrait} src={portrait} alt="" />}
+            {portrait && !installed.length && (!project.pending || !project.installed) && <WidgetImage className={s.portrait} src={portrait} />}
             <div className={s.addBar}>
               <p>{t('widgets.placementHelp')}</p>
               <button

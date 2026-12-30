@@ -104,6 +104,14 @@ try {
     const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=', 'base64');
     fs.mkdirSync(path.join(folder, 'assets'));
     fs.writeFileSync(path.join(folder, 'assets/pixel.png'), pixel);
+    const iconFile = path.join(folder, 'widget.json');
+    const icon = () => store.projects.libraryState('portable').icon;
+    fs.writeFileSync(iconFile, JSON.stringify({ icon: 'https://example.org/icon.png' }));
+    assert.equal(icon(), undefined);
+    fs.writeFileSync(path.join(folder, 'assets/icon.png'), pixel);
+    assert.ok(icon()?.startsWith('chatter-theme://'));
+    fs.unlinkSync(path.join(folder, 'assets/icon.png'));
+    fs.writeFileSync(iconFile, JSON.stringify({ icon: 'assets/pixel.png', preview: { storage: {} } }));
     fs.writeFileSync(path.join(folder, '.env'), 'private');
     const bundle = store.manage('account-a', { action: 'export-bundle', projectId: 'portable' });
     const { unzipSync, zipSync } = require('fflate');
@@ -118,7 +126,10 @@ try {
     assert.equal(receiver.preview('portable').profile.shell.files['App.tsx'], source);
     const asset = receiver.preview('portable').profile.shell.assets['assets/pixel.png'];
     assert.deepEqual(Buffer.from(receiver.projects.readAsset(asset).data), pixel);
+    assert.equal(receiver.load('b').projects.find(p => p.id === 'portable').icon, asset);
     receiver.manage('b', { action: 'install', projectId: 'portable' });
+    fs.writeFileSync(path.join(receiver.directory, '.drafts/portable/widget.json'), '{}');
+    assert.equal(receiver.projects.libraryState('portable').icon, asset, 'unpublished edits keep the installed icon');
     const edited = source + ' // unpublished change';
     fs.writeFileSync(path.join(receiver.directory, '.drafts/portable/App.tsx'), edited);
     const saved = receiver.manage('b', { action: 'export-bundle', projectId: 'portable' });

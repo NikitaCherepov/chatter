@@ -265,7 +265,7 @@ export function useThemeLibrary(
         }
         let bytes: Uint8Array;
         if (target.kind === 'widget' && source) {
-          const thumbnail = await widgetCover(target.scope, id, source.hash, !!source.revision);
+          const thumbnail = await widgetCover(target.scope, id, source.hash, !!source.revision, source.icon);
           if (!current()) return;
           bytes = await widgetCommand('export-bundle', id, { server: { revision: source.revision, token: source.token, thumbnail } });
         } else if ('revision' in operation.theme) {

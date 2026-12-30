@@ -95,6 +95,19 @@ function profileContent(profile: AppearanceProfile): string {
   return JSON.stringify(sort(content));
 }
 
+// Resolve only packaged assets, never an arbitrary URL or executable widget entry.
+export function widgetIcon(profile: AppearanceProfile): string | undefined {
+  const shell = profile.shell;
+  if (!shell?.assets) return;
+  let icon: unknown;
+  try { icon = JSON.parse(shell.files['widget.json'] ?? '{}')?.icon; }
+  catch { /* Optional metadata. Still try the conventional filenames. */ }
+  for (const file of [icon, 'assets/icon.png', 'assets/icon.webp', 'assets/icon.jpg']) {
+    if (typeof file === 'string' && isAppearanceAssetPath(file) && /\.(png|webp|jpg)$/.test(file)
+      && shell.assets[file]) return shell.assets[file];
+  }
+}
+
 export function fingerprint(profile: AppearanceProfile) {
   return createHash('sha256').update(profileContent(profile)).digest('hex');
 }
@@ -1013,17 +1026,23 @@ export class LocalAppearanceStore {
     return result;
   }
   // Seed the local library once. Executable packages are never activated or replaced on startup.
-  installStarters(directory: string, validate?: (profile: AppearanceProfile) => void) {
-    if (!fs.existsSync(directory)) return;
+  installStarters(directory: string, validate?: (profile: AppearanceProfile) => void, bundled: AppearanceProfile[] = []) {
+    const sources = new Map<string, () => AppearanceProfile>();
+    if (fs.existsSync(directory)) {
+      for (const file of fs.readdirSync(directory)) {
+        if (!file.endsWith('.zip')) continue;
+        const id = file.slice(0, -4);
+        // The targeted import only decodes the archive, leaving any existing draft intact.
+        sources.set(id, () => this.importBundle(fs.readFileSync(path.join(directory, file)), { targetId: id }));
+      }
+    }
+    for (const profile of bundled) sources.set(profile.id, () => this.parseProject(profile));
     const index = this.index();
     let added = false;
-    for (const file of fs.readdirSync(directory)) {
-      if (!file.endsWith('.zip')) continue;
-      const id = file.slice(0, -4);
+    for (const [id, read] of sources) {
       if (!validId(id) || index.records[id] || index.deletedIds?.includes(id)) continue;
       try {
-        // The targeted import only decodes the archive, leaving any existing draft intact.
-        const profile = this.importBundle(fs.readFileSync(path.join(directory, file)), { targetId: id });
+        const profile = read();
         if (!!profile.shell !== !!this.appearanceDefaults || profile.wallpaper) throw Error('appearance_kind_mismatch');
         if (fs.existsSync(this.location(this.draft(id))) && fingerprint(this.readDraft(id)) !== fingerprint(profile)) continue;
         validate?.(profile);
@@ -1153,7 +1172,8 @@ export class LocalAppearanceStore {
       revision: saved?.revision ?? 0, draftHash: working, editedDraft: !!working && working !== hash } };
   }
   libraryState(id: string) {
-    return this.libraryFiles(id).state;
+    const { state, saved, draft } = this.libraryFiles(id);
+    return { ...state, icon: this.appearanceDefaults ? widgetIcon((saved ?? draft)!) : undefined };
   }
   applyLibraryUpdate(profile: AppearanceProfile, apply: boolean, update: LibraryUpdate, draftOnly = false) {
     // Recheck after the dialog, network request and package preparation, including edits outside Chatter.

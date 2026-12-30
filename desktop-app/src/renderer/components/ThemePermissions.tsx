@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { useWidgets } from '../lib/widgets';
+import { WidgetImage } from './WidgetImage';
 import { starterCover } from '../assets/starter-widgets/covers';
 import { widgetEffectProfile } from '../../main/widget-effects';
 import { useAppearance } from '../lib/appearance-service';
@@ -88,7 +89,7 @@ function PermissionCard({ profile, scope, hasWallpaper, badge, cover }: {
   const fallback = <span className={s.initials} style={{ background: 'linear-gradient(130deg,hsl(' + hue + ' 48% 35%),hsl(' + (hue + 42) + ' 50% 21%))' }}>{initials}</span>;
   return <div ref={ref}>
     <AnimatedDetails lazy className={s.card} summary={<>
-      <span className={s.cover} aria-hidden="true">{cover ? <img src={cover} alt="" style={{ objectFit: 'contain' }} /> : nearby && !profile.shell
+      <span className={s.cover} aria-hidden="true">{cover ? <WidgetImage src={cover}>{fallback}</WidgetImage> : nearby && !profile.shell
         ? <SavedCover profile={profile}>{fallback}</SavedCover> : fallback}</span>
       <span className={s.info}>
         <span className={s.title}><span>{profile.name}</span>{badge && <small>{badge}</small>}</span>

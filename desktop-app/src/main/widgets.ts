@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CUSTOM_TOOL_GUIDANCE } from './theme-custom-tools-documentation';
 import { DESIGN_FROM_BRIEF, DESKTOP_LAYERS, EXTENSION_CHOICES } from './extension-documentation';
 import { WIDGET_EXAMPLES, WIDGET_GUIDES } from './widget-documentation';
-import { LocalAppearanceStore, fingerprint as draftVersion } from './local-appearance';
+import { LocalAppearanceStore, widgetIcon, fingerprint as draftVersion } from './local-appearance';
 import { newAppearance, type AppearanceProfile } from './appearance-schema';
 import { isDeepStrictEqual } from 'node:util';
 import { overlayOnly, withWidgetLayout, type WidgetProfile } from './widget-effects';
@@ -31,7 +31,7 @@ export type WidgetInstance = {
 };
 export type WidgetSnapshot = {
   directory: string;
-  projects: Array<{ id: string; name: string; error?: string; pending?: boolean; installed?: boolean; builtin?: boolean }>;
+  projects: Array<{ id: string; name: string; error?: string; pending?: boolean; installed?: boolean; builtin?: boolean; icon?: string }>;
   instances: WidgetInstance[];
   profiles: WidgetProfile[];
 };
@@ -76,17 +76,14 @@ export class WidgetStore {
     this.guides = Object.fromEntries(Object.entries(WIDGET_GUIDES).map(([id, text]) =>
       [id, this.projects.writeSdkFile('widget-' + id + '.md', text)]));
     this.writeDocs();
-    if (starterDirectory) this.projects.installStarters(starterDirectory, profile => this.validateProject(profile));
+    const bundled: AppearanceProfile[] = [];
     for (const widget of builtinWidgets) {
       const { id, name, defaultSize, source } = widget;
       const location = path.join(directory, '.drafts', id);
-      if (fs.existsSync(location)) {
-        this.upgradeBuiltinDraft(widget, location);
-        continue;
-      }
-      if (this.projects.wasDeleted(id)) continue;
+      const exists = fs.existsSync(location);
+      if (exists) this.upgradeBuiltinDraft(widget, location);
       const profile = widgetManifest(id, name);
-      this.projects.writeDraft({
+      const starter = {
         ...newAppearance(id),
         ...profile,
         readme: '# ' + name + '\n\nChatter widget using @chatter/ui. See ../../WIDGETS.md.',
@@ -97,8 +94,11 @@ export class WidgetStore {
             'widget.json': JSON.stringify({ defaultSize }),
           },
         },
-      });
+      };
+      if (starterDirectory) bundled.push(starter);
+      else if (!exists && !this.projects.wasDeleted(id)) this.projects.writeDraft(starter);
     }
+    if (starterDirectory) this.projects.installStarters(starterDirectory, profile => this.validateProject(profile), bundled);
     this.inspectDrafts();
   }
   private upgradeBuiltinDraft(widget: (typeof builtinWidgets)[number], directory: string) {
@@ -196,7 +196,7 @@ export class WidgetStore {
       const profile = runtimeWidgetProfile(saved);
       const error = widgetCardError(profile);
       if (!error) profiles.set(saved.id, profile);
-      catalog.set(saved.id, { id: saved.id, name: saved.name, error, installed: !error, pending: false });
+      catalog.set(saved.id, { id: saved.id, name: saved.name, icon: widgetIcon(saved), error, installed: !error, pending: false });
     }
     for (const draft of snapshot.workspace.drafts) {
       try {
@@ -204,7 +204,7 @@ export class WidgetStore {
         const error = isDeepStrictEqual(p, this.checkedDrafts.get(p.id))
           ? this.failedUpdates.get(p.id) : widgetCardError(p);
         const saved = profiles.has(p.id) && snapshot.appearance.profiles.find(item => item.id === p.id);
-        catalog.set(p.id, { id: p.id, name: p.name, error, installed: !!saved,
+        catalog.set(p.id, { id: p.id, name: p.name, icon: widgetIcon(saved || p), error, installed: !!saved,
           pending: !saved || draftVersion(p) !== draftVersion(saved) });
       } catch (error: any) {
         catalog.set(draft.id, {
@@ -471,6 +471,8 @@ Inspect sizes relevant to the request. The four examples are optional checks. Us
 Before offering a complex widget, test its actual draft with inspect_ui: open surface:"widget", inspect the screenshot and element refs, click controls, fill fields and scroll as appropriate. For a pane, try inspect_ui({action:"open",surface:"widget",id:"my-widget",preset:"workspace"}) (960 × 640), then inspect_ui({action:"resize",session_id:"...",width:480,height:720}) to check a split. Width and height can also override a preset on open. Pick mini, strip, compact or full to return to a card. Continue in the same session; use fresh snapshot_id/refs after every action, then close. After editing source, reopen. See docs/testing-ui.md for complete examples, sample data and limits. Compilation alone does not verify interaction or appearance. Tests do not apply the widget.
 
 When a new look was requested, compare the rendered layout, colors, typography and visual hierarchy against the brief. If only the palette changed, revisit the composition before offering the draft.
+
+Optional widget icon: put a square PNG in assets/icon.png (128–256 px, under 8 MiB). Chatter also detects assets/icon.webp and assets/icon.jpg. To reuse an image set "icon": "assets/face.png" in widget.json, preserving preview and other keys. For original art use the chatter-drawing skill. No URLs or SVG. Without an icon Chatter captures a sample preview on upload.
 
 THEMES.md documents the manifest, allowed imports, project limits and local assets. Keep project files and README.md in .drafts/<id>. Chatter manages .saved, .state.json and widget instance storage. Follow the widget entry rules in WIDGETS.md for every widget.
 
