@@ -1,4 +1,6 @@
 // Shared by the guides returned by get_theme_docs, get_shell_docs and get_widget_docs.
+export const DESIGN_FROM_BRIEF = `Choose the composition and interactions from the brief before opening examples. Borrow only the API technique unless the user requests visual reuse. For a radical redesign, change the layout and hierarchy, preserve requested behavior and verify the result in inspect_ui.`;
+
 export const EXTENSION_CHOICES = `Choose by what the user wants to change in Settings → Extensions.
 - Themes (get_theme_docs) style Chatter's existing UI, including chat backgrounds and theme effects.
 - Shells (get_shell_docs) replace the workspace with a custom interface.

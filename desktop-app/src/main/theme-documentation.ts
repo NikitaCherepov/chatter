@@ -1,4 +1,4 @@
-import { DESKTOP_LAYERS, EXTENSION_CHOICES, IMAGE_GENERATION_RULE, WALLPAPER_GUIDE } from './extension-documentation';
+import { DESIGN_FROM_BRIEF, DESKTOP_LAYERS, EXTENSION_CHOICES, IMAGE_GENERATION_RULE, WALLPAPER_GUIDE } from './extension-documentation';
 import {THEME_NOTIFICATIONS_GUIDE} from './theme-notifications-documentation';
 import {DESKTOP_SESSIONS_GUIDE} from './theme-desktop-sessions-documentation';
 import {CHANNELS_GUIDE, CUSTOM_TOOLS_GUIDE, CUSTOM_TOOL_GUIDANCE} from './theme-custom-tools-documentation';
@@ -24,9 +24,11 @@ import {THEME_CHAT_SETTINGS_GUIDE} from './theme-chat-settings-documentation';
 
 import { APPEARANCE_PARTS } from './appearance-styles';
 
-const WORKSPACE_FILES = `For a new project, design an original solution from the user's brief. Start only from the built-in template below. Do not browse, read, copy or imitate the user's themes, shells or drafts unless the user explicitly requests it. This includes the active project. Use the SDK docs and bundled examples for API reference only.
+const WORKSPACE_FILES = `${DESIGN_FROM_BRIEF}
 
-Unless the user explicitly asks, never search for or inspect the Chatter installation, processes, application source or build files, including via shell commands. Never reverse engineer Chatter to fill gaps in the documentation. A request to create, fix or test a project does not authorize inspecting Chatter itself. If the docs are incomplete or contradict what you observe in inspect_ui, tell the user exactly what is missing or inconsistent. Give a short example with expected and observed behavior so the developer can reproduce and fix it. Distinguish undocumented behavior from a confirmed API limitation. Offer a documented alternative if available.
+Do not browse, read, copy or imitate the user's themes, shells or drafts unless the user explicitly requests it. This includes the active project.
+
+Unless explicitly asked, never inspect Chatter's installation, processes, source or builds, even via shell commands. Creating, fixing or testing an extension grants no such access. Never reverse engineer missing docs. Report gaps or inspect_ui discrepancies with a brief expected vs actual example. Distinguish missing docs from API limits and offer documented alternatives.
 
 ${IMAGE_GENERATION_RULE}
 
@@ -65,68 +67,35 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 
 Prefer the built-in layers above for simple effects. For custom drawing or motion tied to a message, explain that the theme includes executable code. Use effects.tsx beside theme.json as the entry point. Split complex effects into local components and helpers (docs/native-effects.md). Never embed source in theme.json. Theme cards indicate that code is present. It runs automatically when previewing or applying the theme with visual effects enabled.
 
-Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports support local modules, 'react', 'three', 'gsap', 'framer-motion' and the shared subset of '@chatter/ui' in docs/shared-sdk.md. No npm installation, remote resources, unrestricted shell bridge, parent DOM or input contents. Keep text and controls clear. React and the following functions are globals.
+Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports support local modules, 'react', 'three', 'gsap', 'framer-motion' and the shared subset of '@chatter/ui' in docs/shared-sdk.md. No npm installation, remote resources, unrestricted shell bridge, parent DOM or input contents. Keep text and controls clear. React and the effect hooks are globals.
 
-- useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the layer. Conversation layers are clipped to the chat. Draw header ornaments in WindowOverlay.
-- Export ContentOverlay for decoration attached to scrolling messages. Use the same viewport coordinates as Foreground. The browser handles scrolling between draws. Use Foreground for stationary controls such as the composer. For coordination across layers see docs/native-effects.md.
-- id is a temporary React key. Use seed for deterministic variations per saved message, including after scrolling or reopening. Temporary outgoing rows may get a new seed on server acknowledgement. Do not retain offscreen messages. For a solid or translucent bubble use rect. For a transparent message prefer contentRect (approximate union of rendered content, falls back to rect for complex layouts). hasBackground describes the element's own background color/image.
-- Chat kinds include message-user, message-assistant, message-streaming, avatar, message-name, message-image, reasoning, work-log, tool-call, chat-header, header-title, model-select, context-usage, cache-track, cache-fill, messages-panel, composer-panel, composer and send-button.
-- Use WindowOverlay to draw on model-select (anchor.expanded follows its menu), context-usage, cache-track and cache-fill in the header. Hidden controls and a zero-width fill have no anchor.
-- WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tools-button, tool-button, tool-content, chat-header, header-title, settings-button, settings, settings-header, settings-close, settings-nav, settings-group, settings-item and settings-content. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Message events and useScroll are per conversation only.
-- Export SettingsOverlay to decorate the settings dialog and its surroundings after it opens. The layer spans the app window. Use useAnchors('settings')[0]?.rect for the dialog bounds. Anchor rects, cursor and usePointer events share the layer's top-left origin. Other anchors include settings-header, settings-title, settings-close, settings-nav, settings-group, settings-item (active for the selected item) and settings-content. No values, labels or field contents. Leave room for the title, close button and assistant on the left. Drawing passes clicks through. Allow for narrow margins on small windows.
-- usePointer(e => {...}) reports type down/up/click/move/leave, x, y, button, vx and vy (CSS px/s). For click-only ripples check e.type === 'click' && e.button === 0. e.anchor on a press or click identifies the nearest supported part. useScroll(({top,delta}) => {...}) reports conversation scroll in CSS pixels. Call hooks at component top level.
-- Runtime has world queries in window pixels and a JSON map of native destinations via ui.tree(). See docs/native-effects.md for world.waitFor and optional ui.open and ui.close navigation.
-- For interactive designs see useInteraction, navigation and optional useThemeTools in docs/native-effects.md. With Runtime, use emit(name, payload, {chatId}) and useEvent for one-off commands in the calling chat. Ordinary decorations pass input through by default.
-- useMessageEvents(({type,role,anchor,duration,delay}) => {...}) reports visible events. Check type. A streamed reply can emit streamStart once on its first visible text (duration and delay are zero), then complete when saved. Other new messages emit arrival. Old history never replays. Times are milliseconds.
-- useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
-- useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
-- useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables all layers.
-- For a private map, obstacles, pixel terrain or a route inside a widget use useSpace. For a journey between maps use world.travelBetween. Use transitions for connections between anchors and build.propose for missing ones. See docs/native-effects.md for examples, collision shapes, createPhysics and createCrowd.
-- For autonomous choices, interruptions and delayed reactions see useBehavior in docs/native-effects.md. Keep one decision maker in SharedRuntime.
-- For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
-
-Example with a dot beside each visible user message. The dot grows near the pointer.
-
-    export function ContentOverlay() {
-      const cursor = useCursor();
-      const messages = useAnchors('message-user');
-      return <svg width="100%" height="100%">{messages.map(({id,rect}) => {
-        const x = rect.x - 8, y = rect.y + 12;
-        const near = cursor && Math.hypot(x - cursor.x, y - cursor.y) < 70;
-        return <circle key={id} cx={x} cy={y} r={near ? 5 : 3} fill="#69a58a"/>;
-      })}</svg>;
-    }
+Read sdk.guides.anchors for the anchor names, coordinate systems, ContentOverlay, SettingsOverlay, pointer input, frame timing and local assets. For an optional example of anchoring to a message, read sdk.examples.messageAnchor.
 
 ## Optional styles.css
 
 For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 rules, 12 selectors per rule, 512 characters per value.
 
-Selectors: ${APPEARANCE_PARTS.map(part => '.' + part).join(', ')}.
-.model-select is the button in the chat header. Its menu and account settings keep their own styles. .context-usage covers the token count and cache indicator. Style the meter with .cache-track and .cache-fill. Chatter controls the percentage and hides the indicator in narrow panels.
-.reasoning and .work-log fit their visible contents up to the width of the message column. Place ornaments relative to each block and allow for changes during streaming, expansion and collapse.
-.settings is the settings dialog. Use .settings-header, .settings-title, .settings-nav, .settings-group, .settings-item, .settings-item.active and .settings-content for its parts. .tool-button.active targets an open tool. Keep controls readable and unobstructed.
-.message-user styles your own message bubble. .message-assistant styles the same bubble from the first token through completion. Use .message-streaming for optional overrides during generation. Keep padding and corners on .message-assistant to avoid layout shifts. .message-name and .message-time target the author and timestamp.
-.reasoning covers the reasoning toggle and text. .reasoning and .work-log default to the regular theme palette without wallpaper correction. Check readability on the actual wallpaper. .work-log colors the activity summary, error count and intermediate messages. Use .work-log-error for a separate error count color. Use .tool-call for individual action cards (including :hover). Card text defaults to the card palette, independent of the summary. Set color explicitly only when it contrasts with the card background. Reasoning and activity sit on the wallpaper outside the answer bubble. Check both palettes while generating and after completion.
-.message-link styles Markdown text links, excluding images and file/chat buttons. Defaults adapt to the bubble background. To override only links in one context, use e.g. .light .message-assistant .message-link { color: #8A0056; }. Also supported inside .message-user, .message-streaming, .reasoning or .work-log. Check links on the bubble and wallpaper separately.
-Use .chat-item.active for the selected chat. Its title, date, menu and drag buttons, unread badge and search snippet have their own colors. Style them with .chat-item.active .chat-title, .chat-item.active .chat-time, .chat-item.active .chat-action, .chat-item.active .chat-unread and .chat-item.active .chat-snippet. Use .chat-item.active::before for the built-in selection bar (background: none to hide it). For decorative ::before and ::after use the parts in docs/native-effects.md. For hover, put :hover on the row, e.g. .chat-item.active:hover .chat-title.
-Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. Only @keyframes and local background-image URLs as described in docs/native-effects.md are allowed. No other selectors, at-rules, variables, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
-
-- Colors: #RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb(), rgba(), hsl(), hsla(), transparent, currentColor, white, black.
-- color, caret-color, background-color, background (color, none or one gradient), background-image (gradient, none or local url("assets/leaves.png")). linear-gradient with optional angle in deg or direction like to right, radial-gradient with optional circle/ellipse at X% Y%. Use 2–12 color stops with optional percentages.
-- border and border-top/right/bottom/left: none, 0 or 0–4px solid/dashed/dotted/double color, also border-color and individual side colors. border-radius: 1–4 px or % values. padding: 1–4 values 0–28px on .composer, .message-user, .message-assistant, .message-streaming, .reasoning and .work-log only.
-- box-shadow up to 10 layers, text-shadow up to 4. Use none or comma-separated layers. Optional inset first for boxes, x/y offsets ±24px, blur 0–48px, box spread ±8px, color.
-  Use padding for inner spacing. Avoid simulating padding with box-shadow. Outer shadows take up no layout space, so two 4px spreads overlap across a 6px gap. Check the author line, reasoning, work log and reply together in preview.
-- font-family: one name from docs/appearance.json fonts (Pixelify Sans is bundled with Latin and Cyrillic) or the theme's fonts map. font-size 12–22px, font-weight normal/bold/100–900, font-style normal/italic, letter-spacing -0.5–2px. text-transform uppercase/lowercase/capitalize/none on .sidebar-title, .new-chat, .folder, .chat-title, .header-title and .message-name. On .avatar use image-rendering: pixelated or auto.
-- .wallpaper only accepts background-image with a gradient. On images and videos Chatter uses the gradient to choose readable chat colors and adds a neutral tint only if needed. Explicit CSS text colors override automatic colors. No states or selector groups for .wallpaper.
-- transition: color, background-color, border-color, box-shadow, text-shadow or border-radius, each with duration in ms (0–999) and optional ease, ease-in, ease-out, ease-in-out or linear.
-
-Example:
-    .reasoning, .work-log { padding: 4px 8px; border-radius: 10px; }
-    .composer { border-radius: 24px; transition: box-shadow 180ms ease-out; }
-    .composer:focus-within { box-shadow: 0 0 16px #b185ff40; }
-    .dark .message-user { background: linear-gradient(125deg, #332958, #252443); color: #fff; }
-    .chat-item.active .chat-title { font-weight: 700; }
+Read sdk.guides.styles before writing CSS. It lists every supported selector, property and limit. For a syntax example only, read sdk.examples.styles.
 `;
+
+export const THEME_STYLE_EXAMPLES = {
+  'message-anchor.tsx': `export function ContentOverlay() {
+  const cursor = useCursor();
+  const messages = useAnchors('message-user');
+  return <svg width="100%" height="100%">{messages.map(({id,rect}) => {
+    const x = rect.x - 8, y = rect.y + 12;
+    const near = cursor && Math.hypot(x - cursor.x, y - cursor.y) < 70;
+    return <circle key={id} cx={x} cy={y} r={near ? 5 : 3} fill="#69a58a"/>;
+  })}</svg>;
+}
+`,
+  'selectors.css': `.reasoning, .work-log { padding: 4px 8px; border-radius: 10px; }
+.composer { border-radius: 24px; transition: box-shadow 180ms ease-out; }
+.composer:focus-within { box-shadow: 0 0 16px #b185ff40; }
+.dark .message-user { background: linear-gradient(125deg, #332958, #252443); color: #fff; }
+.chat-item.active .chat-title { font-weight: 700; }
+`,
+};
 
 const SHELL_START = `# Chatter shells · Settings → Extensions → Shells
 
@@ -136,12 +105,12 @@ A shell replaces the workspace with a custom UI, such as a bar, a game or an int
 
 ${WORKSPACE_FILES}
 
-1. Edit .drafts/<id> with ordinary file tools. For an update keep the requested shell's ID and work in its existing draft.
-2. For a new shell only, choose an unused ID and copy templates/component/ (React) or templates/html/ into the new draft. Set the theme.json id to the folder name and set name. Leave revision, .saved and .state.json to Chatter.
-3. Read chatter.d.ts and the relevant guides below for the APIs you use.
+1. Keep the requested ID for edits. Choose a free ID for new shells.
+2. Read the React (templates/component/theme.json) or HTML (templates/html/theme.json) manifest. Set id and name. Write your own entry, layout and styles. Chatter manages revision, .saved and .state.json.
+3. Read relevant APIs in chatter.d.ts and the guides below. Open examples only as needed.
 4. Use shell:{version:1,language:"tsx",scope:"workspace",entry:"App.tsx"} or language:"html",entry:"index.html". Keep sources beside theme.json. Omit source, sourceFile, files and assets from the manifest.
 5. Update README.md with controls, files and limitations. See docs/theme-files.md.
-6. suggest_shell({id,checkOnly:true}) validates. suggest_shell({id}) offers a live preview. Only the user applies changes. Cancel keeps the draft. Publishing is a separate manual action.
+6. suggest_shell({id,checkOnly:true}) validates. suggest_shell({id}) offers a live preview. Only the user applies changes. Cancel keeps the draft. Publishing is a separate manual action. Test the actual shell with inspect_ui before offering it. See docs/testing-ui.md.
 
 ${CUSTOM_TOOL_GUIDANCE}
 
@@ -228,6 +197,49 @@ ${SHELL_LIMITS}`;
 
 export const THEME_GUIDES: Record<string, string> = {
   'appearance.md': APPEARANCE_GUIDE,
+  'theme-anchors.md': `# Effect hooks and native anchors
+
+- useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the layer. Conversation layers are clipped to the chat. Draw header ornaments in WindowOverlay.
+- Export ContentOverlay for decoration attached to scrolling messages. Use the same viewport coordinates as Foreground. The browser handles scrolling between draws. Use Foreground for stationary controls such as the composer. For coordination across layers see docs/native-effects.md.
+- id is a temporary React key. Use seed for deterministic variations per saved message, including after scrolling or reopening. Temporary outgoing rows may get a new seed on server acknowledgement. Do not retain offscreen messages. For a solid or translucent bubble use rect. For a transparent message prefer contentRect (approximate union of rendered content, falls back to rect for complex layouts). hasBackground describes the element's own background color/image.
+- Chat kinds include message-user, message-assistant, message-streaming, avatar, message-name, message-image, reasoning, work-log, tool-call, chat-header, header-title, model-select, context-usage, cache-track, cache-fill, messages-panel, composer-panel, composer and send-button.
+- Use WindowOverlay to draw on model-select (anchor.expanded follows its menu), context-usage, cache-track and cache-fill in the header. Hidden controls and a zero-width fill have no anchor.
+- WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tools-button, tool-button, tool-content, chat-header, header-title, settings-button, settings, settings-header, settings-close, settings-nav, settings-group, settings-item and settings-content. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Message events and useScroll are per conversation only.
+- Export SettingsOverlay to decorate the settings dialog and its surroundings after it opens. The layer spans the app window. Use useAnchors('settings')[0]?.rect for the dialog bounds. Anchor rects, cursor and usePointer events share the layer's top-left origin. Other anchors include settings-header, settings-title, settings-close, settings-nav, settings-group, settings-item (active for the selected item) and settings-content. No values, labels or field contents. Leave room for the title, close button and assistant on the left. Drawing passes clicks through. Allow for narrow margins on small windows.
+- usePointer(e => {...}) reports type down/up/click/move/leave, x, y, button, vx and vy (CSS px/s). For click-only ripples check e.type === 'click' && e.button === 0. e.anchor on a press or click identifies the nearest supported part. useScroll(({top,delta}) => {...}) reports conversation scroll in CSS pixels. Call hooks at component top level.
+- Runtime has world queries in window pixels and a JSON map of native destinations via ui.tree(). See docs/native-effects.md for world.waitFor and optional ui.open and ui.close navigation.
+- For interactive designs see useInteraction, navigation and optional useThemeTools in docs/native-effects.md. With Runtime, use emit(name, payload, {chatId}) and useEvent for one-off commands in the calling chat. Ordinary decorations pass input through by default.
+- useMessageEvents(({type,role,anchor,duration,delay}) => {...}) reports visible events. Check type. A streamed reply can emit streamStart once on its first visible text (duration and delay are zero), then complete when saved. Other new messages emit arrival. Old history never replays. Times are milliseconds.
+- useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
+- useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
+- useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables all layers.
+- For a private map, obstacles, pixel terrain or a route inside a widget use useSpace. For a journey between maps use world.travelBetween. Use transitions for connections between anchors and build.propose for missing ones. See docs/native-effects.md for examples, collision shapes, createPhysics and createCrowd.
+- For autonomous choices, interruptions and delayed reactions see useBehavior in docs/native-effects.md. Keep one decision maker in SharedRuntime.
+- For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
+`,
+  'theme-styles.md': `# Native styles.css reference
+
+For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 rules, 12 selectors per rule, 512 characters per value.
+
+Selectors: ${APPEARANCE_PARTS.map(part => '.' + part).join(', ')}.
+.model-select is the button in the chat header. Its menu and account settings keep their own styles. .context-usage covers the token count and cache indicator. Style the meter with .cache-track and .cache-fill. Chatter controls the percentage and hides the indicator in narrow panels.
+.reasoning and .work-log fit their visible contents up to the width of the message column. Place ornaments relative to each block and allow for changes during streaming, expansion and collapse.
+.settings is the settings dialog. Use .settings-header, .settings-title, .settings-nav, .settings-group, .settings-item, .settings-item.active and .settings-content for its parts. .tool-button.active targets an open tool. Keep controls readable and unobstructed.
+.message-user styles your own message bubble. .message-assistant styles the same bubble from the first token through completion. Use .message-streaming for optional overrides during generation. Keep padding and corners on .message-assistant to avoid layout shifts. .message-name and .message-time target the author and timestamp.
+.reasoning covers the reasoning toggle and text. .reasoning and .work-log default to the regular theme palette without wallpaper correction. Check readability on the actual wallpaper. .work-log colors the activity summary, error count and intermediate messages. Use .work-log-error for a separate error count color. Use .tool-call for individual action cards (including :hover). Card text defaults to the card palette, independent of the summary. Set color explicitly only when it contrasts with the card background. Reasoning and activity sit on the wallpaper outside the answer bubble. Check both palettes while generating and after completion.
+.message-link styles Markdown text links, excluding images and file/chat buttons. Defaults adapt to the bubble background. To override only links in one context, use e.g. .light .message-assistant .message-link { color: #8A0056; }. Also supported inside .message-user, .message-streaming, .reasoning or .work-log. Check links on the bubble and wallpaper separately.
+Use .chat-item.active for the selected chat. Its title, date, menu and drag buttons, unread badge and search snippet have their own colors. Style them with .chat-item.active .chat-title, .chat-item.active .chat-time, .chat-item.active .chat-action, .chat-item.active .chat-unread and .chat-item.active .chat-snippet. Use .chat-item.active::before for the built-in selection bar (background: none to hide it). For decorative ::before and ::after use the parts in docs/native-effects.md. For hover, put :hover on the row, e.g. .chat-item.active:hover .chat-title.
+Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. Only @keyframes and local background-image URLs as described in docs/native-effects.md are allowed. No other selectors, at-rules, variables, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
+
+- Colors: #RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb(), rgba(), hsl(), hsla(), transparent, currentColor, white, black.
+- color, caret-color, background-color, background (color, none or one gradient), background-image (gradient, none or local url("assets/leaves.png")). linear-gradient with optional angle in deg or direction like to right, radial-gradient with optional circle/ellipse at X% Y%. Use 2–12 color stops with optional percentages.
+- border and border-top/right/bottom/left: none, 0 or 0–4px solid/dashed/dotted/double color, also border-color and individual side colors. border-radius: 1–4 px or % values. padding: 1–4 values 0–28px on .composer, .message-user, .message-assistant, .message-streaming, .reasoning and .work-log only.
+- box-shadow up to 10 layers, text-shadow up to 4. Use none or comma-separated layers. Optional inset first for boxes, x/y offsets ±24px, blur 0–48px, box spread ±8px, color.
+  Use padding for inner spacing. Avoid simulating padding with box-shadow. Outer shadows take up no layout space, so two 4px spreads overlap across a 6px gap. Check the author line, reasoning, work log and reply together in preview.
+- font-family: one name from docs/appearance.json fonts (Pixelify Sans is bundled with Latin and Cyrillic) or the theme's fonts map. font-size 12–22px, font-weight normal/bold/100–900, font-style normal/italic, letter-spacing -0.5–2px. text-transform uppercase/lowercase/capitalize/none on .sidebar-title, .new-chat, .folder, .chat-title, .header-title and .message-name. On .avatar use image-rendering: pixelated or auto.
+- .wallpaper only accepts background-image with a gradient. On images and videos Chatter uses the gradient to choose readable chat colors and adds a neutral tint only if needed. Explicit CSS text colors override automatic colors. No states or selector groups for .wallpaper.
+- transition: color, background-color, border-color, box-shadow, text-shadow or border-radius, each with duration in ms (0–999) and optional ease, ease-in, ease-out, ease-in-out or linear.
+`,
   'live-wallpapers.md': WALLPAPER_GUIDE,
   'shared-sdk.md': `# Shared hooks for native themes, shells and widgets
 

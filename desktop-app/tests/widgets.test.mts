@@ -34,8 +34,13 @@ try {
   }
   {
     const { unzipSync } = require('fflate');
-    const guide = fs.readFileSync(path.join(root, 'WIDGETS.md'), 'utf8');
-    const example = guide.match(/    import React[^\n]*\n    import \{ defineWidget[\s\S]+?\n    \}\)/)![0];
+    const docs = store.manage('account-a', { action: 'docs' });
+    const example = fs.readFileSync(docs.sdk.examples.counter, 'utf8');
+    const skeleton = docs.readme.match(/    import React[^\n]*\n    import \{ defineWidget[\s\S]+?\n    \}\)/)![0];
+    const base = store.projects.readDraft('clock');
+    store.projects.writeDraft({ ...base, id: 'skeleton', shell: { ...base.shell, files: { 'App.tsx': skeleton } } });
+    await compileController(store.preview('skeleton').profile);
+    store.manage('account-a', { action: 'delete-project', projectId: 'skeleton' });
     const project = { ...store.projects.readDraft('clock'), id: 'counter', name: 'Counter' };
     const source = "import './card.css'; import Card from './Card';\n" + example.replaceAll('WidgetSurface>', 'Card>');
     project.shell.files = { 'App.tsx': source, 'card.css': 'button { display:flex }',
@@ -287,9 +292,14 @@ try {
   const sameMini = restored.manage('mini-preview',{action:'apply',projectId:'preview-mini',version:miniDraft.version,
     initialLayout:{shape:'auto',width:900,height:600}}).instances[0];
   assert.deepEqual(sameMini,miniInstance,'preview testing does not change geometry of installed instances');
-  const aiExample = Array.from(docs.readme.matchAll(/```tsx\n([\s\S]*?)\n```/g), (match: RegExpMatchArray) => match[1])
-    .find(source => source.includes('useAgent()'));
-  assert.ok(aiExample, 'widget guide includes a complete agent example');
+  for (const [key, file] of Object.entries(docs.sdk.examples) as [string, string][]) {
+    const content = fs.readFileSync(file, 'utf8').trim();
+    assert.ok(content && !docs.readme.includes(content), key + ' is read on demand');
+  }
+  for (const [key, file] of Object.entries(docs.sdk.guides) as [string, string][]) {
+    assert.ok(docs.readme.includes('sdk.guides.' + key) && fs.existsSync(file));
+  }
+  const aiExample = fs.readFileSync(docs.sdk.examples.agent, 'utf8');
   restored.projects.writeDraft({
     ...starter,
     id: 'example-agent',
@@ -299,9 +309,7 @@ try {
   const agentStarter = restored.manage('agent-starter', { action: 'install', projectId: 'example-agent' });
   assert.equal(agentStarter.instances.length, 1);
   assert.match((await compileController(restored.preview('example-agent').profile)).code, /useAgent/, 'the active agent belongs to the controller');
-  const taskResultExample = Array.from(docs.readme.matchAll(/```tsx\n([\s\S]*?)\n```/g), (match: RegExpMatchArray) => match[1])
-    .find(source => source.includes('get_task_result'));
-  assert.ok(taskResultExample, 'get_widget_docs includes a complete task result component');
+  const taskResultExample = fs.readFileSync(docs.sdk.examples.task, 'utf8');
   restored.projects.writeDraft({
     ...starter,
     id: 'example-task-result',

@@ -57,6 +57,6 @@ export const [getThemeDocsTool, suggestAppearanceTool] = workspaceTools('appeara
   'Validate or propose a local Chatter theme or standalone static or live desktop wallpaper draft (обои).',
 );
 export const [getShellDocsTool, suggestShellTool] = workspaceTools('shell',
-  'Read the Chatter shell SDK guide, built-in imports and library policy. Use shells to replace the workspace with a custom React/TSX or HTML interface. Use get_theme_docs for native styling or desktop wallpaper and get_widget_docs for independent interactive add-ons. Start new shells from templates/component/ or templates/html/. Do not inspect or reuse user projects unless explicitly requested.',
+  'Read the Chatter shell SDK guide, built-in imports and library policy. Use shells to replace the workspace with a custom React/TSX or HTML interface. Use get_theme_docs for native styling or desktop wallpaper and get_widget_docs for independent interactive add-ons. Use the manifest from templates/component/ or templates/html/ for a new shell. Design the layout from the user’s brief. Do not inspect or reuse user projects unless explicitly requested.',
   'Validate or propose a custom desktop shell draft (TSX or HTML). Preparing allowed browser libraries may take a few minutes.',
 );

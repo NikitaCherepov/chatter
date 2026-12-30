@@ -7,7 +7,7 @@ import {TOOL_SURFACES_SDK_TYPES,TOOL_SURFACES_TYPES,TOOL_SURFACES_UI_EXPORTS} fr
 import {SETTINGS_INTEGRATIONS_SDK_TYPES,SETTINGS_INTEGRATIONS_CONTRACT_TYPES,SETTINGS_IMPORT_TYPES,SETTINGS_LOCAL_MCP_TYPES,SETTINGS_INTEGRATIONS_UI_EXPORTS} from './theme-settings-integrations-sdk-declarations';
 import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
 import { APPEARANCE_CSS_BYTES } from './appearance-styles';
-import { THEME_README, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES, NATIVE_EFFECT_SECTIONS } from './theme-documentation';
+import { THEME_README, THEME_STYLE_EXAMPLES, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES, NATIVE_EFFECT_SECTIONS } from './theme-documentation';
 import {SETTINGS_SDK_TYPES,SETTINGS_STORE_TYPES,SETTINGS_SDK_UI_EXPORTS} from './theme-settings-sdk-declarations';
 import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-sdk-declarations';
 import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES,BEHAVIOR_TYPES} from './theme-effects-sdk-declarations';
@@ -1324,8 +1324,8 @@ export class LocalAppearanceStore {
       watcher.close();
     };
   }
-  writeSdkExample(id: string, source: string) {
-    const file = 'docs/' + id + '.tsx';
+  writeSdkFile(name: string, source: string) {
+    const file = 'docs/' + name;
     this.write(file, source);
     return this.location(file);
   }
@@ -1348,7 +1348,15 @@ export class LocalAppearanceStore {
   }
   documentation(kind?: 'appearance' | 'shell') {
     const file = kind === 'appearance' ? 'docs/appearance.md' : kind === 'shell' ? 'docs/shells.md' : 'THEMES.md';
-    return { path: this.location(file), readme: this.read(file, 256_000), sdk: this.sdkFiles() };
+    const sdk = this.sdkFiles();
+    const references = kind === 'appearance' ? {
+      guides: { anchors: this.location('docs/theme-anchors.md'), styles: this.location('docs/theme-styles.md') },
+      examples: { messageAnchor: this.location('examples/appearance/message-anchor.tsx'), styles: this.location('examples/appearance/selectors.css') },
+    } : kind === 'shell' ? {
+      template: this.location('templates/component/theme.json'),
+      htmlTemplate: this.location('templates/html/theme.json'),
+    } : {};
+    return { path: this.location(file), readme: this.read(file, 256_000), sdk: { ...sdk, ...references } };
   }
   readDocumentation(): string {
     return this.documentation().readme;
@@ -1360,6 +1368,7 @@ export class LocalAppearanceStore {
     this.write('docs/runtime-tools.md', RUNTIME_TOOLS_GUIDE);
     for(const [name,text]of Object.entries(TOOL_SURFACES_EXAMPLES))this.write('examples/tools/'+name,text);
     for (const [name, text] of Object.entries(THEME_GUIDES)) this.write('docs/' + name, text);
+    for (const [name, text] of Object.entries(THEME_STYLE_EXAMPLES)) this.write('examples/appearance/' + name, text);
     for (const [name, text] of Object.entries(THEME_SETTINGS_EXAMPLES)) this.write('examples/settings/' + name, text);
     for (const [name, text] of Object.entries(THEME_CHAT_SDK_EXAMPLES)) this.write('examples/chat/' + name, text);
     for(const [name,text] of Object.entries(THEME_EFFECTS_EXAMPLES))this.write('examples/effects/'+name,text);

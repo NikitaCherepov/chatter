@@ -17,6 +17,13 @@ try {
   assert.doesNotMatch(native.readme, /suggest_shell|chatter\.d\.ts/);
   assert.match(shell.readme, /suggest_shell/);
   assert.doesNotMatch(shell.readme, /suggest_appearance/);
+  assert.doesNotMatch(native.readme, /export function ContentOverlay|\.composer:focus-within \{/);
+  assert.match(fs.readFileSync(native.sdk.examples.messageAnchor, 'utf8'), /export function ContentOverlay/);
+  assert.match(fs.readFileSync(native.sdk.examples.styles, 'utf8'), /\.composer:focus-within/);
+  assert.match(fs.readFileSync(native.sdk.guides.styles, 'utf8'), /\.message-user/);
+  assert.match(fs.readFileSync(native.sdk.guides.anchors, 'utf8'), /useAnchors/);
+  assert.equal(JSON.parse(fs.readFileSync(shell.sdk.template, 'utf8')).shell.entry, 'App.tsx');
+  assert.equal(JSON.parse(fs.readFileSync(shell.sdk.htmlTemplate, 'utf8')).shell.entry, 'index.html');
   const note = '# Тема\r\n\r\nИдея, файлы и ограничения.\r\n';
   store.writeDraft(newAppearance('ordinary'));
   const draft = path.join(store.directory, '.drafts/ordinary');
