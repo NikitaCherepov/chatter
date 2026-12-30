@@ -733,6 +733,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             <div className={s.libraryTitle}>
               <div className={s.name}>{profile.name}</div>
               {bytes !== undefined && <span className={s.projectSize}>
+                {saved?.builtin && <span title={t('settings.prompt.catalog.builtIn')}>Chatter · </span>}
                 {backgrounds(profile).some(b => b.type === 'video') && t('appearance.values.video') + ' · '}{formatSize(bytes)}
               </span>}
               {publication && <button type="button" className={s.moreButton}

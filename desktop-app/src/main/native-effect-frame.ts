@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { build, type BuildFailure } from 'esbuild';
+import type { BuildFailure } from 'esbuild';
+import { appearanceEsbuild } from './appearance-esbuild';
 import { EFFECT_MODULES, isLocalAppearanceImport, parseEffectProject, resolveAppearanceImport } from './appearance-project';
 import { lockdown } from './interactive-document';
 
@@ -42,7 +43,7 @@ export async function compileEffect(source: string, files?: Record<string, strin
   const project = parseEffectProject(source, files, widget);
   try {
     const libraries = new Set<string>();
-    const result = await build({
+    const result = await appearanceEsbuild().build({
       bundle: true,
       // Never resolve imports against the user's filesystem or npm.
       entryPoints: [project.entry], outfile: 'effects.js',

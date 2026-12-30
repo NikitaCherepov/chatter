@@ -17,6 +17,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { APPEARANCE_ASSET_LIMITS } from '../../main/appearance-project';
 import { useTranslation } from 'react-i18next';
 import { useWidgets } from '../lib/widgets';
+import { starterCover } from '../assets/starter-widgets/covers';
 import { openWidgetPreview } from '../lib/widget-preview';
 import { Icon } from './Icon';
 import { Button } from './UiPrimitives';
@@ -44,6 +45,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
   const selectedId = projects.some((p) => p.id === selected) ? selected : projects[0]?.id;
   const project = projects.find((p) => p.id === selectedId),
     installed = instances.filter((i) => i.projectId === selectedId);
+  const portrait = starterCover(project);
   const library = useThemeLibrary(widgets.data, { kind: 'widget', scope: widgets.scope, select: setSelected });
   const downloadsDisabled = useThemePackageSettings().data?.downloadsAllowed === false;
   const local = library.view === 'local';
@@ -124,6 +126,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
             {projects.map((item) => {
               const saved = instances.filter(i => i.projectId === item.id);
               const count = saved.filter(i => !i.collapsed).length;
+              const cover = starterCover(item);
               return (
                 <button
                   key={item.id}
@@ -134,7 +137,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                   onClick={() => setSelected(item.id)}
                 >
                   <span className={s.projectIcon}>
-                    <Icon
+                    {cover ? <img src={cover} alt="" /> : <Icon
                       name={
                         item.id === 'clock'
                           ? 'calendar'
@@ -143,12 +146,12 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                             : 'avatar'
                       }
                       size={19}
-                    />
+                    />}
                   </span>
                   <span className={s.projectInfo}>
                     <strong>{item.name}</strong>
                     <small>
-                      {item.installed && item.pending ? t('widgets.preview.update') : saved.length ? t('widgets.instanceCount', { count }) : t('widgets.readyToAdd')}
+                      {item.installed && item.pending ? t('widgets.preview.update') : saved.length ? t('widgets.instanceCount', { count }) : t(item.builtin ? 'skills.builtIn' : 'widgets.readyToAdd')}
                     </small>
                   </span>
                   <span className={s.chevron}>›</span>
@@ -186,6 +189,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                 <Button disabled={busy} onClick={() => library.pull(project, update)}>{t('appearance.library.pull')}</Button>
               </div>}
             {project.error && <p className={s.error} role="alert">{project.error}</p>}
+            {portrait && !installed.length && !project.pending && <img className={s.portrait} src={portrait} alt="" />}
             <div className={s.addBar}>
               <p>{t('widgets.placementHelp')}</p>
               <button

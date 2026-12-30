@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createRequire } from 'node:module';
+import { appearanceEsbuild } from './appearance-esbuild';
 import * as ts from 'typescript';
 import { nodeRuntime } from './local-mcp-runtime';
 import { appearanceDependencies, compileAppearanceProject, isAppearancePackageImport, parseAppearanceProject, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project';
@@ -122,11 +122,7 @@ export class AppearancePackages {
       this.validateLock(lock, dependencies);
       await fs.writeFile(path.join(work, 'package-lock.json'), lock);
       await run('ci', ['--omit=dev', '--omit=optional']);
-      // esbuild spawns its binary. Electron cannot spawn an executable inside app.asar;
-      // the package and platform binary are shipped together in asarUnpack.
-      const runtimeRequire = createRequire(__filename);
-      const esbuildPath = runtimeRequire.resolve('esbuild').replace(/\.asar([\\/])/, '.asar.unpacked$1');
-      const { build }: typeof import('esbuild') = runtimeRequire(esbuildPath);
+      const { build } = appearanceEsbuild();
       const output = await build({
         stdin: { contents: imports.map(name => `exports[${JSON.stringify(name)}]=require(${JSON.stringify(name)});`).join('\n'), resolveDir: work, sourcefile: 'chatter-packages.js' },
         outfile: path.join(work, 'bundle.js'), bundle: true, write: false, platform: 'browser', format: 'cjs',

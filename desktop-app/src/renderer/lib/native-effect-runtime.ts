@@ -1,5 +1,6 @@
 import { watchControls } from './external-controls';
 import { CardTree } from '../../interactive/card-tree';
+import type { LayerEvent, LayerTarget } from '../../interactive/layer-events';
 import type { MessagePose, MessageTransforms } from './message-transforms';
 import type { EffectOverlay, Scene } from './native-effect-scene';
 
@@ -13,10 +14,6 @@ export type ScreenUpdate = Pick<ScreenState, 'desktop' | 'tracking' | 'windows' 
 };
 export type Surface = Pick<Scene, 'surface' | 'origin' | 'anchors' | 'rowChanges'> & {
   kind: EffectOverlay | 'chat';
-};
-export type LayerTarget = { chatId?: number; surface?: number; layer?: string };
-export type LayerEvent = {
-  name: string; json: string; source: { surface: number; layer: string };
 };
 type Destination = {
   surface: number; layer: string; controller: boolean; chatId?: number; port?: MessagePort;

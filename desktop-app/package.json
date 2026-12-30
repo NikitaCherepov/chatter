@@ -105,6 +105,7 @@
     "files": [
       "dist/**/*",
       "skills/**/*.md",
+      "starters/**/*.zip",
       "!node_modules/@napi-rs/canvas*/**/*",
       "!dist/wakeword-listener.exe",
       "!dist/wakeword-listener/**"

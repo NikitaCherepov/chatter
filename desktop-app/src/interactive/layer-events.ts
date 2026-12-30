@@ -1,5 +1,9 @@
 import * as React from 'react';
-import type { LayerEvent, LayerTarget } from '../renderer/lib/native-effect-runtime';
+
+export type LayerTarget = { chatId?: number; surface?: number; layer?: string };
+export type LayerEvent = {
+  name: string; json: string; source: { surface: number; layer: string };
+};
 
 export function layerEvents(port: Pick<MessagePort, 'postMessage'>) {
   type Listener = (payload: unknown, source: LayerEvent['source']) => void;

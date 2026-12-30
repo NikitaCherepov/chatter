@@ -266,11 +266,9 @@ try {
     .match(/^    import React[^\n]*\n    import \{ AttachedWindow, useInteraction \}[\s\S]*?^    export function DesktopOverlay[\s\S]*?^    }$/m)![0];
   assert.match(lamp, /AttachedWindow windowId="desktop"/);
   assert.deepEqual((await compileEffect(lamp, undefined, true)).layers, ['WindowOverlay', 'DesktopOverlay']);
-  const [manifest, source] = Array.from(
-    docs.readme.matchAll(/\`\`\`(?:json|tsx)\n([\s\S]*?)\n\`\`\`/g),
-    (match: RegExpMatchArray) => match[1],
-  );
-  const starter = JSON.parse(manifest);
+  const starter = JSON.parse(fs.readFileSync(docs.sdk.template, 'utf8'));
+  const source = fs.readFileSync(docs.sdk.examples.clock, 'utf8');
+  assert.ok(docs.readme.includes('sdk.examples.clock') && !docs.readme.includes(source.trim()));
   restored.projects.writeDraft({
     ...starter,
     shell: { ...starter.shell, files: { 'App.tsx': source } },
@@ -389,6 +387,9 @@ try {
   fs.writeFileSync(path.join(deletionRoot, '.drafts/broken/theme.json'), '{');
   restarted.manage('account-a', { action: 'delete-project', projectId: 'broken' });
   restarted.manage('account-a', { action: 'delete-project', projectId: 'smart-home' });
+  const examples = restarted.manage('account-a', { action: 'docs' }).sdk.examples;
+  assert.equal(fs.readFileSync(examples.clock, 'utf8'), source);
+  assert.match(fs.readFileSync(examples['smart-home'], 'utf8'), /get_smart_devices/);
   assert.deepEqual(restarted.load('account-a').projects.map((item:any) => item.id), ['kept']);
   assert.throws(() => restarted.manage('account-a', { action: 'delete-project', projectId: '../kept' }), /widget_not_found/);
   assert.throws(() => restarted.manage('account-a', { action: 'delete-project', projectId: 'missing' }), /appearance_not_found/);

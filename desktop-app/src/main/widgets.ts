@@ -9,6 +9,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { overlayOnly, withWidgetLayout, type WidgetProfile } from './widget-effects';
 import { buildEmbeddedWidget, runtimeWidgetProfile, widgetCardError } from './embedded-widgets';
 import { ThemeStorage } from './theme-storage';
+import { builtinClock } from './builtin-clock';
+import { builtinSmartHome } from './builtin-smart-home';
 import { WIDGET_SHAPES, WIDGET_MIN_SIZE, DEFAULT_WIDGET_SIZE, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 export type WidgetInstance = {
   id: string;
@@ -28,7 +30,7 @@ export type WidgetInstance = {
 };
 export type WidgetSnapshot = {
   directory: string;
-  projects: Array<{ id: string; name: string; error?: string; pending?: boolean; installed?: boolean }>;
+  projects: Array<{ id: string; name: string; error?: string; pending?: boolean; installed?: boolean; builtin?: boolean }>;
   instances: WidgetInstance[];
   profiles: WidgetProfile[];
 };
@@ -41,153 +43,7 @@ export const widgetStorageId = (scope: string, id: string) =>
     .slice(0, 40);
 const validId = (id: unknown): id is string =>
   typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
-const builtinWidgets = [
-  {
-    id: 'clock',
-    name: 'Часы',
-    defaultSize: { width: 280, height: 160 },
-    legacyDrafts: [
-      'c929145633bd3818837b0ac11c1ad2dc414efde40d01e72cbca5ca5ae6eb8ce5',
-      '2b9fc84fe7b68ac6a8e16def87e9edf443db58ad4f7da609e160bb24e791fad1',
-    ],
-    source: `import React from 'react';
-import { defineWidget, useClock, useWidget, WidgetMetric, WidgetRow, WidgetSurface } from '@chatter/ui';
-
-export default defineWidget({
-  controller() {
-    return { timestamp: useClock().getTime() };
-  },
-  view({ timestamp }) {
-    const now = new Date(timestamp);
-    const layout = useWidget()?.layout;
-    const width = layout?.width ?? 280;
-    const compact = width < 180 || layout?.placement === 'top';
-    const time = now.toLocaleTimeString(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-      ...(compact ? {} : { second: '2-digit' }),
-    });
-    const date = now.toLocaleDateString(undefined, {
-      weekday: compact ? 'short' : 'long',
-      day: 'numeric',
-      month: 'short',
-    });
-
-    return (
-      <WidgetSurface aria-label="Часы">
-        <WidgetRow>
-          <WidgetMetric label="Время" value={<time dateTime={now.toISOString()}>{time}</time>} />
-          {width >= 180 && <WidgetMetric label="Дата" value={date} />}
-        </WidgetRow>
-      </WidgetSurface>
-    );
-  },
-});
-`,
-  },
-  {
-    id: 'smart-home',
-    name: 'Умный дом',
-    defaultSize: { width: 340, height: 300 },
-    legacyDrafts: [
-      'd06d1478c6ebfdd996f64f6a11df35cf9914b4a1822f92eb9444ec3961de3ec3',
-      '5ce91653beff21eeddb20ea039f74fe46fa2f82f83f33406009e395c2e1d4d40',
-      'e9ed3b861631a1b82d9ad559fcdf508f3457bb36bce4b6fed442b34b73a12548',
-      'ef5cec7f597ee5d884fc586a70da0b64d60ad2e2578f76f1ceec38da0fd00722',
-    ],
-    source: `import React from 'react';
-import {
-  Button, Select, Toggle, WidgetMetric, WidgetRow, WidgetSurface,
-  defineWidget, useTool, useToolResource, useThemeStorage, useWidget,
-} from '@chatter/ui';
-
-type Reading = {
-  type: string;
-  state?: { instance: string; value: boolean | number | string };
-  parameters?: { unit?: string };
-};
-type DeviceOption = { id: string; name: string };
-type Device = DeviceOption & { capabilities?: (Reading | string)[]; properties?: Reading[] };
-type ToolStatus = { status?: string; error?: { message?: string } };
-const labels: Record<string, string> = { humidity: 'Влажность', temperature: 'Температура' };
-
-export default defineWidget({
-  controller() {
-    const [id, setId, storage] = useThemeStorage('deviceId', '');
-    const catalog = useToolResource<{ devices?: DeviceOption[] }>('get_smart_devices', {}, { scope: 'account' });
-    const state = useToolResource<ToolStatus & { device?: Device; stale?: boolean }>(
-      'get_smart_devices', { device_id: id }, { scope: 'account', enabled: Boolean(id) && storage.ready, intervalMs: 60000 },
-    );
-    const action = useTool<ToolStatus | string>('control_smart_home', { scope: 'account' });
-    const device = state.data?.device?.id === id ? state.data.device : undefined;
-    const capabilities = device?.capabilities ?? [];
-    const power = capabilities.find(item => (typeof item === 'string' ? item : item.type).endsWith('on_off'));
-    const isOn = typeof power === 'object' && typeof power.state?.value === 'boolean' ? power.state.value : undefined;
-    const readings = [
-      ...(device?.properties ?? []),
-      ...capabilities.filter((item): item is Reading => typeof item === 'object' && item !== power),
-    ].filter(item => item.state);
-    const devices = catalog.data?.devices ?? [];
-    const options = devices.map(item => ({ value: item.id, label: item.name }));
-    if (device && !options.some(item => item.value === id)) options.push({ value: id, label: device.name });
-
-    async function setPower(next: boolean) {
-      const result = await action.run({ device_id: id, action: next ? 'on' : 'off' });
-      if (result.ok && (typeof result.value === 'string'
-        ? result.value.startsWith('Success:') : result.value?.status === 'success')) state.refresh();
-    }
-
-    const feedback = storage.error || action.error
-      || (typeof action.data === 'string' && !action.data.startsWith('Success:') ? action.data : undefined)
-      || (action.data && typeof action.data === 'object' && action.data.status && action.data.status !== 'success'
-        ? action.data.error?.message ?? 'Команда не подтверждена' : undefined)
-      || state.error || state.data?.error?.message || catalog.error;
-
-    return {
-      id, options, readings, feedback, isOn, setPower, power: Boolean(power),
-      setId: (value: string) => setId(value), ready: storage.ready,
-      loading: catalog.loading, running: action.running, stale: state.data?.stale,
-    };
-  },
-  view({ id, options, readings, feedback, isOn, power, setPower, setId, ready, loading, running, stale }) {
-    const layout = useWidget()?.layout;
-    const inHeader = layout?.placement === 'top';
-    const short = inHeader || (layout?.sizing === 'fixed' && layout.height > 0 && layout.height <= 64 && layout.width >= 180);
-    const width = layout?.width ?? 340;
-    const visibleReadings = short
-      ? readings.slice(0, width >= 340 ? 2 : power && width < 240 ? 0 : 1)
-      : readings;
-
-    return (
-      <WidgetSurface
-        aria-label="Умный дом"
-        controls={<Select ariaLabel="Устройство" value={id} onChange={setId} options={options}
-          placeholder={loading ? 'Загрузка…' : 'Устройство'} disabled={!ready || !options.length} />}
-        actions={power && (isOn === undefined
-          ? <WidgetRow>
-              <Button disabled={running} aria-label="Включить устройство" onClick={() => setPower(true)}>Вкл</Button>
-              <Button disabled={running} aria-label="Выключить устройство" onClick={() => setPower(false)}>Выкл</Button>
-            </WidgetRow>
-          : <Toggle label="Питание" hideLabel={short} disabled={running}
-              checked={isOn} onCheckedChange={setPower} />)}
-      >
-        {visibleReadings.length > 0 && <WidgetRow>{visibleReadings.map((item, index) => {
-          const { instance, value } = item.state!;
-          const unit = item.parameters?.unit;
-          return <WidgetMetric key={item.type + instance + index} label={labels[instance] ?? instance}
-            value={typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : value}
-            unit={unit === 'unit.percent' ? '%' : unit?.includes('celsius') ? '°C' : undefined} />;
-        })}</WidgetRow>}
-        {feedback && <small role="alert">{feedback}</small>}
-        {!short && !feedback && stale && <small>Показания устарели</small>}
-        {!short && !id && !loading && !feedback && !options.length && <small>Устройства не найдены</small>}
-      </WidgetSurface>
-    );
-  },
-});
-`,
-  },
-];
+const builtinWidgets = [builtinClock, builtinSmartHome];
 
 const builtinDraftFiles = ['App.tsx', 'README.md', 'styles.css', 'theme.json', 'widget.json'];
 
@@ -201,16 +57,21 @@ function widgetManifest(id: string, name: string, entry = 'App.tsx') {
 export class WidgetStore {
   readonly projects: LocalAppearanceStore;
   private readonly preferences: ThemeStorage;
+  private readonly examples: Record<string, string>;
   private readonly checkedDrafts = new Map<string, AppearanceProfile>();
   private readonly failedUpdates = new Map<string, string>();
   constructor(
     readonly directory: string,
     stateDirectory: string,
+    starterDirectory?: string,
   ) {
     const { light, dark, typography, geometry, background, motion } = newAppearance();
     this.projects = new LocalAppearanceStore(directory, { light, dark, typography, geometry, background, motion });
     this.preferences = new ThemeStorage(stateDirectory);
+    this.examples = Object.fromEntries(builtinWidgets.map(({ id, source }) =>
+      [id, this.projects.writeSdkExample(id, source)]));
     this.writeDocs();
+    if (starterDirectory) this.projects.installStarters(starterDirectory, profile => this.validateProject(profile));
     for (const widget of builtinWidgets) {
       const { id, name, defaultSize, source } = widget;
       const location = path.join(directory, '.drafts', id);
@@ -325,6 +186,7 @@ export class WidgetStore {
     // supported saved entry may reach a widget window or a running controller.
     const profiles = new Map<string, WidgetProfile>();
     const catalog = new Map<string, WidgetSnapshot['projects'][number]>();
+    const builtins = new Set(snapshot.workspace.profiles.filter(p => p.builtin).map(p => p.id));
     for (const saved of snapshot.appearance.profiles) {
       const profile = runtimeWidgetProfile(saved);
       const error = widgetCardError(profile);
@@ -349,7 +211,7 @@ export class WidgetStore {
     }
     return withWidgetLayout({
       directory: this.directory,
-      projects: [...catalog.values()],
+      projects: [...catalog.values()].map(item => builtins.has(item.id) ? { ...item, builtin: true } : item),
       profiles: [...profiles.values()],
     }, this.instances(scope));
   }
@@ -360,7 +222,7 @@ export class WidgetStore {
       const { profiles, ...workspace } = this.load(scope);
       const sdk = this.projects.sdkFiles(true);
       return {
-        sdk,
+        sdk: { ...sdk, examples: this.examples },
         readme: fs.readFileSync(path.join(this.directory, 'WIDGETS.md'), 'utf8'),
         nativeEffects: sdk.nativeEffects,
         declarations: sdk.declarations,
@@ -599,19 +461,13 @@ Read each resource once in controller() and pass values, callbacks and details t
 
 Use flexbox or grid with gap, wrapping, minmax(0,1fr), flexible tracks and min-width:0/min-height:0. Use project-scoped BEM classes such as .device-card, .device-card__reading, .device-card__controls and .device-card--busy. Keep colors, fonts and spacing tokens in one stylesheet and reuse classes and modifiers. Keep global host controls intact. Custom visuals can reuse SDK behavior and theme tokens.
 
-## Copyable starter
+## Starter templates
 
-Create .drafts/example-clock and add these files. Keep the manifest id equal to the folder name and give the project a user-facing name. For a device picker and toggle, see .drafts/smart-home/App.tsx.
+Use read_file with the exact paths returned in sdk. Copy sdk.template to a new draft as theme.json, changing the id and name. For an App.tsx example, read only the source relevant to the task:
+- sdk.examples.clock — clock faces, adaptive layouts, hover animation and saved preferences.
+- sdk.examples["smart-home"] — account tools, device selection, readings and power controls.
 
-theme.json
-\`\`\`json
-${JSON.stringify(widgetManifest('example-clock', 'Часы'), null, 2)}
-\`\`\`
-
-App.tsx
-\`\`\`tsx
-${builtinWidgets[0].source.trimEnd()}
-\`\`\`
+These are bundled references. Write your own files under sdk.draftsDirectory/<new-id>/ and leave the templates and existing drafts untouched.
 
 ## Choose the intended experience
 

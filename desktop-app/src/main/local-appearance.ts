@@ -57,6 +57,7 @@ export type AppearanceWorkspace = WallpaperSelection & {
     bytes: number;
     videoBytes?: number;
     hasPrevious: boolean;
+    builtin?: boolean;
     wallpaper?: true;
     shell?: boolean;
   }>;
@@ -73,7 +74,7 @@ export type DraftChanges = {
   directory: string;
   changes: Array<{ id: string; draft?: AppearanceWorkspace['drafts'][number] }>;
 };
-type RecordEntry = { current: string; previous?: string };
+type RecordEntry = { current: string; previous?: string; builtin?: boolean };
 type Index = WallpaperSelection & {
   version: 1;
   revision: number;
@@ -800,7 +801,10 @@ export class LocalAppearanceStore {
       throw new Error('appearance_migration_unavailable');
     if (!fs.existsSync(this.location('.migration-backup.json')))
       this.write('.migration-backup.json', JSON.stringify(legacy, null, 2));
-    const wasEmpty = index.revision === 0;
+    // Installing the starter gallery must not suppress the legacy theme selection.
+    const records = Object.values(index.records);
+    const wasEmpty = index.revision === 0 || (!index.activeId && !index.deletedIds?.length &&
+      records.length > 0 && records.every(record => record.builtin));
     index.migrationErrors.push(
       ...imageErrors.slice(0, 32).map((error) => String(error).slice(0, 2048)),
     );
@@ -889,6 +893,7 @@ export class LocalAppearanceStore {
           directory: this.location(index.records[profile.id].current),
           draftDirectory: this.location(this.draft(profile.id)),
           hasPrevious: Boolean(index.records[profile.id].previous),
+          ...(index.records[profile.id].builtin && { builtin: true }),
           ...(profile.wallpaper && { wallpaper: true as const }),
           shell: Boolean(profile.shell),
         })),
@@ -1007,6 +1012,34 @@ export class LocalAppearanceStore {
     if (result.length > THEME_ARCHIVE_BYTES) throw Error('appearance_archive_limit');
     return result;
   }
+  // Seed the local library once. Executable packages are never activated or replaced on startup.
+  installStarters(directory: string, validate?: (profile: AppearanceProfile) => void) {
+    if (!fs.existsSync(directory)) return;
+    const index = this.index();
+    let added = false;
+    for (const file of fs.readdirSync(directory)) {
+      if (!file.endsWith('.zip')) continue;
+      const id = file.slice(0, -4);
+      if (!validId(id) || index.records[id] || index.deletedIds?.includes(id)) continue;
+      try {
+        // The targeted import only decodes the archive, leaving any existing draft intact.
+        const profile = this.importBundle(fs.readFileSync(path.join(directory, file)), { targetId: id });
+        if (!!profile.shell !== !!this.appearanceDefaults || profile.wallpaper) throw Error('appearance_kind_mismatch');
+        if (fs.existsSync(this.location(this.draft(id))) && fingerprint(this.readDraft(id)) !== fingerprint(profile)) continue;
+        validate?.(profile);
+        const current = this.snapshot({ ...profile, revision: 1 });
+        index.records[id] = { current, builtin: true };
+        added = true;
+      } catch (error) {
+        console.warn('[appearance] Skipping starter', id, error);
+      }
+    }
+    if (added) {
+      index.revision++;
+      this.commit(index);
+    }
+  }
+
   importBundle(data: Uint8Array, options: {
     keepAvailableId?: boolean;
     targetId?: string;
@@ -1291,6 +1324,11 @@ export class LocalAppearanceStore {
       watcher.close();
     };
   }
+  writeSdkExample(id: string, source: string) {
+    const file = 'docs/' + id + '.tsx';
+    this.write(file, source);
+    return this.location(file);
+  }
   // Return exact read_file paths before the long guide, including in workspaces
   // where directory listing is disabled. Derive line numbers from the same
   // markdown written by writeDocumentation, never from user project files.
@@ -1298,8 +1336,9 @@ export class LocalAppearanceStore {
     return {
       instructions: 'For an existing draft requested by the user, start with read_file on draftsDirectory/<id>/theme.json. Substitute its folder ID, follow the entry and relative imports. Skip explore_fs and terminal commands. For a new project choose an unused ID and write under draftsDirectory/<id>/. For nativeEffects use the offset and limit in sections. Before edit_file_lines read the target lines with read_file for a fresh file snapshot_id, even after write_file. UI snapshots only identify controls.',
       draftsDirectory: this.location('.drafts'),
+      template: this.location('template.json'),
       ...(widget ? { components: this.location('docs/ui-components.md') } : {
-        template: this.location('template.json'), wallpaper: this.location('docs/live-wallpapers.md'),
+        wallpaper: this.location('docs/live-wallpapers.md'),
       }),
       testing: this.location('docs/testing-ui.md'),
       declarations: this.location('chatter-ui.d.ts'),

@@ -104,6 +104,7 @@ let localAppearanceStore: { store: LocalAppearanceStore; reader: AppearanceDraft
 function themeStore(owner: Electron.WebContents) {
   if (localAppearanceStore) return localAppearanceStore;
   const store = openAppearanceWorkspace(app.getPath('userData'));
+  store.installStarters(path.join(__dirname, '../../starters/themes'));
   const reader = new AppearanceDraftReader(store.directory);
   const stop = store.watch(ids => {
     if (!owner.isDestroyed()) owner.send('themes:changed', ids && store.draftChanges(ids));
@@ -156,7 +157,8 @@ function releaseEffectTools() {
 }
 function widgetStore(owner: Electron.WebContents) {
   if (!localWidgets) {
-    const store = new WidgetStore(path.join(app.getPath('userData'), 'widgets'), path.join(app.getPath('userData'), 'widget-state'));
+    const store = new WidgetStore(path.join(app.getPath('userData'), 'widgets'), path.join(app.getPath('userData'), 'widget-state'),
+      path.join(__dirname, '../../starters/widgets'));
     localWidgets = store;
     const close = store.watch(() => {
       if (!owner.isDestroyed()) owner.send('widgets:changed');
