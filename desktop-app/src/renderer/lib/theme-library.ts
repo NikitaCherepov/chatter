@@ -84,9 +84,28 @@ function isUpload(operation: Operation) {
   return operation.kind === 'upload' || operation.kind === 'update' || operation.kind === 'publishUpdate';
 }
 
-function readLinks(key: string): Map<string, Installed> {
+export function readLinks(key: string): Map<string, Installed> {
   try { return new Map(JSON.parse(localStorage.getItem(key) ?? '[]')); }
   catch { return new Map(); }
+}
+
+export function libraryKey(userId: number | undefined, directory?: string) {
+  return JSON.stringify(['theme-library', API_BASE, userId, directory]);
+}
+
+export async function libraryVersions(ids: string[], signal: AbortSignal) {
+  const current = captureDesktopRequestScope();
+  const result = new Map<string, Version>();
+  for (let i = 0; i < ids.length; i += 64) {
+    const rows = await apiFetch<Version[]>(themeEndpoint + '/versions?ids=' + ids.slice(i, i + 64).join(','), { signal }, current);
+    for (const row of rows) result.set(row.id, row);
+  }
+  return result;
+}
+
+export function availableUpdate(link: Installed | undefined, latest: Version | undefined, wallpaper: boolean, code: boolean) {
+  if (link && latest && latest.version !== link.version &&
+      Boolean(latest.wallpaper) === wallpaper && Boolean(latest.language) === code) return latest;
 }
 
 const inspect = (id: string): Promise<ReturnType<LocalAppearanceStore['libraryState']>> =>
@@ -128,7 +147,7 @@ export function useThemeLibrary(
   const [view, setView] = useState<ThemeView>('local');
   const [pending, confirm] = useState<Operation | null>(null);
   const scope = ['theme-library', API_BASE, user?.id] as const;
-  const key = JSON.stringify([...scope, workspace?.directory]);
+  const key = libraryKey(user?.id, workspace?.directory);
   // Keep the transfer visible if settings are reopened. Only its card subscribes to byte updates.
   const mutationKey = [...scope, workspace?.directory, 'operation', target.kind];
   const [active] = useMutationState({
@@ -163,15 +182,7 @@ export function useThemeLibrary(
     retry: false,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
-    queryFn: async ({ signal }) => {
-      const current = captureDesktopRequestScope();
-      const result = new Map<string, Version>();
-      for (let i = 0; i < ids.length; i += 64) {
-        const rows = await apiFetch<Version[]>(themeEndpoint + '/versions?ids=' + ids.slice(i, i + 64).join(','), { signal }, current);
-        for (const row of rows) result.set(row.id, row);
-      }
-      return result;
-    },
+    queryFn: ({ signal }) => libraryVersions(ids, signal),
   });
   const remember = (localId?: string, link?: Installed, removedId?: string) => {
     const current = readLinks(key);
@@ -354,8 +365,7 @@ export function useThemeLibrary(
       if (versions.isFetching || versions.isError) return;
       const link = links.get(profile.id);
       const latest = link && versions.data?.get(link.id);
-      if (latest && latest.version !== link.version && Boolean(latest.wallpaper) === wallpapers && Boolean(latest.language) === (widgets || ('shell' in profile && Boolean(profile.shell))))
-        return latest;
+      return availableUpdate(link, latest, wallpapers, widgets || ('shell' in profile && Boolean(profile.shell)));
     },
     ownLink(profile: Local) {
       const link = links.get(profile.id);

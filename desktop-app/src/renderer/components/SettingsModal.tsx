@@ -144,6 +144,7 @@ type Props = {
   initialSection?: Section;
   initialTarget?: SettingsSearchResult;
   widgetProjectId?: string;
+  extensionUpdates?: boolean;
   layoutProfileId?: string;
   chatLayouts: ChatLayouts;
   modelCatalog: ReturnType<typeof useModelCatalog>;
@@ -239,7 +240,7 @@ function findTtsFallback(models: TtsModel[]): { modelId: string; voiceId: string
 }
 
 export function SettingsModal({
-  onClose, chatLayouts, modelCatalog, onEditLayout, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId, layoutProfileId,
+  onClose, chatLayouts, modelCatalog, onEditLayout, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId, extensionUpdates, layoutProfileId,
   onAccountChanged, onChatCreated, onOpenStorageMessage, onAuthInvalidated, onAskMcpHelp,
 }: Props) {
   const { user, setUser } = useAuth();
@@ -2698,8 +2699,8 @@ export function SettingsModal({
             </div>
           )}
 
-          {section === 'widgets' && <WidgetsPanel key={widgetProjectId} initialProjectId={widgetProjectId} onArrange={onClose}/>}
-          {section === 'wallpapers' && <WallpaperPanel />}
+          {section === 'widgets' && <WidgetsPanel initialUpdates={extensionUpdates && initialSection === 'widgets'} key={widgetProjectId} initialProjectId={widgetProjectId} onArrange={onClose}/>}
+          {section === 'wallpapers' && <WallpaperPanel initialUpdates={extensionUpdates && initialSection === 'wallpapers'} />}
           {section === 'chatLayout' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('chatLayout.title')}</div>
@@ -2709,7 +2710,7 @@ export function SettingsModal({
           {section === 'themePermissions' && <ThemePermissions scope={appScope} />}
           {section === 'themes' && (
             <ExtensionPanel section="themes">
-              <AppearancePanel initialDraft={profileDraft?.shell || profileDraft?.wallpaper ? undefined : profileDraft}
+              <AppearancePanel initialUpdates={extensionUpdates && initialSection === 'themes'} initialDraft={profileDraft?.shell || profileDraft?.wallpaper ? undefined : profileDraft}
                 onImportOther={openImportedProfile} onShellPreview={onAppearancePreview}>
                 <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
                   <h3>{t('settings.app.theme')}</h3>
@@ -2770,7 +2771,7 @@ export function SettingsModal({
           )}
           {section === 'shells' && (
             <ExtensionPanel section="shells">
-              <AppearancePanel shells initialDraft={profileDraft?.shell ? profileDraft : undefined}
+              <AppearancePanel initialUpdates={extensionUpdates && initialSection === 'shells'} shells initialDraft={profileDraft?.shell ? profileDraft : undefined}
                 onImportOther={openImportedProfile} onShellPreview={onAppearancePreview}>
                 <ThemePackagesSetting />
                 <ThemeEffectsControls />

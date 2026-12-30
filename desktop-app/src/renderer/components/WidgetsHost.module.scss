@@ -37,21 +37,24 @@
     0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent),
     var(--shadow-dropdown);
 }
-.window[data-widget-update]::after {
-  content: '';
+.window button.draftButton {
   position: absolute;
-  z-index: 2;
-  top: 2px;
-  left: calc(50% - 2.5px);
-  width: 5px;
-  height: 5px;
+  top: 3px;
+  right: 4px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  padding: 0;
   border-radius: 50%;
+  color: var(--accent-contrast);
   background: var(--accent);
-  box-shadow: 0 0 0 1px var(--bg-primary);
-  pointer-events: none;
-  transition: opacity 120ms ease;
+  border: 1px solid var(--bg-primary);
+  box-shadow: 0 1px 5px #0003;
+  svg { width: 17px; height: 17px; }
+  &:hover, &:focus-visible { filter: brightness(1.15); }
 }
-.window[data-widget-hovered]::after { opacity: 0; }
 .hoverToolbar button[data-widget-update-button] { color: var(--accent); }
 .content {
   flex: 1;

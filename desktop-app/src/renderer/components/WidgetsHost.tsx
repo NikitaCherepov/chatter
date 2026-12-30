@@ -875,6 +875,8 @@ function WidgetWindow({
           }
         }}
       >
+        {pending && !moving && !pane && !instance.collapsed &&
+          <WidgetUpdateButton className={s.draftButton} onClick={() => openWidgetPreview({ scope, projectId: instance.projectId })} />}
         {!instance.collapsed && (
           <div ref={projection ? undefined : contentBox} className={s.content}>
             {replica ?? (error ? (
@@ -958,7 +960,7 @@ function WidgetWindow({
               >
                 <WidgetGrip inside={inside} start={runtime && canMoveToDesktop ? startMoving : undefined} id={instance.id} label={t("widgets.drag")} />
                 <div className={inside ? `${native.controls} ${desktop.tools}` : s.actions}>
-                {pending && <WidgetUpdateButton onClick={() => openWidgetPreview({ scope, projectId: instance.projectId })} />}
+                {pending && instance.collapsed && <WidgetUpdateButton onClick={() => openWidgetPreview({ scope, projectId: instance.projectId })} />}
                 {canMoveToDesktop && !external && <button
                   type="button"
                   className={inside ? native.return : undefined}

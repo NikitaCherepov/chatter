@@ -37,3 +37,46 @@
   .actions { align-items: stretch; }
   .actions > button { flex: 1 1 120px; }
 }
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+  flex-shrink: 0;
+  > input { min-width: 0; flex: 1 1 150px; }
+  > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 12px;
+    border-radius: var(--appearance-radius, 8px);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    color: var(--accent-icon, var(--accent));
+    font: inherit;
+    font-size: calc(12px * var(--appearance-ui-scale, 1));
+    font-weight: 600;
+    cursor: pointer;
+    &:hover { border-color: var(--accent); }
+    &[aria-pressed='true'] { background: var(--accent); color: var(--accent-contrast); }
+  }
+}
+
+.updateLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  button {
+    background: var(--bg-input);
+    border: 1px solid var(--border-light);
+    border-radius: var(--appearance-radius, 6px);
+    color: var(--accent-icon, var(--accent));
+    font: inherit;
+    padding: 5px 8px;
+    cursor: pointer;
+    &:hover { border-color: currentColor; }
+  }
+}

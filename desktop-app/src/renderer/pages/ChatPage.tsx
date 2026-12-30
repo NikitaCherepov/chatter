@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppearanceShell, useCurrentAppearance, useAppearanceShellTheme } from '../components/AppearanceShell';
 import { useChatDesktopActions, type ChatLayoutPreview } from '../components/ChatConfirmations/useChatDesktopActions';
+import { ExtensionUpdates } from '../components/ExtensionUpdates';
 import { ChatDialogs } from '../components/ChatDialogs';
 import { ChatVideoWallpaper } from '../components/VideoWallpaper';
 import { createEffectActions, NativeEffectActions } from '../lib/native-effect-actions';
@@ -895,6 +896,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       <DesktopBackground scope={viewId === 'main' ? effectScope : null} shell={shellVisible}>
         <ChatVideoWallpaper overlay="WindowOverlay" widgetsOnly={shellVisible} />
       </DesktopBackground>
+      {viewId === 'main' && widgetsEnabled && user && widgets.data &&
+        <ExtensionUpdates widgets={widgets.data} userId={user.id} open={settingsDialog.set} />}
       <ChatDialogs
         dialogs={dialogs}
         resolveImageUrl={api.resolveImageUrl}

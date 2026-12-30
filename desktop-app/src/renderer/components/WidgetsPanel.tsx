@@ -28,7 +28,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import a from './SettingsModal.module.scss';
 import shared from './AppearancePanel.module.scss';
 import s from './WidgetsPanel.module.scss';
-export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void; initialProjectId?:string}={}) {
+export function WidgetsPanel({onArrange, initialProjectId, initialUpdates}:{initialUpdates?:boolean; onArrange?:()=>void; initialProjectId?:string}={}) {
   const { t } = useTranslation(),
     widgets = useWidgets();
   const workspace = useContext(WindowChoices);
@@ -44,13 +44,13 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
   }, []);
   const projects = widgets.data?.projects ?? [],
     instances = widgets.data?.instances ?? [];
-  const search = useExtensionSearch(t('widgets.library'));
+  const library = useThemeLibrary(widgets.data, { kind: 'widget', scope: widgets.scope, select: setSelected });
+  const search = useExtensionSearch(t('widgets.library'), projects.filter(p => library.updateFor(p)).map(p => p.id), initialUpdates);
   const visibleProjects = projects.filter(search.matches);
   const selectedId = visibleProjects.some((p) => p.id === selected) ? selected : visibleProjects[0]?.id;
   const project = projects.find((p) => p.id === selectedId),
     installed = instances.filter((i) => i.projectId === selectedId);
   const portrait = starterCover(project);
-  const library = useThemeLibrary(widgets.data, { kind: 'widget', scope: widgets.scope, select: setSelected });
   const downloadsDisabled = useThemePackageSettings().data?.downloadsAllowed === false;
   const local = library.view === 'local';
   const busy = localBusy || library.busy;
@@ -157,8 +157,8 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                   </span>
                   <span className={s.projectInfo}>
                     <strong>{item.name}</strong>
-                    <small>
-                      {item.installed && item.pending ? t('widgets.preview.update') : saved.length ? t('widgets.instanceCount', { count }) : t(item.builtin ? 'skills.builtIn' : 'widgets.readyToAdd')}
+                    <small className={library.updateFor(item) || item.installed && item.pending ? s.notice : undefined}>
+                      {library.updateFor(item) ? t('appearance.library.newVersion') : item.installed && item.pending ? t('appearance.draftChanged') : saved.length ? t('widgets.instanceCount', { count }) : t(item.builtin ? 'skills.builtIn' : 'widgets.readyToAdd')}
                     </small>
                   </span>
                   <span className={s.chevron}>›</span>
@@ -170,12 +170,12 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
             <div className={s.projectHeader}>
               <div className={s.projectTitle}>
                 <h3 className={s.projectHeading}>{project.name}</h3>
-                {project.installed && project.pending && <span className={s.updateBadge}>{t('widgets.preview.update')}</span>}
+                {project.installed && project.pending && <span className={s.updateBadge}>{t('appearance.draftChanged')}</span>}
               </div>
               <div className={s.projectActions}>
                 {project.installed && <Button variant="ghost" className={s.previewButton} disabled={busy}
                   onClick={() => openWidgetPreview({ projectId: project.id, scope: widgets.scope })}>
-                  {t(project.pending ? 'widgets.preview.reviewUpdate' : 'appearance.preview')}
+                  {t(project.pending ? 'appearance.library.reviewDraft' : 'appearance.preview')}
                 </Button>}
                 {publication && <Button variant="ghost" className={s.previewButton} disabled={busy}
                   onClick={() => library.confirm(publication)}>{t('appearance.library.publishUpdate')}</Button>}
@@ -191,7 +191,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
               </div>
             </div>
             {library.transfer?.id === project.id ? <ThemeTransferProgress {...library.transfer} /> : update &&
-              <div className={shared.libraryInfo}>
+              <div className={s.serverUpdate}>
                 <span className={shared.hint}>{t('appearance.library.newVersion')}</span>
                 <Button disabled={busy} onClick={() => library.pull(project, update)}>{t('appearance.library.pull')}</Button>
               </div>}

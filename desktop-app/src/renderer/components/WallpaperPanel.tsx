@@ -25,6 +25,7 @@ import { ThemeCover } from './ThemeCover';
 import cover from './ThemeCover.module.scss';
 import gallery from './AppearancePanel.module.scss';
 import menu from './TextContextMenu.module.scss';
+import { useExtensionSearch } from './ExtensionSearch';
 import { VirtualRow } from './VirtualRows';
 import panel from './SettingsModal.module.scss';
 import rows from './RestrictionsSettings.module.scss';
@@ -44,7 +45,7 @@ function WallpaperCover({ profile }: { profile?: AppearanceProfile }) {
     : <div className={cover.cover}>{placeholder}</div>;
 }
 
-export default function WallpaperPanel() {
+export default function WallpaperPanel({ initialUpdates = false }: { initialUpdates?: boolean } = {}) {
   const { t } = useTranslation();
   const query = useAppearance();
   const desk = useContext(DesktopContext);
@@ -79,9 +80,19 @@ export default function WallpaperPanel() {
   const displayId = mode === 'separate' ? screen?.display_id : undefined;
   const selected = wallpaperFor(workspace, displayId);
   const projects = useMemo(() => new Map(workspace?.profiles.map(p => [p.id, p])), [workspace?.profiles]);
-  const saved = data?.profiles.filter(p => p.wallpaper) ?? [];
-  const drafts = workspace?.drafts.filter(p => p.wallpaper && !projects.has(p.id)) ?? [];
+  const saved = useMemo(() => data?.profiles.filter(p => p.wallpaper) ?? [], [data?.profiles]);
+  const updates = new Map(saved.map(p => [p.id, library.updateFor(p)] as const).filter(([, update]) => !!update));
+  const search = useExtensionSearch(t('settings.sections.wallpapers'), [...updates.keys()], initialUpdates);
+  const drafts = useMemo(() => workspace?.drafts.filter(p => p.wallpaper && !projects.has(p.id))
+    .map(p => ({ id: p.id, name: p.name || p.id })) ?? [], [workspace?.drafts, projects]);
   const { data: themes = [], isSuccess: themesReady } = useDesktopWallpaperSources(query);
+  const themePapers = useMemo(() => {
+    const ids = new Set(themes);
+    return data?.profiles.filter(p => ids.has(p.id)) ?? [];
+  }, [themes, data?.profiles]);
+  const visibleDrafts = search.updatesOnly ? [] : drafts.filter(search.matches);
+  const visibleSaved = saved.filter(search.matches);
+  const visibleThemes = search.updatesOnly ? [] : themePapers.filter(search.matches);
   const run = async (operation: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true);
@@ -101,6 +112,7 @@ export default function WallpaperPanel() {
   const addMedia = (type: 'image' | 'video', file?: File) => run(async () => {
     const result = file ? await uploadAppearanceImage(file) : await localAppearance('pick-video');
     if (!result) return;
+    search.clear();
     const duplicate = saved.find(p => !p.effectSource && p.background.image === result.image);
     if (duplicate) return setPreview({ id: duplicate.id });
     const profile = newAppearance(crypto.randomUUID());
@@ -122,14 +134,15 @@ export default function WallpaperPanel() {
     const active = selected === id;
     const sample = preview?.id === id ? preview.draft ?? profile : undefined;
     const open = !!sample;
-    const draftPreview = open && !!preview?.draft;
-    const own = !profile || profile.wallpaper;
-    const info = projects.get(id);
-    const update = own && profile && library.updateFor(profile);
-    const publication = own && profile && library.publicationFor(profile);
     return <VirtualRow key={id} id={id} revision={profile ?? item} observeHeight estimatedHeight="auto"
       className={open ? s.expanded : gallery.galleryTile} keepMounted={open}>
-      {() => <article className={gallery.card} data-active={active} data-wallpaper={id}>
+      {() => {
+        const draftPreview = open && !!preview?.draft;
+        const own = !profile || profile.wallpaper;
+        const info = projects.get(id);
+        const update = updates.get(id);
+        const publication = own && profile && library.publicationFor(profile);
+        return <article className={gallery.card} data-active={active} data-wallpaper={id}>
         {open ? <WallpaperSample key={id} profile={sample} /> : <WallpaperCover profile={profile} />}
         <div className={gallery.libraryTitle}>
           <div className={gallery.name}>{sample?.name || name}{draftPreview && ' · ' + t('appearance.draftLabel')}</div>
@@ -180,13 +193,15 @@ export default function WallpaperPanel() {
             <button className={menu.item} onClick={() => setRemoving(item)}>{t('common.delete')}</button>
           </>}</ThemeActions>}
         </div>}
-      </article>}
+      </article>;
+      }}
     </VirtualRow>;
   };
   const win = window.electronAPI?.platform === 'win32';
   return <ExtensionPanel section="wallpapers">
     <div className={gallery.section} data-wallpaper-panel aria-busy={busy}>
       <ExtensionHeader section="wallpapers" library={library} disabled={busy || !data} onSwitch={() => {
+        search.clear();
         setError('');
         setPreview(undefined);
       }}>
@@ -200,6 +215,7 @@ export default function WallpaperPanel() {
             if (file) void run(async () => {
               const p = await query.importBundle(file);
               if (!p.wallpaper) setError(t('desktopWallpaper.wrongType'));
+              else search.clear();
             });
           }} />
           <button className={panel.cancelBtn} disabled={busy || !data} onClick={() => image.current?.click()}><Icon name="image" />{t('appearance.values.image')}</button>
@@ -260,18 +276,21 @@ export default function WallpaperPanel() {
           {available?.some(o => o.denied && (o.selected || selected === undefined && !sources.length)) && <p className={s.hint}>{t('desktopWallpaper.permission')}</p>}
           {(saving || !paused && !displayId) && <p className={s.hint}>{saving ? t('desktopWallpaper.busy') : t('desktopWallpaper.help')}</p>}
           {error && <p className={s.error} role="alert">{error}</p>}
-          {drafts.length > 0 && <section className={rows.group}>
+          {(drafts.length + saved.length + themePapers.length > 0 || search.query || search.updatesOnly) && <div className={rows.group}>{search.input}</div>}
+          {(search.query || search.updatesOnly) && !visibleDrafts.length && !visibleSaved.length && !visibleThemes.length &&
+            <p className={s.hint} role="status">{t('common.nothingFound')}</p>}
+          {visibleDrafts.length > 0 && <section className={rows.group}>
             <h3>{t('appearance.localDrafts')}</h3>
-            <div className={gallery.grid}>{drafts.map(p => actions({ id: p.id, name: p.name || p.id }))}</div>
+            <div className={gallery.grid}>{visibleDrafts.map(p => actions(p))}</div>
           </section>}
-          {saved.length > 0 && <section className={rows.group}>
+          {visibleSaved.length > 0 && <section className={rows.group}>
             <h3>{t('desktopWallpaper.standalone')}</h3>
-            <div className={gallery.grid}>{saved.map(p => actions(p, p))}</div>
+            <div className={gallery.grid}>{visibleSaved.map(p => actions(p, p))}</div>
           </section>}
-          {themes.length > 0 && <section className={rows.group}>
+          {visibleThemes.length > 0 && <section className={rows.group}>
             <h3>{t('desktopWallpaper.themes')}</h3>
             <p className={s.hint}>{t('desktopWallpaper.themesHelp')}</p>
-            <div className={gallery.grid}>{data.profiles.filter(p => themes.includes(p.id)).map(p => actions(p, p))}</div>
+            <div className={gallery.grid}>{visibleThemes.map(p => actions(p, p))}</div>
           </section>}
         </fieldset>}
         {editing && <ConfirmDialog open title={t('workspace.rename')} confirmTone="primary"

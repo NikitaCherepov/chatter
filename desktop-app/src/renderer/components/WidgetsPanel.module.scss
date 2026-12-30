@@ -105,6 +105,7 @@
 }
 .projectInfo {
   flex: 1;
+  small.notice { color: var(--accent-icon, var(--accent)); font-weight: 600; }
 }
 .chevron {
   color: var(--text-muted);
@@ -260,4 +261,17 @@
   .project {
     transition: none;
   }
+}
+
+.serverUpdate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--appearance-radius, 8px);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  > span { color: var(--accent-icon, var(--accent)); font-weight: 600; }
+  > button { background: var(--accent); color: var(--accent-contrast); }
 }

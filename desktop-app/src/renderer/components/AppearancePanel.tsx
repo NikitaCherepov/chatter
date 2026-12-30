@@ -247,8 +247,9 @@ export const AppearanceSample = memo(function AppearanceSample({
     </div>
   );
 });
-export function AppearancePanel({ initialDraft, onShellPreview, shells = false, onImportOther, children }: {
+export function AppearancePanel({ initialUpdates, initialDraft, onShellPreview, shells = false, onImportOther, children }: {
   children?: ReactNode;
+  initialUpdates?: boolean;
   shells?: boolean;
   onImportOther?: (profile: AppearanceProfile) => void;
   initialDraft?: AppearanceProfile;
@@ -258,9 +259,6 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     query = useAppearance(),
     state = query.data ?? DEFAULT_APPEARANCE;
   const profiles = useMemo(() => state.profiles.filter(p => !p.wallpaper && Boolean(p.shell) === shells), [state.profiles, shells]);
-  const search = useExtensionSearch(t(shells ? 'settings.sections.shells' : 'settings.sections.themes'));
-  const visibleProfiles = profiles.filter(search.matches);
-  const standardVisible = !shells && (!profiles.length || search.matches({ id: 'standard', name: t('appearance.standard') }));
   const savedById = useMemo(() => new Map(query.workspace?.profiles.map(profile => [profile.id, profile])), [query.workspace?.profiles]);
   const { shellActive, baseId } = query;
   const selectedId = shells ? state.activeId : baseId;
@@ -354,6 +352,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     await query.change(command);
     if (library.view !== 'local') savedCard.current = command.profile.id;
   }});
+  const search = useExtensionSearch(t(shells ? 'settings.sections.shells' : 'settings.sections.themes'),
+    profiles.filter(p => library.updateFor(p)).map(p => p.id), initialUpdates);
+  const visibleProfiles = profiles.filter(search.matches);
+  const standardVisible = !shells && !search.updatesOnly && (!profiles.length || search.matches({ id: 'standard', name: t('appearance.standard') }));
   useLayoutEffect(() => {
     const panel = gallery.current?.parentElement;
     if (!panel || library.view !== 'local') return;
@@ -702,7 +704,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         {shells && <button type="button" className={a.cancelBtn} disabled={query.saving}
           onClick={() => activate(baseId)}>{t('appearance.shellDisable')}</button>}
       </div>}
-      {(children || diskDrafts.length > 0) && <div className={s.utilities} data-theme-drafts={diskDrafts.length > 0 || undefined}>
+      {!search.updatesOnly && (children || diskDrafts.length > 0) && <div className={s.utilities} data-theme-drafts={diskDrafts.length > 0 || undefined}>
         {children && <details className={s.disclosure}>
           <summary className={s.disclosureToggle}>
             {t(shells ? 'settings.extensions.shellPreferences' : 'settings.extensions.themePreferences')}
