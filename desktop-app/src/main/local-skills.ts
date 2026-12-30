@@ -5,7 +5,7 @@ import { importGithubSkill } from './skill-github';
 import { importSkill, parseSkill, validSkillPath, type SkillFile, type SkillPackage } from './skill-package';
 
 export type SkillEntry = Pick<SkillPackage, 'name' | 'description'> & {
-  id: string; enabled: boolean; revision: string; source?: string;
+  id: string; enabled: boolean; revision: string; source?: string; builtinHash?: string;
 };
 export type SkillDraft = {
   id: string; name: string; replaceId?: string; base?: string; source?: string; skipped: number;
@@ -27,7 +27,7 @@ export type SkillManagement = {
 export type SkillProposal = Pick<SkillDraft, 'name' | 'id' | 'source' | 'replaceId'> & {
   action: 'apply' | 'delete' | 'toggle'; version: string; enabled?: boolean;
 };
-type Catalog = { installed: SkillEntry[]; drafts: SkillDraft[] };
+type Catalog = { installed: SkillEntry[]; drafts: SkillDraft[]; removedBuiltins?: string[] };
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const fingerprint = (files: SkillFile[]) => createHash('sha256').update(JSON.stringify(files)).digest('hex');
 const matchName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -55,7 +55,8 @@ async function checkFolder(dir: string) {
 
 export class LocalSkills {
   private pending = Promise.resolve();
-  constructor(private readonly root: string) {}
+  private readonly initialized = new Set<string>();
+  constructor(private readonly root: string, private readonly builtinDirs: readonly string[] = []) {}
 
   private folder(scope: string) {
     if (!scope || typeof scope !== 'string' || scope.length > 2048) throw Error('skill_scope');
@@ -110,11 +111,44 @@ export class LocalSkills {
     return catalog;
   }
 
+  // Run once per account/server on first access, before publishing the local skill catalog.
+  private async syncBuiltins(root: string, catalog: Catalog) {
+    for (const dir of this.builtinDirs) {
+      const name = path.basename(dir);
+      if (catalog.removedBuiltins?.includes(name) || catalog.drafts.some(d => matchName(d.name, name))) continue;
+      const previous = catalog.installed.find(item => matchName(item.name, name));
+      // Imports and applied edits are user-owned, even when they share the bundled name.
+      if (previous && !previous.builtinHash) continue;
+      try {
+        const pkg = await importSkill(dir);
+        if (pkg.name !== name || pkg.skipped) throw Error('skill_invalid');
+        const builtinHash = fingerprint(pkg.files);
+        if (previous) {
+          if (previous.builtinHash === builtinHash) continue;
+          const current = await this.snapshot(root, previous);
+          if (current.skipped || fingerprint(current.files) !== previous.builtinHash) continue;
+        }
+        const item: SkillEntry = { name, description: pkg.description, builtinHash, revision: randomUUID(),
+          id: previous?.id ?? randomUUID(), enabled: previous?.enabled ?? true };
+        await this.put(root, item, pkg.files);
+        const installed = previous ? catalog.installed.map(s => s === previous ? item : s) : [...catalog.installed, item];
+        await this.commit(root, { ...catalog, installed }, previous ? [previous] : []);
+        catalog.installed = installed;
+      } catch (error) {
+        // A missing bundle or an invalid local edit must not block other skills.
+        console.warn('[skills] bundled skill unavailable', name, error);
+      }
+    }
+    this.initialized.add(root);
+  }
+
   private run<T>(scope: string, task: (root: string, catalog: Catalog) => Promise<T> | T): Promise<T> {
     const job = this.pending.then(async () => {
       const root = this.folder(scope);
       await ensureDirectory(root);
-      return task(root, await this.load(root));
+      const catalog = await this.load(root);
+      if (this.builtinDirs.length && !this.initialized.has(root)) await this.syncBuiltins(root, catalog);
+      return task(root, catalog);
     });
     this.pending = job.then(() => {}, () => {});
     return job;
@@ -233,6 +267,8 @@ export class LocalSkills {
         if (request.action === 'toggle') item.enabled = request.enabled === true;
         else {
           if (c.drafts.some(d => d.replaceId === item.id)) throw Error('skill_draft_exists');
+          const builtin = this.builtinDirs.find(dir => matchName(path.basename(dir), item.name));
+          if (builtin && !c.removedBuiltins?.includes(path.basename(builtin))) (c.removedBuiltins ??= []).push(path.basename(builtin));
           c.installed.splice(c.installed.indexOf(item), 1);
           obsolete.push(item);
         }
@@ -314,7 +350,7 @@ export class LocalSkills {
 
 export function registerSkillIpc(root: string, assertTrusted: (event: Electron.IpcMainInvokeEvent) => void) {
   const { ipcMain, dialog, BrowserWindow } = require('electron') as typeof import('electron');
-  const store = new LocalSkills(root);
+  const store = new LocalSkills(root, [path.join(__dirname, '../../skills/chatter-drawing')]);
   ipcMain.handle('skills:choose', async (event, folder: boolean) => {
     assertTrusted(event);
     const owner = BrowserWindow.fromWebContents(event.sender);

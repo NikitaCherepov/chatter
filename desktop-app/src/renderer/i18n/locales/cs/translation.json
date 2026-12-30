@@ -3849,6 +3849,7 @@
     "action": "Nepodařilo se dokončit tuto akci nastavení. Váš koncept zůstal nezměněn."
   },
   "skills": {
+    "builtIn": "Vestavěná",
     "drafts": "Koncepty",
     "installed": "Nainstalované",
     "new": "Nová dovednost",

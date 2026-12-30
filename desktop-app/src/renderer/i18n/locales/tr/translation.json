@@ -3849,6 +3849,7 @@
     "action": "Bu ayar işlemi tamamlanamadı. Taslağınız değişmedi."
   },
   "skills": {
+    "builtIn": "Yerleşik",
     "drafts": "Taslaklar",
     "installed": "Yüklü",
     "new": "Yeni beceri",

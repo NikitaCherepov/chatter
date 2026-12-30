@@ -104,6 +104,7 @@
     "afterPack": "scripts/after-pack.cjs",
     "files": [
       "dist/**/*",
+      "skills/**/*.md",
       "!node_modules/@napi-rs/canvas*/**/*",
       "!dist/wakeword-listener.exe",
       "!dist/wakeword-listener/**"

@@ -3849,6 +3849,7 @@
     "action": "Nie udało się wykonać tej operacji ustawień. Twój szkic pozostał bez zmian."
   },
   "skills": {
+    "builtIn": "Wbudowana",
     "drafts": "Wersje robocze",
     "installed": "Zainstalowane",
     "new": "Nowa umiejętność",

@@ -669,6 +669,7 @@
     "messages": "Previous messages · {{count}}"
   },
   "skills": {
+    "builtIn": "Built-in",
     "drafts": "Drafts",
     "installed": "Installed",
     "new": "New skill",

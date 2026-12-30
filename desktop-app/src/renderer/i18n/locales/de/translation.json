@@ -3840,6 +3840,7 @@
     "action": "Diese Einstellungsaktion konnte nicht abgeschlossen werden. Ihr Entwurf ist unverändert."
   },
   "skills": {
+    "builtIn": "Integriert",
     "drafts": "Entwürfe",
     "installed": "Installiert",
     "new": "Neuer Skill",

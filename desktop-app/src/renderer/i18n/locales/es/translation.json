@@ -3840,6 +3840,7 @@
     "action": "No se pudo completar esta acción de configuración. Tu borrador no ha cambiado."
   },
   "skills": {
+    "builtIn": "Integrada",
     "drafts": "Borradores",
     "installed": "Instaladas",
     "new": "Nueva habilidad",

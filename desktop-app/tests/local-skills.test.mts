@@ -96,11 +96,47 @@ try {
   assert.equal((await store.list('legacy'))[0].id, oldId);
   assert.equal(await fs.readFile(path.join(await store.directory('legacy', oldId), 'SKILL.md'), 'utf8'), main.toString());
 
+  const drawing = path.resolve(import.meta.dirname, '../skills/chatter-drawing');
+  const bundled = path.join(root, 'chatter-drawing');
+  await fs.cp(drawing, bundled, { recursive: true });
+  const start = () => new LocalSkills(root, [bundled]);
+  const defaults = start();
+  const [initial] = await defaults.list('update');
+  assert.ok(initial.enabled && initial.builtinHash && initial.description.length <= 240);
+  const drawingQuery = { name: initial.name };
+  assert.equal((await defaults.read('update', drawingQuery)).files.length, 7);
+  assert.equal((await start().list('update'))[0].revision, initial.revision);
+  await defaults.change('update', { action: 'toggle', id: initial.id, enabled: false });
+  const [removed] = await defaults.list('removed');
+  await defaults.change('removed', { action: 'delete', id: removed.id });
+  const [custom] = await defaults.list('custom');
+  const customFile = path.join(await defaults.directory('custom', custom.id), 'SKILL.md');
+  await fs.appendFile(customFile, '\nLocal changes');
+  const [editing] = await defaults.list('editing');
+  const edit = await defaults.manage('editing', { action: 'edit', id: editing.id });
+  const personal = { name: initial.name, action: 'save', files: [{ path: 'SKILL.md', text: main.toString() }] };
+  const [existing] = await store.change('existing', personal);
+
+  await fs.appendFile(path.join(bundled, 'references/light.md'), '\nNew release');
+  const next = start();
+  const [updated] = await next.list('update');
+  assert.equal(updated.id, initial.id);
+  assert.notEqual(updated.revision, initial.revision);
+  assert.equal(updated.enabled, false);
+  assert.equal((await next.read('update', drawingQuery)).error, 'skill_unavailable');
+  await next.change('update', { action: 'toggle', id: updated.id, enabled: true });
+  assert.match((await next.read('update', { ...drawingQuery, path: 'references/light.md' })).text, /New release/);
+  assert.deepEqual(await next.list('removed'), []);
+  assert.match((await next.read('custom', drawingQuery)).text, /Local changes/);
+  assert.equal((await next.review('editing', edit.result.draft_id)).conflict, false);
+  assert.deepEqual((await next.list('existing')).map(s => s.revision), [existing.revision]);
+  assert.equal((await next.read('existing', drawingQuery)).text, main.toString());
+
   await fs.writeFile(bundle, zipSync({ 'SKILL.md': main, '../outside': main }));
   await assert.rejects(importSkill(bundle), /skill_invalid/);
   await fs.writeFile(bundle, zipSync({ 'a/SKILL.md': main, 'b/SKILL.md': main }));
   await assert.rejects(importSkill(bundle), /skill_multiple/);
-  console.log('PASS skills: migration, import, isolation, resume, stale edits, apply, discard, pagination and archive boundaries');
+  console.log('PASS skills: bundled installs and upgrades, opt-out, migration, import, isolation, resume, stale edits, apply, discard, pagination and archive boundaries');
 } finally {
   await fs.rm(root, { recursive: true, force: true });
 }

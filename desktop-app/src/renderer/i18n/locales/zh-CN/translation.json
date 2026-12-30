@@ -3840,6 +3840,7 @@
     "action": "无法完成此设置操作。您的草稿未更改。"
   },
   "skills": {
+    "builtIn": "内置",
     "drafts": "草稿",
     "installed": "已安装",
     "new": "新建技能",

@@ -3840,6 +3840,7 @@
     "action": "Impossible d'effectuer cette action sur les paramètres. Votre brouillon est inchangé."
   },
   "skills": {
+    "builtIn": "Intégrée",
     "drafts": "Brouillons",
     "installed": "Installées",
     "new": "Nouvelle compétence",

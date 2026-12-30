@@ -3840,6 +3840,7 @@
     "action": "Não foi possível concluir esta ação de configurações. Seu rascunho não foi alterado."
   },
   "skills": {
+    "builtIn": "Integrada",
     "drafts": "Rascunhos",
     "installed": "Instaladas",
     "new": "Nova habilidade",

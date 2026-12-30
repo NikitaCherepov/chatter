@@ -3849,6 +3849,7 @@
     "action": "Impossibile completare questa azione sulle impostazioni. La bozza non è stata modificata."
   },
   "skills": {
+    "builtIn": "Integrata",
     "drafts": "Bozze",
     "installed": "Installate",
     "new": "Nuova competenza",

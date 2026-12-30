@@ -140,7 +140,9 @@ function SkillCatalog({ scope }: { scope: string }) {
             aria-pressed={selected === item && !draft} className={`${s.item} ${selected === item && !draft ? s.active : ''}`}
             onClick={() => setSelectedId(item.id)}>
             <Icon name="book" size={17} />
-            <span><strong title={item.name}>{item.name}</strong><span className={s.meta}>{t(item.enabled ? 'skills.on' : 'skills.off')}</span></span>
+            <span><strong title={item.name}>{item.name}</strong><span className={s.meta}>
+              {t(item.enabled ? 'skills.on' : 'skills.off')}{item.builtinHash && ` · ${t('skills.builtIn')}`}
+            </span></span>
           </button>)}
           {!!query && !visible.length && !drafts.length && <p className={s.empty}>{t('common.nothingFound')}</p>}
         </div>
