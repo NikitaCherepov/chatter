@@ -208,7 +208,7 @@ export class UiInspections {
         return this.sessions.get(entry!.id) === entry;
       };
       let capture;
-      if (frames) capture = await this.timed(entry, capturePreviewFrames(contents, entry, frames, delay, current));
+      if (frames) capture = await this.timed(entry, capturePreviewFrames(contents, entry, frames, delay, current, input.include_frame_images === true));
       else await new Promise(resolve => setTimeout(resolve, delay));
       if (!current()) throw Error('ui_cancelled');
       if (!entry.current()) throw Error('ui_draft_changed: reopen the current draft');

@@ -43,7 +43,9 @@ Inspection cannot run account tools or expose draft tools to a chat.
    For an ambient animation already running:
    inspect_ui({action:"snapshot",session_id:"...",frames:{count:8,duration_ms:2000}})
    Read left to right, then top to bottom. Check takeoff, mid-air silhouette, clipping and landing. Tiles show elapsed ms, not FPS. The final DOM and refs use viewport coordinates, not sheet coordinates.
-   Use 2..12 frames over 100..5000 ms, at least 100 ms per interval. Capture starts after the last input (including then_click) and wait_ms (defaults to 0 with frames). Do not combine with close or screenshot:false. Use a normal screenshot for fine detail.
+   Use 2..12 frames over 100..5000 ms, at least 100 ms per interval. Capture starts after the last input (including then_click) and wait_ms (defaults to 0 with frames). Do not combine with close or screenshot:false.
+   Reuse image_url for the screenshot or grid. For the third tile, pass frames[2].image_url (if present) to describe_image without replaying the action. Each time_ms is measured. Links are temporary (about one hour) and survive closing the preview.
+   With direct vision, crop in full viewport pixels for individual frames, e.g. describe_image({image_url:"/api/v1/images/…",x:40,y:20,width:120,height:90}). With the vision helper, send the frame URL and a specific question.
    For timed controls, if then_click is supported, start and pause the actual round in one call. Keep the original game speed and timings. Use a unique button name from the preview or draft:
    inspect_ui({action:"click",session_id:"...",snapshot_id:"...",ref:"e3",then_click:{name:"Пауза",after_ms:500}})
    The inspector looks up that button again after the first click. If it is gone, ambiguous, covered or disabled, only the first click is sent. wait_ms applies after the second click.

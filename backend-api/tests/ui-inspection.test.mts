@@ -8,6 +8,9 @@ process.env.API_DB_PATH = path.join(directory, 'test.sqlite');
 process.env.UPLOADS_DIR = path.join(directory, 'uploads');
 const { wsClients } = await import('../src/ws-clients.js');
 const { inspectUiTool } = await import('../src/services/tools/inspect-ui.js');
+const { describeImageTool } = await import('../src/services/tools/images/describe-image.js');
+const { pruneExpiredMediaAssets } = await import('../src/services/media-assets.js');
+const { db } = await import('../src/db.js');
 const { imageToolSchema } = await import('../src/services/tools/images/tool-schema.js');
 const { desktopToolDefinitions } = await import('../src/services/tools/registry.js');
 const png = (await sharp({ create: { width: 96, height: 72, channels: 3, background: 'blue' } }).png().toBuffer()).toString('base64');
@@ -26,6 +29,7 @@ const sink: any = { items: [] };
 const context: any = { userId: 81, timezoneOffset: 0, currentModelSupportsVision: true, directImageSink: sink,
   runVisionCompletion: async (request: any) => { helperCalls++; assert.match(JSON.stringify(request.messages), /Check button/); return { response: { choices: [{ message: { content: 'Looks correct' } }] } }; } };
 try {
+  db.prepare("INSERT INTO users (id,name,status,is_admin) VALUES (81,'Owner','approved',1)").run();
   assert.ok(desktopToolDefinitions.some(tool => tool.function.name === 'inspect_ui'));
   const vision = imageToolSchema(inspectUiTool.definition, true);
   assert.equal(vision.function.parameters.properties.question, undefined);
@@ -37,6 +41,8 @@ try {
   assert.deepEqual(last, { action: 'open', surface: 'widget', id: 'clock' });
   assert.equal(result.session_id, session_id); assert.equal(result.elements[0].ref, 'e1');
   assert.equal(result.inspection.status, 'loaded_for_direct_view'); assert.equal(sink.items.length, 1);
+  assert.ok(result.image_url.startsWith('/api/v1/images/'));
+  assert.equal(sink.items[0].localUrl, result.image_url);
   assert.ok(!JSON.stringify(result).includes(png), 'pixels never leak into textual tool output');
   assert.equal(helperCalls, 0);
   const points = [{x:4,y:3},{x:41,y:55}];
@@ -52,18 +58,46 @@ try {
   context.currentModelSupportsVision = false;
   result = JSON.parse(await inspectUiTool.handler({ action: 'click', session_id, snapshot_id: 'snapshot-1', ref: 'e1', question: 'Check button', image_mode: 'description' }, context));
   assert.equal(result.inspection.vision_result, 'Looks correct'); assert.equal(helperCalls, 1);
+  assert.ok(result.image_url);
   assert.equal(last.question, undefined, 'helper instructions do not enter the desktop action payload');
   const frames = { count: 8, duration_ms: 2000 };
   const sheet = { ...response.captures[0], preset: 'frames', columns: 4, rows: 2, times_ms: [0,286,571,857,1143,1429,1714,2000] };
-  response.captures = [sheet];
+  const third = (await sharp({ create: { width: 320, height: 240, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64');
+  response.captures = [{ ...sheet, originals_base64: sheet.times_ms.map((_, i) => i === 2 ? third : png) }];
   assert.ok(vision.function.parameters.properties.frames);
   const previous = sink.items.length;
   result = JSON.parse(await inspectUiTool.handler({ action:'snapshot', session_id, frames }, { ...context, currentModelSupportsVision:true }));
   assert.deepEqual(last.frames, frames);
+  assert.equal(last.include_frame_images, true);
   assert.equal(sink.items.length, previous + 1);
   assert.match(sink.items.at(-1).question, /Animation frames/);
   assert.deepEqual(result.screenshots[0].times_ms, sheet.times_ms);
-  assert.ok(!JSON.stringify(result).includes(png));
+  assert.doesNotMatch(JSON.stringify(result), /base64/);
+  assert.deepEqual(result.frames.map((f: any) => f.time_ms), sheet.times_ms);
+  assert.equal(result.frames[0].image_url, result.frames[1].image_url);
+  const image_url = result.frames[2].image_url;
+  assert.notEqual(image_url, result.image_url);
+  const view = async (userId: number, options = {}) => JSON.parse(await describeImageTool.handler({ image_url, ...options },
+    { ...context, userId, currentModelSupportsVision:true }));
+  assert.match((await view(82)).message, /not_owned/);
+  assert.deepEqual((await view(81)).original, { width:320, height:240 });
+  assert.equal(sink.items.at(-1).base64, third);
+  const viaHelper = JSON.parse(await describeImageTool.handler({ image_url, question: 'Check button' }, context));
+  assert.equal(viaHelper.vision_result, 'Looks correct');
+  const crop = { x:145, y:80, width:64, height:64 };
+  assert.deepEqual((await view(81, crop)).crop, crop);
+  assert.ok(result.expires_at > Date.now() / 1000);
+  pruneExpiredMediaAssets(result.expires_at + 60);
+  assert.equal((await view(81)).status, 'error');
+  response.captures[0].originals_base64[1] = 'invalid';
+  result = JSON.parse(await inspectUiTool.handler({ action:'snapshot', session_id, frames }, { ...context, currentModelSupportsVision:true }));
+  assert.ok(result.warning && result.image_url);
+  assert.equal(result.frames[1].image_url, null);
+  assert.ok(result.frames[2].image_url && result.frames[2].time_ms === sheet.times_ms[2]);
+  response.captures = [sheet];
+  result = JSON.parse(await inspectUiTool.handler({ action:'snapshot', session_id, frames }, { ...context, currentModelSupportsVision:true }));
+  assert.match(result.warning, /Only the grid/);
+  assert.ok(result.image_url && !result.frames);
   response.captures = [{ ...sheet, preset: 'viewport' }];
   result = JSON.parse(await inspectUiTool.handler({ action:'snapshot', session_id, frames }, { ...context, currentModelSupportsVision:true }));
   assert.match(result.warning, /single screenshot/);
@@ -79,7 +113,8 @@ try {
   context.runVisionCompletion = helper;
   response = { status: 'ready', session_id, errors: ['render error'], elements: [] };
   result = JSON.parse(await inspectUiTool.handler({ action: 'snapshot', session_id, screenshot: false }, context));
-  assert.deepEqual(result.errors, ['render error']); assert.equal(helperCalls, 1);
+  assert.deepEqual(result.errors, ['render error']); assert.equal(helperCalls, 2);
+  assert.equal(result.image_url, undefined);
   assert.equal(JSON.parse(await inspectUiTool.handler({ action: 'open', surface: 'shell', id: '../escape' }, context)).error, 'ui_invalid_target');
   assert.equal(JSON.parse(await inspectUiTool.handler({ action: 'click', session_id: 'invented' }, context)).error, 'ui_invalid_session');
   response = { error: 'ui_draft_changed: reopen the current draft' };
@@ -87,6 +122,6 @@ try {
   console.log('PASS inspect_ui: registered desktop tool, vision/child schemas, direct/helper images, refs/errors intact, no textual base64, no proposal and invalid target guards');
 } finally {
   wsClients.delete(81);
-  const { db } = await import('../src/db.js'); db.close();
+  db.close();
   fs.rmSync(directory, { recursive: true, force: true });
 }

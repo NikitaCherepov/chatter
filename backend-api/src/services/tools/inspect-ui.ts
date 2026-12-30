@@ -4,6 +4,27 @@ import type { Tool } from './types.js';
 
 const inspectionActions = ['open', 'snapshot', 'click', 'fill', 'press_key', 'scroll', 'resize', 'move_pointer', 'close'];
 
+// Save the sampled pixels without repeating input. Only the overview goes to vision.
+async function saveCaptureLinks(userId: number, screenshot: string, count: number | undefined, times: unknown, originals: unknown) {
+  const { saveImageAsset } = await import('../media-assets.js');
+  const save = (data: string) => saveImageAsset({ userId, data, kind: 'inspection', retention: 'temporary' });
+  const overview = await save(screenshot);
+  const links = { image_url: overview.url, expires_at: overview.expires_at };
+  if (!count) return links;
+  if (!Array.isArray(originals) || originals.length !== count || !Array.isArray(times) || times.length !== count)
+    return { ...links, warning: 'Only the grid is available. Update Chatter for individual frames. Do not replay the input.' };
+
+  const urls = new Map<string, string | null>();
+  const frames = [];
+  for (const [i, data] of originals.entries()) {
+    if (typeof data === 'string' && data && !urls.has(data))
+      urls.set(data, await save(data).then(asset => asset.url).catch(() => null));
+    frames.push({ time_ms: times[i], image_url: urls.get(data) ?? null });
+  }
+  return { ...links, frames, ...(frames.some(frame => !frame.image_url)
+    && { warning: 'Some individual frames are unavailable. Use the grid for those frames. Do not replay the input.' }) };
+}
+
 export const inspectUiTool: Tool = {
   definition: { type: 'function', function: {
     name: 'inspect_ui',
@@ -27,7 +48,7 @@ export const inspectUiTool: Tool = {
       dark: { type: 'boolean', description: 'On open; defaults to the current app theme.' },
       screenshot: { type: 'boolean', description: 'Default true; false returns DOM and diagnostics without pixels.' },
       frames: { type: 'object', additionalProperties: false, required: ['count', 'duration_ms'],
-        description: 'Optional animation check. One labelled PNG grid after the action, e.g. {count:8,duration_ms:2000}. Starts after the last input and wait_ms (default 0 for frames). Allow at least 100 ms between frames. DOM is from the end. Incompatible with close or screenshot:false.',
+        description: 'Optional animation check. One labelled PNG grid after the action, e.g. {count:8,duration_ms:2000}. Starts after the last input and wait_ms (default 0 for frames). Allow at least 100 ms between frames. DOM is from the end. Incompatible with close or screenshot:false. Reuse temporary image_url (screenshot or grid) or frames[i].image_url (full viewport at time_ms) with describe_image without repeating the action.',
         properties: { count: { type: 'integer', minimum: 2, maximum: 12 }, duration_ms: { type: 'integer', minimum: 100, maximum: 5000 } } },
       wait_ms: { type: 'integer', minimum: 0, maximum: 5000 },
       question: { type: 'string', description: 'What the configured vision helper should check.' },
@@ -52,18 +73,26 @@ export const inspectUiTool: Tool = {
     if (args.image_mode === 'direct' && (!context.currentModelSupportsVision || !context.directImageSink)) return JSON.stringify({ error: 'direct_image_view_unavailable' });
     try {
       const { question, image_mode, ...command } = args;
+      if (frames) command.include_frame_images = true;
       const result = await sendIpcToDesktop(context.userId, 'ui_inspection', command, args.action === 'open' ? 600_000 : 30000, context.signal);
-      if (result.error || !result.captures?.length) return JSON.stringify(result);
       const { captures, ...metadata } = result;
+      if (result.error || !captures?.length) return JSON.stringify(metadata);
       const sheet = captures[0]?.preset === 'frames';
       if (frames && !sheet) metadata.warning = 'Desktop returned a single screenshot. Update Chatter for frame sequences. Do not replay the input.';
       if (captures.length !== 1 || captures[0].mime_type !== 'image/png' || !Number.isInteger(captures[0].width) || !Number.isInteger(captures[0].height)
         || captures[0].width < 48 || captures[0].width > 2048 || captures[0].height < 32 || captures[0].height > 2048) throw Error('ui_invalid_capture');
+      const { screenshot_base64, originals_base64, ...image } = captures[0];
+      try {
+        Object.assign(metadata, await saveCaptureLinks(context.userId, screenshot_base64, sheet && frames ? frames.count : undefined,
+          image.times_ms, originals_base64));
+      } catch {
+        metadata.warning = 'Temporary image links could not be saved. Do not replay the input.';
+      }
       let inspection: unknown;
       try {
-        inspection = await inspectImages(captures.map((image: any) => ({ base64: image.screenshot_base64, mimeType: image.mime_type,
+        inspection = await inspectImages([{ base64: screenshot_base64, mimeType: image.mime_type, localUrl: metadata.image_url,
           label: `Draft UI test ${metadata.surface}/${metadata.id}, ${image.width}x${image.height}, sample data`
-            + (sheet ? '. Animation frames in reading order, labelled in ms after input. Element refs describe the final state.' : '') })),
+            + (sheet ? '. Animation frames in reading order, labelled in ms after input. Element refs describe the final state.' : '') }],
           typeof question === 'string' && question.trim() ? question : sheet
             ? 'Compare the sampled frames for changes in pose, disappearance, clipping and contact with surfaces. Cite times. Do not infer frame rate from samples.'
             : 'Check the draft UI for clipping, readability, overlapping controls and the result of the last interaction.', image_mode, context);
@@ -71,7 +100,7 @@ export const inspectUiTool: Tool = {
         // Keep the session/ref data usable even if the configured vision helper is unavailable.
         inspection = { status: 'failed', error: error?.message ?? 'image_analysis_unavailable' };
       }
-      return JSON.stringify({ ...metadata, inspection, screenshots: captures.map(({ screenshot_base64, ...image }: any) => image) });
+      return JSON.stringify({ ...metadata, inspection, screenshots: [image] });
     } catch (error: any) {
       const code = error?.message ?? 'ui_inspection_failed';
       if (code === 'ipc_timeout') return JSON.stringify({ error: code,

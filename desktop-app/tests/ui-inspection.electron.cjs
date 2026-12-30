@@ -132,11 +132,16 @@ app.whenReady().then(async () => {
     assert.ok(result.text.includes('Fixture 20'), 'SDK reads the supplied fixture without a live provider');
     const oldSnapshot = result.snapshot_id;
     result = await command({ action: 'click', session_id, snapshot_id: result.snapshot_id, ref: find(result, 'Increment'),
-      frames: { count: 4, duration_ms: 450 }, wait_ms: 0 });
+      frames: { count: 4, duration_ms: 450 }, wait_ms: 0, include_frame_images: surface === 'widget' });
     assert.equal(result.captures.length, 1);
     const sheet = result.captures[0];
     assert.equal(sheet.preset, 'frames');
     assert.equal(sheet.times_ms.length, 4);
+    if (surface === 'widget') {
+      assert.equal(sheet.originals_base64.length, 4);
+      for (const data of sheet.originals_base64)
+        assert.deepEqual(nativeImage.createFromBuffer(Buffer.from(data, 'base64')).getSize(), { width: 420, height: 300 });
+    } else assert.equal(sheet.originals_base64, undefined, 'legacy servers only get the grid');
     assert.ok(sheet.times_ms[3] >= 440 && sheet.times_ms.every((t,i) => !i || t >= sheet.times_ms[i-1]));
     assert.deepEqual(nativeImage.createFromBuffer(Buffer.from(sheet.screenshot_base64, 'base64')).getSize(),
       { width: sheet.width, height: sheet.height });

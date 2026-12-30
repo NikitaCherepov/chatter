@@ -17,9 +17,9 @@ export async function capturePreviewFrame(contents: WebContents, current = () =>
   return null;
 }
 
-/** Keep the IPC and vision payload to a single image, even for large HiDPI previews. */
+/** Only the grid goes to vision. Older servers must never receive extra base64 fields. */
 export async function capturePreviewFrames(contents: WebContents, viewport: { width: number; height: number },
-  frames: { count: number; duration_ms: number }, delay: number, current: () => boolean) {
+  frames: { count: number; duration_ms: number }, delay: number, current: () => boolean, includeOriginals = false) {
   const start = performance.now();
   const { count, duration_ms } = frames;
   const aspect = viewport.width / viewport.height;
@@ -31,6 +31,9 @@ export async function capturePreviewFrames(contents: WebContents, viewport: { wi
   const w = Math.max(1, Math.floor(viewport.width * scale)), h = Math.max(1, Math.floor(viewport.height * scale));
   const cell = Math.max(100, w + 4), width = columns * cell, height = rows * (h + 26);
   const times_ms: number[] = [], tiles: string[] = [];
+  const originals: string[] = [];
+  // Leave room for base64 expansion, the grid and DOM in the same WebSocket message.
+  const frameBudget = 36 * 1024 * 1024 / count;
   for (let i = 0; i < count; i++) {
     // Schedule against the original input, so capture/resize time doesn't accumulate.
     const due = start + delay + i * duration_ms / (count - 1);
@@ -40,6 +43,15 @@ export async function capturePreviewFrames(contents: WebContents, viewport: { wi
     if (!image) throw Error('ui_capture_failed');
     times_ms.push(Math.round(performance.now() - start));
     tiles.push(image.resize({ width: w, height: h }).toPNG().toString('base64'));
+    if (includeOriginals) {
+      if (w === viewport.width && h === viewport.height) originals.push(tiles[i]);
+      else {
+        const full = image.resize({ width: viewport.width, height: viewport.height });
+        const png = full.toPNG();
+        const bytes = png.length <= frameBudget ? png : full.toJPEG(90);
+        originals.push(bytes.length <= frameBudget ? bytes.toString('base64') : '');
+      }
+    }
   }
   // Use Chromium's own canvas in the isolated preview, as for gallery thumbnails.
   const screenshot_base64 = await contents.executeJavaScriptInIsolatedWorld(999, [{ code: `(async () => {
@@ -59,7 +71,8 @@ export async function capturePreviewFrames(contents: WebContents, viewport: { wi
     }
     return canvas.toDataURL('image/png').split(',')[1];
   })()` }]);
-  return { preset: 'frames', width, height, columns, rows, times_ms, mime_type: 'image/png', screenshot_base64 };
+  return { preset: 'frames', width, height, columns, rows, times_ms, mime_type: 'image/png', screenshot_base64,
+    ...(includeOriginals && { originals_base64: originals }) };
 }
 
 export async function captureSampleThumbnail(contents: WebContents, current: () => boolean) {
