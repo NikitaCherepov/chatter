@@ -38,7 +38,10 @@ export function useComposerActivity(viewId: string, chatId: number | null, enabl
       if (wait <= 0 || event.type === 'focusin') publish();
       else trailing ??= window.setTimeout(publish, wait);
     }
-    for (const type of ['focusin', 'input', 'keydown', 'pointerdown', 'wheel'])
+    // Let React commit the controlled draft before activity can rerender the
+    // composer. A capture listener here can restore stale text and move the caret.
+    document.addEventListener('input', action, { ...options, capture: false });
+    for (const type of ['focusin', 'keydown', 'pointerdown', 'wheel'])
       document.addEventListener(type, action, options);
     document.addEventListener('focusout', publish, options);
     document.addEventListener('visibilitychange', publish, options);

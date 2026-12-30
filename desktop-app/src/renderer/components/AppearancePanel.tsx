@@ -1,3 +1,4 @@
+import { useExtensionSearch } from './ExtensionSearch';
 import { WallpaperEffects } from './WallpaperEffects';
 import { NativeEffectsEditor } from './NativeEffectsEditor';
 import { arrivalParticles } from '../lib/theme-arrival';
@@ -76,17 +77,14 @@ function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
   onEdit: (id: string) => void; onPreview: (id: string) => void; onFiles: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const [search, setSearch] = useState('');
-  const term = search.trim().toLocaleLowerCase();
+  const search = useExtensionSearch(t('appearance.localDrafts'));
   const times = useDraftTimes(drafts);
   const names = new Map(profiles.map(profile => [profile.id, profile.name]));
   const visible = drafts.map(({ id, name, hasEffectCode }) => ({ id, name: name || names.get(id) || id, saved: names.has(id), hasEffectCode }))
-    .filter(({ id, name }) => !term || [id, name].some(value => value.toLocaleLowerCase().includes(term)))
+    .filter(search.matches)
     .sort((a, b) => (times.get(b.id) ?? 0) - (times.get(a.id) ?? 0) || a.id.localeCompare(b.id));
   return <div className={s.draftContent}>
-    {(drafts.length > 8 || search) && <input className={a.fieldInput} type="search" value={search}
-      aria-label={t('appearance.localDrafts') + ' · ' + t('common.search')} placeholder={t('common.searchPlaceholder')}
-      onChange={event => setSearch(event.target.value)} />}
+    {(drafts.length > 8 || search.query) && search.input}
     <div className={s.draftList}>
       {visible.map(({ id, name, saved, hasEffectCode }) => <div key={id} className={s.draftRow}>
         <button type="button" className={s.draftPreview} title={name + ' · ' + id}
@@ -260,6 +258,9 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     query = useAppearance(),
     state = query.data ?? DEFAULT_APPEARANCE;
   const profiles = useMemo(() => state.profiles.filter(p => !p.wallpaper && Boolean(p.shell) === shells), [state.profiles, shells]);
+  const search = useExtensionSearch(t(shells ? 'settings.sections.shells' : 'settings.sections.themes'));
+  const visibleProfiles = profiles.filter(search.matches);
+  const standardVisible = !shells && (!profiles.length || search.matches({ id: 'standard', name: t('appearance.standard') }));
   const savedById = useMemo(() => new Map(query.workspace?.profiles.map(profile => [profile.id, profile])), [query.workspace?.profiles]);
   const { shellActive, baseId } = query;
   const selectedId = shells ? state.activeId : baseId;
@@ -298,6 +299,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     const done = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (draft && detail.id === draft.id && detail.revision === draft.revision) {
+        search.clear();
         savedCard.current = draft.id;
         setDraft(null);
       }
@@ -665,7 +667,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     <section ref={gallery} data-shell={shells || undefined} className={editing ? `${s.section} ${s.editingSection}` : s.section}>
       {!editing && <>
       <ExtensionHeader section={shells ? 'shells' : 'themes'} library={library}
-        disabled={query.saving} onSwitch={() => setError('')}>
+        disabled={query.saving} onSwitch={() => { search.clear(); setError(''); }}>
         <input ref={importFile} type="file" accept=".json,.zip,application/json,application/zip" hidden
           aria-label={importLabel}
           onChange={event => {
@@ -715,13 +717,15 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         </LibrarySection>}
       </div>}
       {shells && !profiles.length && !diskDrafts.length && <p className={s.hint}>{t('appearance.shellEmpty')}</p>}
+      {!!profiles.length && search.input}
+      {!!profiles.length && !standardVisible && !visibleProfiles.length && <p role="status" className={s.hint}>{t('common.nothingFound')}</p>}
       <div className={s.grid}>
-        {!shells && <article className={s.card} data-active={!selectedId}>
+        {standardVisible && <article className={s.card} data-active={!selectedId}>
           <ThemeCover profile={STANDARD_SAMPLE}><AppearanceSample profile={STANDARD_SAMPLE} /></ThemeCover>
           <div className={s.name}>{t('appearance.standard')}</div>
           <div className={s.actions}>{applyControl(null)}</div>
         </article>}
-        {profiles.map(profile => <VirtualRow key={profile.id} id={profile.id} revision={profile}
+        {visibleProfiles.map(profile => <VirtualRow key={profile.id} id={profile.id} revision={profile}
           observeHeight estimatedHeight="auto" className={s.galleryTile}>
           {() => {
             const saved = savedById.get(profile.id);

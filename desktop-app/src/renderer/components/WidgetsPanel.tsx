@@ -1,3 +1,4 @@
+import { useExtensionSearch } from './ExtensionSearch';
 import { useThemeLibrary } from '../lib/theme-library';
 import { useThemePackageSettings } from '../lib/appearance-service';
 import { ThemeLibrary, ThemeTransferProgress, ThemeActions, LibraryActions } from './ThemeLibrary';
@@ -43,7 +44,9 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
   }, []);
   const projects = widgets.data?.projects ?? [],
     instances = widgets.data?.instances ?? [];
-  const selectedId = projects.some((p) => p.id === selected) ? selected : projects[0]?.id;
+  const search = useExtensionSearch(t('widgets.library'));
+  const visibleProjects = projects.filter(search.matches);
+  const selectedId = visibleProjects.some((p) => p.id === selected) ? selected : visibleProjects[0]?.id;
   const project = projects.find((p) => p.id === selectedId),
     installed = instances.filter((i) => i.projectId === selectedId);
   const portrait = starterCover(project);
@@ -75,6 +78,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
       throw new Error(t('widgets.archiveTooLarge', { size: APPEARANCE_ASSET_LIMITS.archiveBytes / 1024 ** 2 }));
     try {
       const id = await widgets.importBundle(new Uint8Array(await file.arrayBuffer()));
+      search.clear();
       setSelected(id);
     } catch (error) {
       console.error('Widget import failed', error);
@@ -87,7 +91,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
   });
   return (
     <ExtensionPanel section="widgets" className={s.panel}>
-      <ExtensionHeader section="widgets" library={library} disabled={busy} onSwitch={() => setError('')}>
+      <ExtensionHeader section="widgets" library={library} disabled={busy} onSwitch={() => { search.clear(); setError(''); }}>
         <input ref={fileInput} hidden type="file" accept=".zip,application/zip" onChange={event => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
@@ -118,13 +122,15 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
         )}
         {widgets.isLoading && <Loader>{t('common.loading')}</Loader>}
         {!widgets.isLoading && !widgets.error && !projects.length && <p className={shared.hint}>{t('widgets.noProjects')}</p>}
+        {!!projects.length && search.input}
+        {!!projects.length && !visibleProjects.length && <p role="status" className={shared.hint}>{t('common.nothingFound')}</p>}
         {project && <div className={s.workspace}>
           <aside className={s.library} aria-label={t('widgets.library')}>
             <div className={s.sectionHeading}>
               {t('widgets.library')}
-              <span>{projects.length}</span>
+              <span>{visibleProjects.length}</span>
             </div>
-            {projects.map((item) => {
+            {visibleProjects.map((item) => {
               const saved = instances.filter(i => i.projectId === item.id);
               const count = saved.filter(i => !i.collapsed).length;
               const cover = starterCover(item);
