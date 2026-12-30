@@ -93,7 +93,7 @@ static partial class WindowGeometry {
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder name, int size);
 
     // Conservative hint only. Fullscreen browsers and ordinary apps remain interactive.
-    static bool IsGameWindow(IntPtr h) {
+    static string ForegroundKind(IntPtr h) {
         var name = new StringBuilder(64);
         GetClassName(h, name, name.Capacity);
         switch (name.ToString()) {
@@ -102,11 +102,33 @@ static partial class WindowGeometry {
             case "UnityWndClass":
             case "UnrealWindow":
             case "Valve001":
-                return true;
+                return "1";
+            case "WorkerW":
+            case "Progman":
+                return null; // The desktop itself is not a fullscreen application.
             default:
-                return false;
+                return "0";
         }
     }
+    [DllImport("kernel32")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)]
+    static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref int length);
+
+    // Keep paths out of the protocol. Base64 preserves Unicode names and delimiters.
+    static string AppName(uint pid) {
+        IntPtr process = OpenProcess(0x1000, false, pid);
+        if (process == IntPtr.Zero) return "";
+        try {
+            int length = 32768;
+            var path = new StringBuilder(length);
+            if (!QueryFullProcessImageName(process, 0, path, ref length)) return "";
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(System.IO.Path.GetFileName(path.ToString())));
+        } finally { CloseHandle(process); }
+    }
+
+    static uint activePid;
+    static string activeName;
     static void Snapshot() {
         timer.Stop();
         var output = new StringBuilder();
@@ -124,7 +146,13 @@ static partial class WindowGeometry {
             output.Append(unchecked((uint)h.ToInt64())).Append(',').Append(pid).Append(',')
                 .Append(r.left).Append(',').Append(r.top).Append(',').Append(r.right-r.left).Append(',')
                 .Append(r.bottom-r.top).Append(',').Append(overlay ? 3 : IsIconic(h) ? 1 : IsZoomed(h) ? 2 : 0);
-            if (h == foreground && !overlay && IsGameWindow(h)) output.Append(",1");
+            if (h == foreground && !overlay) {
+                var kind = ForegroundKind(h);
+                if (kind != null) {
+                    if (activePid != pid) { activeName = AppName(pid); activePid = pid; }
+                    output.Append(',').Append(kind).Append(',').Append(activeName);
+                }
+            }
             output.Append(';');
             return output.Length < 65536;
         }, IntPtr.Zero);
@@ -186,6 +214,20 @@ static partial class WindowGeometry {
     static void Main(string[] args) {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
         if (args.Length == 1 && args[0] == "--uia") { RunAutomation(); return; }
+        if (args.Length == 1 && args[0] == "--apps") {
+            var seen = new System.Collections.Generic.HashSet<uint>();
+            var desktop = GetShellWindow();
+            EnumWindows(delegate(IntPtr h, IntPtr unused) {
+                Rect frame;
+                uint pid;
+                if (ReadFrame(h, desktop, out frame)) {
+                    GetWindowThreadProcessId(h, out pid);
+                    if (seen.Add(pid)) Console.WriteLine(AppName(pid));
+                }
+                return true;
+            }, IntPtr.Zero);
+            return;
+        }
         // A widget drop only needs a yes/no hit test, without starting desktop tracking.
         if (args.Length != 0) {
             uint owner;

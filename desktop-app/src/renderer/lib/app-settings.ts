@@ -7,6 +7,11 @@ import type { SettingValue } from '../../main/settings-shell-types';
 import {THEME_EFFECT_FIELDS} from '../../main/theme-effects-types';
 import {readThemeEffectsPreferences,setThemeEffectsPreferences} from './theme-effects-preferences';
 
+const VISIBILITY_KEY = 'chatter_desktop_visibility';
+export function getDesktopVisibility() {
+  try { return localStorage.getItem(VISIBILITY_KEY) || '{}'; }
+  catch { return '{}'; }
+}
 const FPS_KEY = 'chatter_show_fps';
 const WALLPAPER_FPS_KEY = 'chatter_wallpaper_fps';
 export const WALLPAPER_FPS = ['24', '30', '45', '60', '0'];
@@ -77,6 +82,7 @@ export function saveAppLocalSetting(field: string, value: SettingValue) {
   }
   if (field === 'theme' && (value === 'system' || value === 'light' || value === 'dark' || value === 'schedule')) setThemePreference(value);
   else if (field === 'modalAnimation' || field === 'sendAnimation') setAnimationPreference(field, value);
+  else if (field === 'desktopVisibility' && typeof value === 'string') localStorage.setItem(VISIBILITY_KEY, value);
   else if (field === 'showFps' && typeof value === 'boolean') localStorage.setItem(FPS_KEY, String(value));
   else if (field === 'wallpaperFps' && typeof value === 'string' && WALLPAPER_FPS.includes(value)) localStorage.setItem(WALLPAPER_FPS_KEY, value);
   else if (field === 'pauseWallpaperFullscreen' && typeof value === 'boolean') localStorage.setItem(WALLPAPER_PAUSE_KEY, String(value));

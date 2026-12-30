@@ -6,6 +6,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { ControlReader } from './external-controls';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
+import { desktopVisibility, hideWhen } from './desktop-visibility';
 
 export type ScreenView = {
   id: number; kind: 'main' | 'chat' | 'widget' | 'external'; rect: Rectangle;
@@ -24,7 +25,7 @@ export type ScreenState = {
 };
 export type DragSample = { type: 'held' | 'up'; x: number; y: number } | { type: 'idle' } | { type: 'cancel' };
 type Tracked = { id: number; slot: string; kind: ScreenView['kind']; widget?: ScreenView['widget'] };
-type External = { handle: number; pid: number; rect: Rectangle; state: number; activeGame: boolean };
+type External = { handle: number; pid: number; rect: Rectangle; state: number };
 
 function covers(rect: Rectangle, area: Rectangle) {
   // Allow one physical pixel of DPI rounding.
@@ -35,7 +36,7 @@ function covers(rect: Rectangle, area: Rectangle) {
 const portalPrefix = 'chatter-effect-display-';
 const wallpaperPrefix = 'chatter-wallpaper-display-';
 const widgetPrefix = 'chatter-widget-display-';
-const geometryHelper = join(__dirname, 'window-geometry.exe').replace('app.asar\\', 'app.asar.unpacked\\');
+export const geometryHelper = join(__dirname, 'window-geometry.exe').replace('app.asar\\', 'app.asar.unpacked\\');
 type WidgetRect = import('./widget-native-tools-types').DesktopWidgetRect & { widget: WidgetIdentity; scale?: number };
 
 // Native handles and process IDs are used only in main to join the two window lists.
@@ -122,7 +123,7 @@ export class EffectDesktop {
         return; // Stay hidden until the first non-empty hit region.
       }
       child.setIgnoreMouseEvents(true, { forward: true });
-      if (!this.gameCovers(display.bounds)) child.showInactive();
+      if (!this.suppressed.has(display.id)) child.showInactive();
       child.setAlwaysOnTop(true, 'floating');
     });
     owner.once('closed', () => { if (this.owner === owner) { this.stop(); this.owner = undefined; } });
@@ -137,12 +138,44 @@ export class EffectDesktop {
     this.change();
   }
 
+  private policy = desktopVisibility(null);
+  private foreground?: { rect: Rectangle; exe: string; game: boolean };
+  private suppressed = new Set<number>();
+
+  setVisibility(value: unknown) {
+    this.policy = desktopVisibility(value);
+    this.change();
+  }
+
+  private updateVisibility(displays: ScreenDisplay[]) {
+    const active = this.rows && this.foreground;
+    if (!active && !this.suppressed.size) return;
+    const next = new Set<number>();
+    if (active) {
+      // A windowed exception applies to the monitor with the largest overlap.
+      const when = hideWhen(this.policy, active.exe, active.game);
+      if (when !== 'never') {
+        for (const d of displays) {
+          if (covers(active.rect, screen.dipToScreenRect(null, d.rect))) next.add(d.id);
+        }
+        if (when === 'always' && !next.size) next.add(screen.getDisplayMatching(screen.screenToDipRect(null, active.rect)).id);
+      }
+    }
+    for (const d of displays) {
+      if (next.has(d.id) === this.suppressed.has(d.id)) continue;
+      const layer = this.portals.get(portalPrefix + this.token + '-' + d.id);
+      if (!layer || layer.isDestroyed()) continue;
+      if (next.has(d.id)) layer.hide();
+      else {
+        layer.showInactive();
+        layer.setAlwaysOnTop(true, 'floating');
+      }
+    }
+    this.suppressed = next;
+  }
+
   // Windows can demote floating surfaces while another app is fullscreen.
   // Recheck the native state on activation, even if the bounds never changed.
-  private gameCovers(bounds: Rectangle) {
-    const game = this.rows?.find(w => w.activeGame && w.state !== 1 && w.state !== 3);
-    return !!game && covers(game.rect, screen.dipToScreenRect(null, bounds));
-  }
 
   private restoreEffectLayers(capturing = false) {
     const raised: BrowserWindow[] = [];
@@ -475,6 +508,8 @@ export class EffectDesktop {
     this.worker?.kill();
     this.worker = undefined;
     this.rows = undefined;
+    this.foreground = undefined;
+    this.suppressed.clear();
     this.external.clear();
     for (const [name, win] of this.portals) {
       if (this.widgetInput.has(win)) continue;
@@ -512,11 +547,17 @@ export class EffectDesktop {
         return this.commands.get(Number(serial))?.(ok === '1');
       }
       this.rows = [];
+      this.foreground = undefined;
       for (const row of line.split(';')) {
-        const numbers = row.split(',').map(Number);
-        if ((numbers.length !== 7 && numbers.length !== 8) || !numbers.every(Number.isFinite)) continue;
+        const fields = row.split(',');
+        const numbers = fields.slice(0, 7).map(Number);
+        if (numbers.length !== 7 || !numbers.every(Number.isFinite)) continue;
         const [handle, pid, x, y, width, height, state] = numbers;
-        this.rows.push({ handle, pid, rect: { x, y, width, height }, state, activeGame: numbers[7] === 1 });
+        const rect = { x, y, width, height };
+        this.rows.push({ handle, pid, rect, state });
+        if (fields[7] !== undefined && state !== 1 && state !== 3 && pid !== process.pid) {
+          this.foreground = { rect, game: fields[7] === '1', exe: Buffer.from(fields[8] ?? '', 'base64').toString() };
+        }
       }
       // The Win32 helper already batches geometry events. A second debounce
       // makes attached visuals trail the window by another frame.
@@ -607,18 +648,7 @@ export class EffectDesktop {
     for (const handle of this.external.keys()) if (!seen.has(handle)) this.external.delete(handle);
     windows.sort((a,b) => a.z - b.z);
     const displays = desktopDisplays();
-    // Keep the controller and its projection documents alive. Only remove the
-    // transparent native surface from composition on the active game's display.
-    for (const d of displays) {
-      const layer = this.portals.get(portalPrefix + this.token + '-' + d.id);
-      if (!layer || layer.isDestroyed()) continue;
-      if (this.gameCovers(d.rect)) {
-        if (layer.isVisible()) layer.hide();
-      } else if (!layer.isVisible()) {
-        layer.showInactive();
-        layer.setAlwaysOnTop(true, 'floating');
-      }
-    }
+    this.updateVisibility(displays);
     // Use DWM's visible frames even for Chatter, so cloaked windows on other
     // virtual desktops and our own display-sized projection windows never count.
     const areas = rows.length ? displays.map(d => screen.dipToScreenRect(null, d.workArea)) : [];

@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
+const { hideWhen, parseVisibility } = createRequire(import.meta.url)('../src/main/desktop-visibility');
+
+test('desktop effect rules override fullscreen detection locally and match executable names only', () => {
+  const policy = parseVisibility('{');
+  assert.equal(hideWhen(policy, 'RDR2.exe', true), 'fullscreen');
+  assert.equal(hideWhen(policy, 'chrome.exe', false), 'never');
+  const custom = parseVisibility(JSON.stringify({ mode: 'fullscreen', rules: [
+    { app: 'RDR2.exe', hide: false }, { app: 'rdr2.exe', hide: true },
+    { app: 'C:/private/App.exe', hide: true }, { app: 'Игра.exe', hide: true },
+  ] }));
+  assert.equal(custom.rules.length, 2);
+  assert.equal(hideWhen(custom, 'rdr2.EXE', true), 'never');
+  assert.equal(hideWhen(custom, 'chrome.exe', false), 'fullscreen');
+  custom.mode = 'never';
+  assert.equal(hideWhen(custom, 'game.exe', true), 'never');
+  assert.equal(hideWhen(custom, 'игра.exe', false), 'always');
+});
+
 const { DesktopRuntime } = createRequire(import.meta.url)('../src/renderer/lib/desktop-runtime');
 
 test('a late projection receives the current tree, never a partial update or another owner’s card', () => {

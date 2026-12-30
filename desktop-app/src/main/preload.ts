@@ -21,6 +21,8 @@ let windowVisible = true;
 ipcRenderer.on('window:visibility', (_, visible: boolean) => { windowVisible = visible; });
 contextBridge.exposeInMainWorld('electronAPI', {
   wallpaperFrame: (name: string) => ipcRenderer.invoke('effects:wallpaper-frame', name),
+  effectVisibility: (value: import('./desktop-visibility').DesktopVisibility) => ipcRenderer.send('effects:visibility', value),
+  effectApplications: (browse: boolean) => ipcRenderer.invoke('effects:applications', browse),
   effectScreenSession: (token: string, mode: string, controllers?: string[]) =>
     ipcRenderer.invoke('effects:screen-session', token, mode, controllers),
   externalControls: (token: string, controller: string, id: number) =>

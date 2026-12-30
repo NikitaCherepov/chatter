@@ -1,5 +1,5 @@
 import { localPilot, startLocalBackend } from './local-pilot';
-import { desktopDisplays, EffectDesktop } from './effect-desktop';
+import { desktopDisplays, EffectDesktop, geometryHelper } from './effect-desktop';
 import { configureChatWindows, detachedBounds } from './chat-windows';
 import { LocalTerminals } from './terminal';
 import { encodeDictationWav, StreamingDictation } from './streaming-dictation';
@@ -536,6 +536,25 @@ ipcMain.handle('widgets:capture-cancel', (event, id?: string) => { assertTrusted
 const nativeWidgetLayout = new ThemeStorage(path.join(app.getPath('userData'), 'widget-state'));
 const effectDesktop = new EffectDesktop(rebuildTrayMenu, tokens => widgetNativeTools.setDesktopControllers(tokens),
   (owner, id) => widgetNativeTools.scene(owner, id));
+ipcMain.on('effects:visibility', (event, value) => {
+  assertTrustedIpcSender(event);
+  if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame) effectDesktop.setVisibility(value);
+});
+ipcMain.handle('effects:applications', async (event, browse: boolean) => {
+  assertTrustedIpcSender(event);
+  if (process.platform !== 'win32' || !mainWindow || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== event.sender.mainFrame) return [];
+  if (browse) {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'], filters: [{ name: 'Windows', extensions: ['exe'] }],
+    });
+    return result.filePaths.map(file => path.basename(file));
+  }
+  const { stdout } = await execFileAsync(geometryHelper, ['--apps'], { windowsHide: true, timeout: 5000 });
+  const apps = stdout.trim().split(/\s+/).map(item => Buffer.from(item, 'base64').toString())
+    .filter(name => /\.exe$/i.test(name) && name.toLowerCase() !== path.basename(process.execPath).toLowerCase());
+  return [...new Set(apps)].sort((a, b) => a.localeCompare(b));
+});
 ipcMain.handle('effects:screen-session', (event, token: string, mode: string, controllers: string[] = []) => {
   assertTrustedIpcSender(event);
   if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame || typeof token !== 'string') return;

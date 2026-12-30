@@ -6,7 +6,8 @@ import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme
 import { getResolvedTheme } from '../lib/theme';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { DesktopContext, DesktopLayer } from './DesktopLayer';
-import { getPauseWallpaperFullscreen, subscribeAppSettings } from '../lib/app-settings';
+import { parseVisibility } from '../../main/desktop-visibility';
+import { getDesktopVisibility, getPauseWallpaperFullscreen, subscribeAppSettings } from '../lib/app-settings';
 import { useMonitors, wallpaperFor } from '../lib/wallpaper-layout';
 import { WallpaperChoice } from './EffectDisplays';
 import { NativeEffectLayer } from './NativeEffectLayer';
@@ -72,6 +73,10 @@ export function DesktopBackground({ scope, shell, children }: { scope: string | 
   const mode = useSyncExternalStore(subscribe, getResolvedTheme);
   const prefs = useSyncExternalStore(subscribeThemeEffects, readThemeEffectsPreferences);
   const desktop = useContext(DesktopContext);
+  const visibility = useSyncExternalStore(subscribeAppSettings, getDesktopVisibility);
+  useLayoutEffect(() => {
+    if (desktop && window.electronAPI?.platform === 'win32') window.electronAPI.effectVisibility?.(parseVisibility(visibility));
+  }, [desktop, visibility]);
   const pause = useSyncExternalStore(subscribeAppSettings, getPauseWallpaperFullscreen);
   useLayoutEffect(() => { desktop?.setPauseWallpaperFullscreen(pause); }, [desktop, pause]);
   // When the selected wallpaper also belongs to the running theme, use its

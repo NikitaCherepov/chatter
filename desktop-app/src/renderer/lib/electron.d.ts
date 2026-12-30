@@ -13,6 +13,8 @@ declare global {
       listMonitors: () => Promise<{ displays: import('./wallpaper-layout').Monitor[] }>;
       onMonitorsChanged: (fn: () => void) => () => void;
       wallpaperFrame: (name: string) => Promise<{ width: number; height: number; pixels: Uint8Array } | undefined>;
+      effectVisibility: (value: import('../../main/desktop-visibility').DesktopVisibility) => void;
+      effectApplications: (browse: boolean) => Promise<string[]>;
       effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop', controllers?: string[]) => Promise<void>;
       externalControls: (token: string, controller: string, id: number) =>
         Promise<import('../../main/external-controls').ExternalControl[] | null | undefined>;

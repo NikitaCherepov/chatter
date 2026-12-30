@@ -189,6 +189,11 @@
   },
   {
     "section": "app",
+    "key": "settings.app.effectsPolicy.title",
+    "relatedKeys": ["settings.app.effectsPolicy.mode", "settings.app.effectsPolicy.games", "settings.app.effectsPolicy.exceptions", "settings.app.effectsPolicy.fullscreen"]
+  },
+  {
+    "section": "app",
     "key": "settings.app.showFps",
     "relatedKeys": ["settings.app.showFpsHelp"]
   },

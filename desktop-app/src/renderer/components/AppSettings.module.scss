@@ -77,3 +77,24 @@
   > span { flex: 1 1 13em; overflow-wrap: anywhere; }
   > [role='group'] { flex: 0 1 18em; }
 }
+
+.effectsPolicy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(7px * var(--appearance-density, 1));
+  padding: 10px 0;
+  container-type: inline-size;
+  > strong { margin-top: 8px; }
+}
+.effectsRule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(165px, 42%) auto;
+  align-items: center;
+  gap: 8px;
+  > span { overflow-wrap: anywhere; }
+  @container (max-width: 380px) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    > span { grid-column: 1 / -1; }
+  }
+}
+.effectsActions { display: flex; flex-wrap: wrap; gap: 8px 18px; }
