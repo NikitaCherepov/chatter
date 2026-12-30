@@ -53,6 +53,7 @@ import { pipeline } from 'node:stream/promises';
 import * as os from 'os';
 import { execFile, spawn } from 'child_process';
 import { executeForegroundCommand } from './command-output';
+import { commandEnvironment } from './command-environment';
 import util from 'util';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
@@ -3493,8 +3494,28 @@ function createWindow() {
 
   // ── Macro IPC: execute commands ──
 
-  ipcMain.handle('execute-commands', async (event, commands: string[], options?: { background?: boolean; outputId?: string }) => {
+  type CommandOptions = { background?: boolean; outputId?: string; requestId?: string };
+  const commandRequests = new Map<string, AbortController>();
+
+  ipcMain.handle('cancel-commands', (event, requestId: string) => {
     assertTrustedIpcSender(event);
+    commandRequests.get(event.sender.id + ':' + requestId)?.abort();
+  });
+
+  ipcMain.handle('execute-commands', async (event, commands: string[], options?: CommandOptions) => {
+    assertTrustedIpcSender(event);
+    const key = options?.requestId && event.sender.id + ':' + options.requestId;
+    if (key && commandRequests.has(key)) throw Error('command_request_pending');
+    const controller = new AbortController();
+    if (key) commandRequests.set(key, controller);
+    try {
+      return await executeBatch(event, commands, options, controller.signal);
+    } finally {
+      if (key) commandRequests.delete(key);
+    }
+  });
+
+  async function executeBatch(event: Electron.IpcMainInvokeEvent, commands: string[], options: CommandOptions | undefined, signal: AbortSignal) {
     const outputId = options?.outputId;
     const frame = event.senderFrame;
     const batchStartedAt = Date.now();
@@ -3511,6 +3532,7 @@ function createWindow() {
 
     const results: string[] = [];
     for (const cmd of commands) {
+      signal.throwIfAborted();
       if (typeof cmd !== 'string' || !cmd.trim()) {
         results.push('[skip] empty command');
         continue;
@@ -3525,6 +3547,10 @@ function createWindow() {
       }
 
       try {
+        const env = await commandEnvironment(cmd, signal);
+        // Only pending work is cancellable. Never kill a process that has already started.
+        signal.throwIfAborted();
+        if (event.sender.isDestroyed() || frame?.detached) throw Error('command_sender_closed');
         // On Windows, cmd.exe receives arguments in the system ANSI code page
         // (cp1251/cp866). chcp 65001 takes effect only after parsing, so
         // non-ASCII arguments get corrupted before the command runs.
@@ -3564,7 +3590,10 @@ function createWindow() {
         });
         if (background) {
           const child = spawn(execCmd, [], {
-            detached: true,
+            env,
+            // Detached cmd.exe loses redirected output from child programs.
+            // On Windows unref + ignored stdio already let the shell outlive us.
+            detached: process.platform !== 'win32',
             stdio: 'ignore',
             shell: true,
             windowsHide: true,
@@ -3582,7 +3611,7 @@ function createWindow() {
           outputId && frame && /^[a-f0-9-]{36}$/i.test(outputId) ? preview => {
             try { frame.send('command:output', { output_id: outputId, ...preview }); }
             catch { /* The originating renderer was closed. */ }
-          } : undefined);
+          } : undefined, env);
         console.log('[execute-commands] cmd done', {
           cmd,
           durationMs: Date.now() - cmdStartedAt,
@@ -3596,6 +3625,7 @@ function createWindow() {
           stderr ? `[stderr]\n${stderr}` : '',
         ].filter(Boolean).join('\n') || '[no output]');
       } catch (err: any) {
+        signal.throwIfAborted();
         console.error('[execute-commands] cmd error', {
           cmd,
           message: err?.message || String(err),
@@ -3621,7 +3651,7 @@ function createWindow() {
       resultLength: results.join('\n---\n').length,
     });
     return results.join('\n---\n');
-  });
+  }
 
   // ── Macro IPC: read directory (read-only) ──
 

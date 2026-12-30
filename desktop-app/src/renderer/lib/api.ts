@@ -1315,6 +1315,7 @@ export async function syncLocalMcp(socket=ws){
   socket.send(JSON.stringify({type:'mcp_local_sync',connections}));
 }
 const localMcpRequests=new Set<string>();
+const commandRequests = new Map<string, WebSocket | null>();
 
 // Multi-subscriber room events (newspaper reader chat etc.), filtered by chat_id.
 const roomEventSubscribers = new Set<(event: RoomEvent) => void>();
@@ -1690,6 +1691,8 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             (window as any).electronAPI?.cancelGoogleAi(googleAiRequestChats.get(msg.request_id)).catch(console.error);
           } else if (msg.ipc_type === 'mcp_control') {
             void window.electronAPI?.cancelLocalMcp?.(msg.request_id);
+          } else if (msg.ipc_type === 'execute_commands' && commandRequests.get(msg.request_id) === socket) {
+            void window.electronAPI?.cancelCommands?.(msg.request_id);
           } else if (msg.ipc_type === 'browser_control') {
             (window as any).electronAPI?.cancelBrowserControl?.(msg.request_id).catch(console.error);
           } else if (msg.ipc_type === 'read_webpage') {
@@ -1729,6 +1732,9 @@ export function initWebSocket(callbacks?: WsCallbacks) {
   socket.onclose = (ev) => {
     console.warn('[ws] closed', { code: ev.code, reason: ev.reason });
     const wasCurrentSocket = ws === socket;
+    for (const [id, owner] of commandRequests) {
+      if (owner === socket) void window.electronAPI?.cancelCommands?.(id);
+    }
     for (const request of incomingVoiceRequests.values()) if (request.socket === socket) cancelIncomingVoiceRequest(request);
     if (wasCurrentSocket) {
       ws = null;
@@ -2174,13 +2180,16 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       result=await window.electronAPI.localMcpManage({action:'configure',scope:localMcpScope(),id:payload.local_id,patch:{approval_policy:payload.approval_policy,expected_revision:payload.config_revision}});
       void syncLocalMcp(requestSocket).catch(()=>{});
     } else if (ipc_type === 'execute_commands') {
+      if (commandRequests.has(request_id)) return;
       const outputId = payload.output_id;
       const stopOutput = outputId ? window.electronAPI?.onCommandOutput?.(value => {
         if (currentRequest()) acceptCommandOutput(value, outputId);
       }) : undefined;
       try {
-        result = await window.electronAPI?.executeCommands(payload.commands, { background: payload.background === true, outputId });
+        commandRequests.set(request_id, requestSocket);
+        result = await window.electronAPI?.executeCommands(payload.commands, { background: payload.background === true, outputId, requestId: request_id });
       } finally {
+        commandRequests.delete(request_id);
         stopOutput?.();
       }
     } else if (ipc_type === 'read_directory') {

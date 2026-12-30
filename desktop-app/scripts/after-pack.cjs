@@ -1,4 +1,5 @@
 const path = require('node:path');
+const { preparePython } = require('./prepare-python.cjs');
 const { enableCookieEncryption } = require('./electron-cookie-encryption.cjs');
 
 function getExecutablePath(context) {
@@ -17,6 +18,7 @@ function getExecutablePath(context) {
 
 module.exports = async function afterPack(context) {
   const executablePath = getExecutablePath(context);
+  if (context.electronPlatformName === 'win32') await preparePython(context);
   await enableCookieEncryption(executablePath);
 
   console.log(`[security] Electron cookieEncryption fuse enabled: ${executablePath}`);

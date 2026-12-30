@@ -458,7 +458,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('command:output', handler);
     return () => ipcRenderer.removeListener('command:output', handler);
   },
-  executeCommands: (commands: string[], options?: { background?: boolean; outputId?: string }) =>
+  cancelCommands: (requestId: string) => ipcRenderer.invoke('cancel-commands', requestId),
+  executeCommands: (commands: string[], options?: { background?: boolean; outputId?: string; requestId?: string }) =>
     ipcRenderer.invoke('execute-commands', commands, options),
 
   // Macro: read directory listing (read-only, ls-like)

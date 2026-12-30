@@ -214,7 +214,8 @@ declare global {
       terminalControl: (message: import('../../main/terminal-types').TerminalRequest) => Promise<void>;
       onTerminalEvent: (callback: (event: import('../../main/terminal-types').TerminalEvent) => void) => () => void;
       onCommandOutput: (callback: (payload: unknown) => void) => () => void;
-      executeCommands: (commands: string[], options?: { background?: boolean; outputId?: string }) => Promise<string>;
+      cancelCommands: (requestId: string) => Promise<void>;
+      executeCommands: (commands: string[], options?: { background?: boolean; outputId?: string; requestId?: string }) => Promise<string>;
       readDirectory: (targetPath: string) => Promise<{ name: string; isDirectory: boolean; size?: number }[]>;
       convertVideo: (payload: { request_id: string; source_path: string; output_path?: string; output_format: 'mp4' | 'webm' | 'mkv' | 'mov'; quality?: 'high' | 'balanced' | 'small' }) => Promise<{ source_path: string; output_path: string; output_format: string; quality: string; size_bytes: number }>;
       cancelVideoConversion: (requestId: string) => Promise<{ cancelled: boolean }>;

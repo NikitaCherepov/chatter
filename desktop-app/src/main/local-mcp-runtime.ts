@@ -367,6 +367,15 @@ export async function installNpm(
 }
 
 const uvPending = new Map<string, Promise<string>>();
+export function managedPythonPaths(root: string) {
+  return {
+    UV_PYTHON_INSTALL_DIR: path.join(root, 'python'),
+    UV_PYTHON_BIN_DIR: path.join(root, 'python-bin'),
+    UV_PYTHON_INSTALL_BIN: 'false',
+    UV_PYTHON_INSTALL_REGISTRY: 'false',
+  };
+}
+
 export async function uvRuntime(root: string): Promise<string> {
   root = path.resolve(root);
   const pointer = path.join(root, 'uv-runtime.json');
@@ -541,10 +550,7 @@ export async function installPython(
     UV_TOOL_DIR: path.join(directory, 'tools'),
     UV_TOOL_BIN_DIR: path.join(directory, 'bin'),
     UV_CACHE_DIR: path.join(directory, 'cache'),
-    UV_PYTHON_INSTALL_DIR: path.join(root, 'python'),
-    UV_PYTHON_BIN_DIR: path.join(root, 'python-bin'),
-    UV_PYTHON_INSTALL_BIN: 'false',
-    UV_PYTHON_INSTALL_REGISTRY: 'false',
+    ...managedPythonPaths(root),
     UV_MANAGED_PYTHON: 'true',
     UV_PYTHON_DOWNLOADS: 'automatic',
     UV_NO_CONFIG: 'true',
