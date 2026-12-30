@@ -417,6 +417,7 @@ export type NormalizedTokenUsage = {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  cache_usage_reported?: boolean;
   cache_hit_tokens: number;
   cache_miss_tokens: number;
   reasoning_tokens: number;
@@ -1065,6 +1066,7 @@ export type ChatContextTokens = {
   latest_prompt_tokens: number;
   latest_completion_tokens: number;
   latest_total_tokens: number;
+  latest_cache_usage_reported?: boolean;
   latest_cache_hit_tokens: number;
   latest_cache_miss_tokens: number;
   latest_reasoning_tokens: number;

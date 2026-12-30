@@ -29,7 +29,9 @@ let refreshes = 0;
 let streamFailure = false;
 let noComplete = false;
 let customEvents: any[] | null = null;
+let nextTool: Record<string, unknown> | undefined;
 let requestBody: any;
+let sessionId: string | null;
 let revokeFails = false;
 const sign = (clientId: string, invalidNonce = false) => {
   const head = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'test-key' })).toString('base64url');
@@ -65,9 +67,14 @@ globalThis.fetch = (async (url: any, options: any = {}) => {
   if (target === 'https://api.openai.com/v1/responses') {
     assert.equal(options.headers.Authorization, 'Bearer fake-refreshed-access');
     requestBody = JSON.parse(options.body);
+    sessionId = new Headers(options.headers).get('session_id');
     const output = [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] },
       { type: 'function_call', call_id: 'call-one', namespace: 'chatter', name: 'search_cold_memory', arguments: '{"query":"fact"}' }];
-    const events = customEvents || (streamFailure ? [{ type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded' } } }]
+    const tool = nextTool;
+    nextTool = undefined;
+    const events = tool ? [{ type: 'response.completed', response: { status: 'completed', output: [
+      { type: 'reasoning', encrypted_content: 'test-opaque-data', summary: [] }, tool,
+    ] } }] : customEvents || (streamFailure ? [{ type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded' } } }]
       : [{ type: 'response.output_text.delta', delta: 'OK' }, ...(noComplete ? [] : [{ type: 'response.completed', response: { id: 'response-one', status: 'completed', output,
         usage: { input_tokens: 10, output_tokens: 4, total_tokens: 14, input_tokens_details: { cached_tokens: 3 }, output_tokens_details: { reasoning_tokens: 2 } } } }])]);
     const bytes = new TextEncoder().encode(events.map(event => 'event: ' + event.type + '\r\ndata: ' + JSON.stringify(event) + '\r\n\r\n').join(''));
@@ -162,6 +169,8 @@ try {
   assert.equal(new Set(externalChunks.map(chunk=>chunk.id)).size,1);
   assert.equal(externalUsage[0].total_tokens,14);
   assert.equal(requestBody.input[0].content,'External caller');
+  assert.equal(sessionId, null);
+  assert.equal(requestBody.prompt_cache_key, undefined);
   await assert.rejects(externalAccess.withModelActor({userId:101,isAdmin:true},()=>service.withChatGptActor(true,()=>ai.createModelApiCompletion(
     'test-oauth',{messages:[{role:'user',content:'External'}],temperature:1},new AbortController().signal,()=>{},()=>{},
   ))),/chatgpt_unsupported_parameter/);
@@ -192,6 +201,33 @@ try {
   const persisted = db.prepare("SELECT content FROM chat_messages WHERE chat_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").get(chatId) as any;
   assert.equal(persisted.content, 'Hello from stream!', 'completed streamed text must be saved, not replaced by the generic fallback');
   assert.equal(requestBody.reasoning.effort, 'high');
+  const firstSession = sessionId;
+  assert.ok(firstSession, 'main chat must carry a Responses session');
+  assert.equal(requestBody.prompt_cache_key, firstSession);
+  const chats = await import('../src/services/chats.js');
+  assert.equal(chats.getChatContextTokens(101, chatId).latest_cache_usage_reported, false);
+  const turn = async (target: number) => ai.sendMessageThroughAi(101, 'Next', target, {
+    preferredModel: 'test-oauth', forcePro: true, reasoningLevel: 'high',
+  });
+  Object.assign(terminal.response.usage, { input_tokens_details: { cached_tokens: 0 } });
+  await turn(chatId);
+  assert.equal(sessionId, firstSession);
+  assert.equal(requestBody.prompt_cache_key, firstSession);
+  assert.notEqual(chats.getChatContextTokens(101, chatId).latest_cache_usage_reported, false);
+  const anotherChat = Number(db.prepare("INSERT INTO user_chats (user_id, title) VALUES (101, 'Separate chat')").run().lastInsertRowid);
+  await turn(anotherChat);
+  assert.ok(sessionId && sessionId !== firstSession);
+  assert.equal(requestBody.prompt_cache_key, sessionId);
+  const rawArgs = '{ "roll_type": "coin" }';
+  nextTool = { type: 'function_call', namespace: 'chatter', call_id: 'coin-id', name: 'random_roll', arguments: rawArgs };
+  await turn(chatId);
+  assert.equal(sessionId, firstSession);
+  assert.equal(requestBody.input.at(-3).encrypted_content, 'test-opaque-data');
+  assert.equal(requestBody.input.at(-2).arguments, rawArgs);
+  assert.equal(requestBody.input.at(-1).call_id, 'coin-id');
+  await turn(chatId);
+  assert.equal(requestBody.input.find((item: any) => item.type === 'function_call' && item.call_id === 'coin-id')?.arguments, rawArgs);
+  assert.ok(!JSON.stringify(requestBody.input).includes('test-opaque-data'), 'do not persist encrypted reasoning in chat history');
   customEvents = [
     { type: 'response.reasoning_summary_text.delta', output_index: 0, delta: 'Summary' },
     { type: 'response.output_text.delta', output_index: 1, delta: 'Final text' },

@@ -85,7 +85,7 @@ export const ChatContextUsage = memo(function ChatContextUsage({
 }) {
   const { t } = useTranslation();
   const cachePercent =
-    contextTokens && contextTokens.latest_prompt_tokens > 0
+    contextTokens && contextTokens.latest_prompt_tokens > 0 && contextTokens.latest_cache_usage_reported !== false
       ? Math.max(
           0,
           Math.min(
@@ -106,8 +106,8 @@ export const ChatContextUsage = memo(function ChatContextUsage({
           : contextTokens.latest_total_tokens > 0
             ? t('chat.context.providerTooltip', {
                 input: contextTokens.latest_prompt_tokens.toLocaleString(locale),
-                cacheHit: contextTokens.latest_cache_hit_tokens.toLocaleString(locale),
-                cacheMiss: contextTokens.latest_cache_miss_tokens.toLocaleString(locale),
+                cacheHit: cachePercent === null ? '—' : contextTokens.latest_cache_hit_tokens.toLocaleString(locale),
+                cacheMiss: cachePercent === null ? '—' : contextTokens.latest_cache_miss_tokens.toLocaleString(locale),
                 output: contextTokens.latest_completion_tokens.toLocaleString(locale),
                 reasoning: contextTokens.latest_reasoning_tokens.toLocaleString(locale),
                 model: contextTokens.latest_model_name || t('chat.model.automatic'),
@@ -140,7 +140,7 @@ export const ChatContextUsage = memo(function ChatContextUsage({
         >
           <span data-appearance-part="cache-fill" style={{ width: `${cachePercent ?? 0}%` }} />
         </span>
-        <span className={s.contextCachePercent}>{cachePercent ?? '—'}%</span>
+        <span className={s.contextCachePercent}>{cachePercent === null ? '—' : `${cachePercent}%`}</span>
       </span>
     </div>
   );

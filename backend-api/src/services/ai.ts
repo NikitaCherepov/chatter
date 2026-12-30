@@ -12,7 +12,7 @@ import { finishTaskTool, parseTaskCompletion, type TaskCompletion } from './task
 import { randomUUID, createHash } from 'node:crypto';
 import { commandOutputId, sshOutput, type ConsoleTail } from './command-output.js';
 import { getModelSettings, isManualModelPaused, modelApiKey, type ConfiguredModel } from './model-settings.js';
-import { createChatGptClient, chatGptConnectionForClient, chatGptCompletion, CHATGPT_REASONING_LEVELS } from './chatgpt-responses.js';
+import { createChatGptClient, chatGptConnectionForClient, chatGptCompletion, chatGptOutput, CHATGPT_REASONING_LEVELS } from './chatgpt-responses.js';
 import { getChatGptConnection, withChatGptActor } from './chatgpt-connections.js';
 import { withModelActor, currentModelActor, canUseModel, assertModelAccess, registerModelAccessClient } from './model-access.js';
 import nodeFetch from 'node-fetch';
@@ -171,7 +171,7 @@ export type ToolIteration = {
   step: number;
   /** Text that the model generated на этой итерации (intermediate content). Может быть "". */
   content: string;
-  tool_calls: Array<{ id?: string; name: string; arguments: any }>;
+  tool_calls: Array<{ id?: string; name: string; arguments: any; raw_arguments?: string }>;
   /** Full runTool results для каждого tool_call этой итерации. */
   results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string; console_tail?: ConsoleTail; image_views?: ImageView[]; browser_id?: string }>;
   /** true for the final iteration без tool_calls (только текстовый ответ). */
@@ -747,6 +747,7 @@ export const normalizeTokenUsage = (rawUsage: any): NormalizedTokenUsage => {
     prompt_tokens: promptTokens,
     completion_tokens: completionTokens,
     total_tokens: totalTokens,
+    ...(rawUsage.cache_usage_reported === false && { cache_usage_reported: false }),
     cache_hit_tokens: cacheHitTokens === Number.MAX_SAFE_INTEGER ? 0 : cacheHitTokens,
     cache_miss_tokens: cacheMissTokens,
     reasoning_tokens: reasoningTokens,
@@ -1098,6 +1099,8 @@ const adaptRequestBodyForProvider = (
  * и прокидывает токены в колбеки, одновременно собирая assembled-сообщение для возврата.
  */
 export type StreamCallbacks = {
+  /** Internal conversation scope for providers that support cache affinity. */
+  chatSession?: string;
   /** Вызывается по мере получения текстовых токенов (уже оттроттлено по времени). */
   onToken?: (text: string) => void;
   /** Вызывается по мере получения reasoning-токенов (уже оттроттлено). */
@@ -1381,15 +1384,16 @@ export async function createModelApiCompletion(modelId: string, payload: Record<
       onToken: text => { begin(); emit({ content: text }); },
       onReasoningToken: text => { begin(); emit({ reasoning_content: text }); },
     } : undefined);
-    onUsage(response.usage);
+    const { cache_usage_reported: _internal, ...usage } = response.usage;
+    onUsage(usage);
     if (payload.stream) {
       begin();
       const message = response.choices[0].message;
       if (message.tool_calls?.length) emit({ tool_calls: message.tool_calls.map((call: any, index: number) => ({ index, ...call })) });
       emit({}, response.choices[0].finish_reason);
-      onChunk({ id, object:'chat.completion.chunk', created, model:modelId, choices:[], usage:response.usage });
+      onChunk({ id, object:'chat.completion.chunk', created, model:modelId, choices:[], usage });
     }
-    return { ...response, id, object:'chat.completion',created,model:modelId };
+    return { ...response, usage, id, object:'chat.completion',created,model:modelId };
   }
   if (payload.stream) {
     const stream = await model.client.chat.completions.create({ ...request, stream:true, stream_options:{ ...payload.stream_options, include_usage:true } } as any, { signal });
@@ -8151,6 +8155,9 @@ const sendMessageThroughAiInternal = async (
     ? hasMultipleActiveChatAgents(userId, chatId)
     : false;
   responseAgentId = responseAgent?.id ?? null;
+  if (chatId && !options?.scheduledTask) {
+    streamCallbacks.chatSession = `${generationKey(toolUser.id, chatId)}:${responseAgentId ?? 0}`;
+  }
   const modelContextLimit = manualModel
     ? resolveConfiguredModelContextLimit([manualModel.id])
     : resolveConfiguredModelContextLimit(PRO_PROVIDERS.flatMap(provider => provider.uniqueIds));
@@ -8949,15 +8956,21 @@ User request: "${text}"`;
     if (stepReasoning) reasoningParts.push(stepReasoning);
     // Reset streaming reasoning buffer — content already captured in reasoningParts
     streamReasoningBuffer = '';
-    // Collect tool calls for UI display
+    // Keep parsed arguments for the UI, but preserve exact Responses input when
+    // a JSON round trip would change the prefix of a later request.
+    const stepCalls: ToolIteration['tool_calls'] = [];
     if (message.tool_calls?.length) {
       for (const tc of message.tool_calls) {
         if (tc.type !== 'function') continue;
-        let parsedArgs: any = tc.function?.arguments ?? tc.arguments;
+        const rawArgs = tc.function?.arguments ?? tc.arguments;
+        let parsedArgs = rawArgs;
         if (typeof parsedArgs === 'string') {
           try { parsedArgs = JSON.parse(parsedArgs); } catch { /* keep as string */ }
         }
-        toolCallsHistory.push({ id: tc.id, name: tc.function?.name ?? tc.name ?? '', arguments: parsedArgs });
+        const call = { id: tc.id, name: tc.function?.name ?? tc.name ?? '', arguments: parsedArgs };
+        toolCallsHistory.push(call);
+        stepCalls.push(message[chatGptOutput] && typeof rawArgs === 'string' && rawArgs !== JSON.stringify(parsedArgs)
+          ? { ...call, raw_arguments: rawArgs } : call);
       }
     }
     currentMessages.push(message);
@@ -8994,17 +9007,7 @@ User request: "${text}"`;
     const currentIteration: ToolIteration = {
       step: loop,
       content: stepContent,
-      tool_calls: (message.tool_calls || [])
-        .filter((tc: any) => tc.type === 'function')
-        .map((tc: any) => ({
-          id: tc.id,
-          name: tc.function?.name ?? tc.name ?? '',
-          arguments: (() => {
-            let a: any = tc.function?.arguments ?? tc.arguments;
-            if (typeof a === 'string') { try { a = JSON.parse(a); } catch { /* keep as string */ } }
-            return a;
-          })()
-        })),
+      tool_calls: stepCalls,
       results: []
     };
 

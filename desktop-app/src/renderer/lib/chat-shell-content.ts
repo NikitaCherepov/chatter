@@ -82,7 +82,7 @@ export function projectShellContext(
       ? appearanceContextSummary(tokens?.context_summary, summaryTitle)
       : null,
     cachePercent:
-      tokens && tokens.latest_prompt_tokens > 0
+      tokens && tokens.latest_prompt_tokens > 0 && tokens.latest_cache_usage_reported !== false
         ? Math.max(
             0,
             Math.min(

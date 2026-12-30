@@ -2222,7 +2222,8 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null, i
           type: 'function',
           function: {
             name: tc.name,
-            arguments: typeof tc.arguments === 'string' ? tc.arguments : JSON.stringify(tc.arguments ?? {})
+            arguments: typeof tc.raw_arguments === 'string' ? tc.raw_arguments
+              : typeof tc.arguments === 'string' ? tc.arguments : JSON.stringify(tc.arguments ?? {})
           }
         }))
       });
@@ -3239,6 +3240,7 @@ export type ChatContextTokens = {
   latest_prompt_tokens: number;
   latest_completion_tokens: number;
   latest_total_tokens: number;
+  latest_cache_usage_reported?: boolean;
   latest_cache_hit_tokens: number;
   latest_cache_miss_tokens: number;
   latest_reasoning_tokens: number;
@@ -3334,6 +3336,7 @@ export const getChatContextTokens = (userId: number, chatId: number): ChatContex
     latest_prompt_tokens: latestUsage?.prompt_tokens ?? 0,
     latest_completion_tokens: latestUsage?.completion_tokens ?? 0,
     latest_total_tokens: latestUsage?.total_tokens ?? 0,
+    latest_cache_usage_reported: latestUsage?.cache_usage_reported,
     latest_cache_hit_tokens: latestUsage?.cache_hit_tokens ?? 0,
     latest_cache_miss_tokens: latestUsage?.cache_miss_tokens ?? 0,
     latest_reasoning_tokens: latestUsage?.reasoning_tokens ?? 0,

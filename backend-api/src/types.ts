@@ -194,6 +194,8 @@ export type NormalizedTokenUsage = {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  /** False when cache counters are accounting estimates only. Absent on older records. */
+  cache_usage_reported?: boolean;
   cache_hit_tokens: number;
   cache_miss_tokens: number;
   reasoning_tokens: number;

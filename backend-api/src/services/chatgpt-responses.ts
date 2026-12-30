@@ -1,10 +1,15 @@
+import { createHash } from 'node:crypto';
 import OpenAI from 'openai';
 import { getChatGptAccessToken, assertChatGptAccess } from './chatgpt-connections.js';
 
 // Common levels supported by the ChatGPT reasoning models; do not advertise disabling reasoning.
 export const CHATGPT_REASONING_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const;
 
-export function buildChatGptRequest(payload: any) {
+// Preserve typed output during a tool loop, without serializing encrypted reasoning
+// into history snapshots, logs or another provider's request.
+export const chatGptOutput = Symbol('chatgpt.output');
+
+export function buildChatGptRequest(payload: any, connectionId?: number) {
   const input: any[] = [];
   const content = (value: any) => {
     if (typeof value === 'string') return value;
@@ -17,7 +22,11 @@ export function buildChatGptRequest(payload: any) {
   };
   for (const message of payload.messages || []) {
     if (message.role === 'tool') { input.push({ type: 'function_call_output', call_id: message.tool_call_id, output: typeof message.content === 'string' ? message.content : JSON.stringify(message.content) }); continue; }
-    if (Array.isArray(message.responses_output)) { input.push(...message.responses_output); continue; }
+    const replay = message[chatGptOutput];
+    if (replay && replay.model === payload.model && (connectionId === undefined || replay.connectionId === connectionId)) {
+      input.push(...replay.output);
+      continue;
+    }
     const role = message.role === 'system' ? 'developer' : message.role;
     if (message.content) input.push({ role, content: content(message.content) });
     for (const call of message.tool_calls || []) input.push({ type: 'function_call', namespace: 'chatter', call_id: call.id, name: call.function.name, arguments: call.function.arguments });
@@ -53,12 +62,23 @@ export async function* parseChatGptEvents(response: Response) {
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
-export async function chatGptCompletion(connectionId: number, payload: any, signal?: AbortSignal, callbacks?: { onToken?: (text: string) => void; onReasoningToken?: (text: string) => void }) {
+export async function chatGptCompletion(connectionId: number, payload: any, signal?: AbortSignal, callbacks?: {
+  onToken?: (text: string) => void;
+  onReasoningToken?: (text: string) => void;
+  chatSession?: string;
+}) {
   assertChatGptAccess(connectionId);
   const token = await getChatGptAccessToken(connectionId);
+  // Keep the affinity key stable across turns, tool calls, retries and token refreshes.
+  // Never group unrelated utility calls into a single global session.
+  const sessionId = callbacks?.chatSession && createHash('sha256')
+    .update(JSON.stringify(['chatter', connectionId, payload.model, callbacks.chatSession])).digest('hex');
+  const body = buildChatGptRequest(payload, connectionId);
   const response = await fetch('https://api.openai.com/v1/responses', { method: 'POST',
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify(buildChatGptRequest(payload)), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10 * 60_000)]) : AbortSignal.timeout(10 * 60_000),
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
+      ...(sessionId && { session_id: sessionId }) },
+    body: JSON.stringify(sessionId ? { ...body, prompt_cache_key: sessionId } : body),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10 * 60_000)]) : AbortSignal.timeout(10 * 60_000),
   });
   if (!response.ok) throw new Error(response.status === 401 ? 'chatgpt_reauthorization_required' : response.status === 429 ? 'chatgpt_plan_limit_reached' : 'chatgpt_inference_failed');
   let completed: any;
@@ -130,16 +150,20 @@ export async function chatGptCompletion(connectionId: number, payload: any, sign
   const toolCalls = output.filter((item: any) => item.type === 'function_call').map((item: any) => ({
     id: item.call_id, type: 'function', function: { name: item.name, arguments: item.arguments },
   }));
+  const cached = completed.usage?.input_tokens_details?.cached_tokens;
+  const reported = Number.isSafeInteger(cached) && cached >= 0;
   console.info('[chatgpt] completion', { responseId: completed.id, model: payload.model, status: completed.status,
+    inputTokens: completed.usage?.input_tokens, cachedTokens: reported ? cached : null,
     terminalItems: completed.output.length, assembledItems: output.length, textLength: text.length, toolCalls: toolCalls.length,
     reasoningEffort: payload.reasoning_effort || payload.reasoning?.effort || 'auto' });
   if (!text && !toolCalls.length) throw new Error('chatgpt_empty_response');
   return { id: completed.id, choices: [{ message: { role: 'assistant', content: text, tool_calls: toolCalls,
-    responses_output: output,
+    [chatGptOutput]: { connectionId, model: payload.model, output },
     reasoning_content: output.filter((item: any) => item.type === 'reasoning').flatMap((item: any) => item.summary || []).map((item: any) => item.text || '').join(''),
   }, finish_reason: toolCalls.length ? 'tool_calls' : 'stop' }],
     usage: { prompt_tokens: completed.usage?.input_tokens || 0, completion_tokens: completed.usage?.output_tokens || 0,
-      total_tokens: completed.usage?.total_tokens || 0, prompt_tokens_details: { cached_tokens: completed.usage?.input_tokens_details?.cached_tokens || 0 },
+      total_tokens: completed.usage?.total_tokens || 0, prompt_tokens_details: reported ? { cached_tokens: cached } : {},
+      ...(!reported && { cache_usage_reported: false }),
       completion_tokens_details: { reasoning_tokens: completed.usage?.output_tokens_details?.reasoning_tokens || 0 } },
   };
 }
