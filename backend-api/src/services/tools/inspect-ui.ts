@@ -26,6 +26,9 @@ export const inspectUiTool: Tool = {
       width: { type: 'integer', minimum: 48, maximum: 2048 }, height: { type: 'integer', minimum: 32, maximum: 2048 },
       dark: { type: 'boolean', description: 'On open; defaults to the current app theme.' },
       screenshot: { type: 'boolean', description: 'Default true; false returns DOM and diagnostics without pixels.' },
+      frames: { type: 'object', additionalProperties: false, required: ['count', 'duration_ms'],
+        description: 'Optional animation check. One labelled PNG grid after the action, e.g. {count:8,duration_ms:2000}. Starts after the last input and wait_ms (default 0 for frames). Allow at least 100 ms between frames. DOM is from the end. Incompatible with close or screenshot:false.',
+        properties: { count: { type: 'integer', minimum: 2, maximum: 12 }, duration_ms: { type: 'integer', minimum: 100, maximum: 5000 } } },
       wait_ms: { type: 'integer', minimum: 0, maximum: 5000 },
       question: { type: 'string', description: 'What the configured vision helper should check.' },
       image_mode: { type: 'string', enum: ['auto', 'description', 'direct'] },
@@ -33,6 +36,11 @@ export const inspectUiTool: Tool = {
   } },
   handler: async (args, context) => {
     if (!inspectionActions.includes(args.action)) return JSON.stringify({ error: 'ui_invalid_action' });
+    const frames = args.frames;
+    if (frames !== undefined && (args.action === 'close' || args.screenshot === false
+      || !Number.isInteger(frames?.count) || frames.count < 2 || frames.count > 12
+      || !Number.isInteger(frames.duration_ms) || frames.duration_ms < (frames.count - 1) * 100 || frames.duration_ms > 5000))
+      return JSON.stringify({ error: 'ui_invalid_frames', message: 'Use count 2..12, duration_ms 100..5000 with at least 100 ms per interval. Requires screenshots and a non-close action.' });
     const next = args.then_click;
     if (next !== undefined && (args.action !== 'click' || typeof next?.name !== 'string' || !next.name.trim() || next.name.length > 200
       || !Number.isInteger(next.after_ms) || next.after_ms < 0 || next.after_ms > 5000)) return JSON.stringify({ error: 'ui_invalid_then_click' });
@@ -47,13 +55,18 @@ export const inspectUiTool: Tool = {
       const result = await sendIpcToDesktop(context.userId, 'ui_inspection', command, args.action === 'open' ? 600_000 : 30000, context.signal);
       if (result.error || !result.captures?.length) return JSON.stringify(result);
       const { captures, ...metadata } = result;
+      const sheet = captures[0]?.preset === 'frames';
+      if (frames && !sheet) metadata.warning = 'Desktop returned a single screenshot. Update Chatter for frame sequences. Do not replay the input.';
       if (captures.length !== 1 || captures[0].mime_type !== 'image/png' || !Number.isInteger(captures[0].width) || !Number.isInteger(captures[0].height)
         || captures[0].width < 48 || captures[0].width > 2048 || captures[0].height < 32 || captures[0].height > 2048) throw Error('ui_invalid_capture');
       let inspection: unknown;
       try {
         inspection = await inspectImages(captures.map((image: any) => ({ base64: image.screenshot_base64, mimeType: image.mime_type,
-          label: `Draft UI test ${metadata.surface}/${metadata.id}, ${image.width}x${image.height}, sample data` })),
-          typeof question === 'string' && question.trim() ? question : 'Check the draft UI for clipping, readability, overlapping controls and the result of the last interaction.', image_mode, context);
+          label: `Draft UI test ${metadata.surface}/${metadata.id}, ${image.width}x${image.height}, sample data`
+            + (sheet ? '. Animation frames in reading order, labelled in ms after input. Element refs describe the final state.' : '') })),
+          typeof question === 'string' && question.trim() ? question : sheet
+            ? 'Compare the sampled frames for changes in pose, disappearance, clipping and contact with surfaces. Cite times. Do not infer frame rate from samples.'
+            : 'Check the draft UI for clipping, readability, overlapping controls and the result of the last interaction.', image_mode, context);
       } catch (error: any) {
         // Keep the session/ref data usable even if the configured vision helper is unavailable.
         inspection = { status: 'failed', error: error?.message ?? 'image_analysis_unavailable' };

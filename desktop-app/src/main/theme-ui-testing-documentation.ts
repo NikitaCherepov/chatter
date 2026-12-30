@@ -38,6 +38,12 @@ Inspection cannot run account tools or expose draft tools to a chat.
    control by its name/role. Do not guess refs, coordinates or CSS selectors.
 3. Use the latest returned ref and snapshot_id:
    inspect_ui({action:"click",session_id:"...",snapshot_id:"...",ref:"e3"})
+   For animation, request one small contact sheet instead of separate tool calls. For a short jump:
+   inspect_ui({action:"click",session_id:"...",snapshot_id:"...",ref:"e3",frames:{count:8,duration_ms:1050}})
+   For an ambient animation already running:
+   inspect_ui({action:"snapshot",session_id:"...",frames:{count:8,duration_ms:2000}})
+   Read left to right, then top to bottom. Check takeoff, mid-air silhouette, clipping and landing. Tiles show elapsed ms, not FPS. The final DOM and refs use viewport coordinates, not sheet coordinates.
+   Use 2..12 frames over 100..5000 ms, at least 100 ms per interval. Capture starts after the last input (including then_click) and wait_ms (defaults to 0 with frames). Do not combine with close or screenshot:false. Use a normal screenshot for fine detail.
    For timed controls, if then_click is supported, start and pause the actual round in one call. Keep the original game speed and timings. Use a unique button name from the preview or draft:
    inspect_ui({action:"click",session_id:"...",snapshot_id:"...",ref:"e3",then_click:{name:"Пауза",after_ms:500}})
    The inspector looks up that button again after the first click. If it is gone, ambiguous, covered or disabled, only the first click is sent. wait_ms applies after the second click.

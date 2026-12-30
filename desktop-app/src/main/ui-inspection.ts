@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { capturePreviewFrame } from './preview-capture';
+import { capturePreviewFrame, capturePreviewFrames } from './preview-capture';
 import { WIDGET_PREVIEW_PRESETS } from './widget-shape';
 import { typeHumanText } from './cursor-input';
 import type { WebContents } from 'electron';
@@ -81,7 +81,12 @@ export class UiInspections {
   }
   private async runCommand(owner: WebContents, scope: string, input: any, request: { cancelled: boolean; controller: AbortController; entry?: Entry }) {
     if (!input || typeof scope !== 'string' || scope.length > 1000) throw Error('ui_invalid_command');
-    const delay = input.wait_ms ?? 150;
+    const frames = input.frames;
+    if (frames !== undefined && (input.action === 'close' || input.screenshot === false
+      || !Number.isInteger(frames?.count) || frames.count < 2 || frames.count > 12
+      || !Number.isInteger(frames.duration_ms) || frames.duration_ms < (frames.count - 1) * 100 || frames.duration_ms > 5000))
+      throw Error('ui_invalid_frames');
+    const delay = input.wait_ms ?? (frames ? 0 : 150);
     if (!Number.isInteger(delay) || delay < 0 || delay > 5000) throw Error('ui_invalid_wait');
     const next = input.then_click;
     if (next !== undefined && (input.action !== 'click' || typeof next?.name !== 'string' || !next.name.trim() || next.name.length > 200
@@ -195,20 +200,31 @@ export class UiInspections {
       } else if (input.action === 'resize') {
         const size = inspectionSize(input, entry); await entry.view.resize(size.width, size.height, input.preset); Object.assign(entry, size);
       } else if (!['open', 'snapshot'].includes(input.action)) throw Error('ui_invalid_action');
-      await new Promise(resolve => setTimeout(resolve, delay));
-      if (request.cancelled) throw Error('ui_cancelled');
+      // Check ownership between frames. Reading and hashing the whole draft belongs outside the sampling loop.
+      const current = () => {
+        if (request.cancelled) return false;
+        // A failed preview can destroy its window and drop the session before the next tile.
+        checkRenderer();
+        return this.sessions.get(entry!.id) === entry;
+      };
+      let capture;
+      if (frames) capture = await this.timed(entry, capturePreviewFrames(contents, entry, frames, delay, current));
+      else await new Promise(resolve => setTimeout(resolve, delay));
+      if (!current()) throw Error('ui_cancelled');
       if (!entry.current()) throw Error('ui_draft_changed: reopen the current draft');
-      checkRenderer();
       const dom = await run(`(${inspectPreviewDom.toString()})()`) as object;
-      const image = input.screenshot === false ? undefined : await this.timed(entry, capturePreviewFrame(contents, () => this.sessions.get(entry!.id) === entry));
+      if (!capture && input.screenshot !== false) {
+        const image = await this.timed(entry, capturePreviewFrame(contents, current));
+        if (!image) throw Error('ui_capture_failed');
+        capture = { preset: 'viewport', width: entry.width, height: entry.height, mime_type: 'image/png',
+          screenshot_base64: image.resize({ width: entry.width, height: entry.height }).toPNG().toString('base64') };
+      }
       checkRenderer();
-      if (input.screenshot !== false && !image) throw Error('ui_capture_failed');
       return { status: 'ready', session_id: entry.id, surface: entry.surface, id: entry.projectId, version: entry.version,
         data_source: 'sample', width: entry.width, height: entry.height, ...dom, errors: entry.errors,
         ...(next && { then_click: { name: next.name, status: 'sent' } }),
         sample_actions: entry.view.actions?.() ?? [],
-        ...(image && { captures: [{ preset: 'viewport', width: entry.width, height: entry.height, mime_type: 'image/png',
-          screenshot_base64: image.resize({ width: entry.width, height: entry.height }).toPNG().toString('base64') }] }) };
+        ...(capture && { captures: [capture] }) };
     } catch (error) {
       // The control may disappear between a snapshot and the next tool call.
       // Never replay the input against a different element, or reset the app.

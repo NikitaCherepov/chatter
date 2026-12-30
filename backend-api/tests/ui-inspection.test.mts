@@ -53,6 +53,25 @@ try {
   result = JSON.parse(await inspectUiTool.handler({ action: 'click', session_id, snapshot_id: 'snapshot-1', ref: 'e1', question: 'Check button', image_mode: 'description' }, context));
   assert.equal(result.inspection.vision_result, 'Looks correct'); assert.equal(helperCalls, 1);
   assert.equal(last.question, undefined, 'helper instructions do not enter the desktop action payload');
+  const frames = { count: 8, duration_ms: 2000 };
+  const sheet = { ...response.captures[0], preset: 'frames', columns: 4, rows: 2, times_ms: [0,286,571,857,1143,1429,1714,2000] };
+  response.captures = [sheet];
+  assert.ok(vision.function.parameters.properties.frames);
+  const previous = sink.items.length;
+  result = JSON.parse(await inspectUiTool.handler({ action:'snapshot', session_id, frames }, { ...context, currentModelSupportsVision:true }));
+  assert.deepEqual(last.frames, frames);
+  assert.equal(sink.items.length, previous + 1);
+  assert.match(sink.items.at(-1).question, /Animation frames/);
+  assert.deepEqual(result.screenshots[0].times_ms, sheet.times_ms);
+  assert.ok(!JSON.stringify(result).includes(png));
+  response.captures = [{ ...sheet, preset: 'viewport' }];
+  result = JSON.parse(await inspectUiTool.handler({ action:'snapshot', session_id, frames }, { ...context, currentModelSupportsVision:true }));
+  assert.match(result.warning, /single screenshot/);
+  const sent = last;
+  for (const bad of [null, { count: 1, duration_ms: 500 }, { count: 13, duration_ms: 2000 }, { count: 8, duration_ms: 699 }, { ...frames, duration_ms: 5001 }])
+    assert.equal(JSON.parse(await inspectUiTool.handler({ action:'click', session_id, frames:bad }, context)).error, 'ui_invalid_frames');
+  assert.equal(JSON.parse(await inspectUiTool.handler({ action:'snapshot', session_id, frames, screenshot:false }, context)).error, 'ui_invalid_frames');
+  assert.equal(last, sent, 'invalid frames rejected before sending any input');
   const helper = context.runVisionCompletion; context.runVisionCompletion = undefined;
   result = JSON.parse(await inspectUiTool.handler({ action: 'snapshot', session_id }, context));
   assert.equal(result.session_id, session_id); assert.equal(result.inspection.error, 'image_analysis_unavailable');

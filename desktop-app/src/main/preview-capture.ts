@@ -17,6 +17,51 @@ export async function capturePreviewFrame(contents: WebContents, current = () =>
   return null;
 }
 
+/** Keep the IPC and vision payload to a single image, even for large HiDPI previews. */
+export async function capturePreviewFrames(contents: WebContents, viewport: { width: number; height: number },
+  frames: { count: number; duration_ms: number }, delay: number, current: () => boolean) {
+  const start = performance.now();
+  const { count, duration_ms } = frames;
+  const aspect = viewport.width / viewport.height;
+  let columns = Math.min(count, Math.max(1, Math.round(Math.sqrt(count * 1.5 / aspect))));
+  if (count % columns && count % (columns + 1) === 0) columns++;
+  const rows = Math.ceil(count / columns);
+  const scale = Math.min(1, Math.min(400, 1536 / columns - 4) / viewport.width,
+    Math.min(300, 1280 / rows - 26) / viewport.height);
+  const w = Math.max(1, Math.floor(viewport.width * scale)), h = Math.max(1, Math.floor(viewport.height * scale));
+  const cell = Math.max(100, w + 4), width = columns * cell, height = rows * (h + 26);
+  const times_ms: number[] = [], tiles: string[] = [];
+  for (let i = 0; i < count; i++) {
+    // Schedule against the original input, so capture/resize time doesn't accumulate.
+    const due = start + delay + i * duration_ms / (count - 1);
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, due - performance.now())));
+    const image = await capturePreviewFrame(contents, current);
+    if (!current()) throw Error('ui_cancelled');
+    if (!image) throw Error('ui_capture_failed');
+    times_ms.push(Math.round(performance.now() - start));
+    tiles.push(image.resize({ width: w, height: h }).toPNG().toString('base64'));
+  }
+  // Use Chromium's own canvas in the isolated preview, as for gallery thumbnails.
+  const screenshot_base64 = await contents.executeJavaScriptInIsolatedWorld(999, [{ code: `(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = ${width}; canvas.height = ${height};
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#101722'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 13px sans-serif';
+    const tiles = ${JSON.stringify(tiles)}, times = ${JSON.stringify(times_ms)};
+    for (let i = 0; i < tiles.length; i++) {
+      const x = (i % ${columns}) * ${cell}, y = Math.floor(i / ${columns}) * ${h + 26};
+      const png = Uint8Array.from(atob(tiles[i]), c => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([png], { type: 'image/png' }));
+      ctx.drawImage(image, x + ${Math.floor((cell - w) / 2)}, y + 23);
+      image.close();
+      ctx.fillText((i + 1) + ' · ' + times[i] + ' ms', x + 5, y + 16);
+    }
+    return canvas.toDataURL('image/png').split(',')[1];
+  })()` }]);
+  return { preset: 'frames', width, height, columns, rows, times_ms, mime_type: 'image/png', screenshot_base64 };
+}
+
 export async function captureSampleThumbnail(contents: WebContents, current: () => boolean) {
   if (!current()) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;

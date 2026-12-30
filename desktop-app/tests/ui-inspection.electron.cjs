@@ -131,7 +131,15 @@ app.whenReady().then(async () => {
     assert.equal(result.elements.find(item=>item.name==='Storage').text,'Stored 7');
     assert.ok(result.text.includes('Fixture 20'), 'SDK reads the supplied fixture without a live provider');
     const oldSnapshot = result.snapshot_id;
-    result = await command({ action: 'click', session_id, snapshot_id: result.snapshot_id, ref: find(result, 'Increment') });
+    result = await command({ action: 'click', session_id, snapshot_id: result.snapshot_id, ref: find(result, 'Increment'),
+      frames: { count: 4, duration_ms: 450 }, wait_ms: 0 });
+    assert.equal(result.captures.length, 1);
+    const sheet = result.captures[0];
+    assert.equal(sheet.preset, 'frames');
+    assert.equal(sheet.times_ms.length, 4);
+    assert.ok(sheet.times_ms[3] >= 440 && sheet.times_ms.every((t,i) => !i || t >= sheet.times_ms[i-1]));
+    assert.deepEqual(nativeImage.createFromBuffer(Buffer.from(sheet.screenshot_base64, 'base64')).getSize(),
+      { width: sheet.width, height: sheet.height });
     assert.ok(result.text.includes('Count 1') || result.elements.some(item => item.text.includes('Count 1')));
     result = await command({ action: 'fill', session_id, snapshot_id: result.snapshot_id, ref: find(result, 'Name'), text: 'Привет 👋' });
     assert.equal(result.elements.find(item=>item.name==='Name').value,'Привет 👋');
@@ -177,7 +185,8 @@ app.whenReady().then(async () => {
   }
   for (const surface of ['shell', 'widget']) {
     const test = await command({action:'open',surface,id:profile.id,width:420,height:500});
-    await assert.rejects(command({action:'click',session_id:test.session_id,snapshot_id:test.snapshot_id,ref:find(test,'Break UI')}), /fixture_runtime_error/);
+    await assert.rejects(command({action:'click',session_id:test.session_id,snapshot_id:test.snapshot_id,ref:find(test,'Break UI'),
+      frames: surface === 'widget' ? { count: 3, duration_ms: 400 } : undefined }), /fixture_runtime_error/);
     await assert.rejects(command({action:'snapshot',session_id:test.session_id}), /session_not_found/);
   }
   // Overlapping inspect_ui calls from different conversations in one renderer.
@@ -192,6 +201,12 @@ app.whenReady().then(async () => {
   sessions[0] = await openWidget();
   const unchanged = await command({ action: 'snapshot', session_id: second.session_id, screenshot: false });
   assert.equal(unchanged.elements.find(item => item.name === 'Storage').text, 'Stored 7');
+  const interrupted = assert.rejects(manager.command(owner.webContents, 'account-a', {
+    action: 'snapshot', request_id: 'series', session_id: second.session_id, frames: { count: 4, duration_ms: 900 },
+  }), /ui_cancelled/);
+  await pause(150);
+  await manager.command(owner.webContents, 'account-a', { action: 'cancel', request_id: 'series' });
+  await interrupted;
   await Promise.all(sessions.map(s => command({ action: 'close', session_id: s.session_id })));
   let preview = await command({ action: 'open', surface: 'shell', id: native.id, width: 900, height: 640 });
   // Frame readiness precedes asynchronous storage hydration and hook registration.
