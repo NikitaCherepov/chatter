@@ -4723,7 +4723,7 @@ const hasSingleInstanceLock = !app.isPackaged || app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => showMainWindow());
+  if (!localPilot) app.on('second-instance', () => showMainWindow());
 
   app.whenReady().then(async () => {
     const refreshDisplays = () => {
@@ -4755,6 +4755,7 @@ if (!hasSingleInstanceLock) {
           return local;
         });
       } catch (error) {
+        if (isQuitting) return;
         dialog.showErrorBox('Chatter Local', String(error));
         app.quit();
         return;
@@ -4774,6 +4775,8 @@ if (!hasSingleInstanceLock) {
       Menu.setApplicationMenu(null);
     }
     createWindow();
+    // A second launch during startup must not create a window before local session IPC is ready.
+    if (localPilot) app.on('second-instance', () => showMainWindow());
     createTray();
     if (!localPilot) setupGithubDesktopUpdater();
   });

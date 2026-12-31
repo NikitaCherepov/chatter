@@ -17,7 +17,11 @@ async function availablePort() {
 
 async function start() {
   if (!process.send || process.env.CHATTER_LOCAL_DESKTOP !== '1') throw Error('Desktop IPC required');
+  process.on('message', message => {
+    if (message === 'shutdown' && process.connected) process.disconnect();
+  });
   const port = await availablePort();
+  if (!process.connected) return;
   const url = 'http://127.0.0.1:' + port;
   const key = randomBytes(32).toString('hex');
   const cwd = path.resolve('vectors');
@@ -48,13 +52,13 @@ async function start() {
       headers: { 'api-key': key }, signal: AbortSignal.timeout(600), redirect: 'error',
     }).catch(() => null);
     if (response?.ok && Array.isArray((await response.json()).result?.collections)) {
-      require('./dist/server.js');
+      if (process.connected) require('./dist/server.js');
       return;
     }
     await response?.body?.cancel();
     await delay(150);
   }
-  throw Error('Qdrant unavailable');
+  if (process.connected) throw Error('Qdrant unavailable');
 }
 
 start().catch(error => {

@@ -16,12 +16,17 @@ if (localPilot) {
 type Ready = { port: number; key: string; tokens: { access_token: string; refresh_token: string } };
 
 export async function startLocalBackend() {
-  const runtime = path.join(process.resourcesPath, 'local-backend');
+  const runtime = app.isPackaged ? path.join(process.resourcesPath, 'local-backend')
+    : path.join(app.getAppPath(), 'release', 'local-runtime', 'local-backend');
   const node = path.join(runtime, 'node.exe');
   const data = path.join(app.getPath('userData'), 'backend');
   fs.mkdirSync(data, { recursive: true });
   const keyFile = path.join(data, 'key.bin');
-  if (!fs.existsSync(node)) throw Error('Missing local-backend. Run the local package build first.');
+  for (const file of ['node.exe', 'qdrant.exe', 'start.cjs', 'dist/server.js']) {
+    if (!fs.existsSync(path.join(runtime, file))) {
+      throw Error('Missing local-backend/' + file + (app.isPackaged ? '. Run the local package build first.' : '. Run npm run prepare:local first.'));
+    }
+  }
   if (!safeStorage.isEncryptionAvailable()) throw Error('Windows secure storage is unavailable');
   if (!fs.existsSync(keyFile)) {
     if (fs.existsSync(path.join(data, 'chatter.db'))) throw Error('Missing original key.bin for local database');
@@ -31,7 +36,7 @@ export async function startLocalBackend() {
   for (const name of ['SystemRoot', 'WINDIR', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT']) {
     env[name] = process.env[name];
   }
-  const ffmpeg = path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'ffmpeg-static');
+  const ffmpeg = path.join(app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked') : app.getAppPath(), 'node_modules', 'ffmpeg-static');
   const worker = fork(path.join(runtime, 'start.cjs'), [], {
     execPath: node, cwd: data, execArgv: [], silent: true, windowsHide: true,
     env: { ...env, PATH: [runtime, ffmpeg, process.env.PATH].join(path.delimiter),
@@ -44,11 +49,25 @@ export async function startLocalBackend() {
   worker.stderr?.resume();
   let active = false;
   let closing = false;
-  function stop() {
+  const exited = new Promise<void>(resolve => {
+    worker.once('exit', () => resolve());
+    worker.once('error', () => { if (!worker.pid) resolve(); });
+  });
+  async function stop() {
+    if (closing) return exited;
     closing = true;
-    if (worker.connected) worker.disconnect();
+    if (worker.connected) worker.send('shutdown');
+    const timer = setTimeout(() => worker.kill(), 5000);
+    await exited;
+    clearTimeout(timer);
   }
-  app.once('before-quit', stop);
+  // Keep Electron alive until the backend has flushed SQLite and stopped Qdrant.
+  function onQuit(event: Electron.Event) {
+    event.preventDefault();
+    void stop().then(() => app.quit());
+  }
+  app.on('will-quit', onQuit);
+  void exited.then(() => app.off('will-quit', onQuit));
   try {
     const ready = await new Promise<Ready>((resolve, reject) => {
       const timeout = setTimeout(() => reject(Error('Local backend startup timed out')), 45000);
@@ -68,10 +87,11 @@ export async function startLocalBackend() {
         } else resolve(message);
       });
     });
+    if (closing) throw Error('Local backend stopped during startup');
     active = true;
     return { apiBase: 'http://127.0.0.1:' + ready.port, key: ready.key, tokens: ready.tokens };
   } catch (error) {
-    stop();
+    await stop();
     throw error;
   }
 }
