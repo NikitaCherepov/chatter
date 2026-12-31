@@ -5,22 +5,20 @@
  * API key is stored server-side — clients never see it.
  */
 
-import dotenv from 'dotenv';
+import { providerRuntime } from './provider-settings.js';
 import { CartesiaLiveSpeech } from './cartesia-live.js';
 import type { TtsProvider } from './tts-stream.js';
-dotenv.config();
 
-const CARTESIA_API_KEY = process.env.CARTESIA_API_KEY || '';
 const CARTESIA_BASE_URL = 'https://api.cartesia.ai';
 const CARTESIA_VERSION = '2026-03-01';
-const DEFAULT_MODEL = process.env.CARTESIA_MODEL_ID || 'sonic-3.5';
 
-if (!CARTESIA_API_KEY) {
-  console.log('[tts-cartesia] CARTESIA_API_KEY not set — cloud TTS disabled');
+export function cartesiaPreviewKey(voiceId: string): string {
+  const { model, apiKeyId } = providerRuntime('cartesia');
+  return JSON.stringify(['cartesia', model, apiKeyId, voiceId]);
 }
 
 export function isCartesiaConfigured(): boolean {
-  return CARTESIA_API_KEY.length > 0;
+  return !!providerRuntime('cartesia').apiKey;
 }
 
 // ── Voice listing ───────────────────────────────────────────────────────
@@ -37,6 +35,7 @@ export type CartesiaVoice = {
 };
 
 export async function fetchCartesiaVoices(language?: string): Promise<CartesiaVoice[]> {
+  const { apiKey } = providerRuntime('cartesia');
   const allVoices: CartesiaVoice[] = [];
   let startingAfter: string | undefined;
 
@@ -50,7 +49,7 @@ export async function fetchCartesiaVoices(language?: string): Promise<CartesiaVo
     const url = `${CARTESIA_BASE_URL}/voices?${params.toString()}`;
     const res = await fetch(url, {
       headers: {
-        'Authorization': `Bearer ${CARTESIA_API_KEY}`,
+        'Authorization': `Bearer ${apiKey}`,
         'Cartesia-Version': CARTESIA_VERSION,
       },
     });
@@ -98,16 +97,17 @@ type CartesiaOutput =
   | { container: 'raw'; encoding: 'pcm_s16le'; sample_rate: 24000 };
 
 async function requestTts(text: string, voiceId: string, language: string, output: CartesiaOutput, signal?: AbortSignal) {
+  const { apiKey, model } = providerRuntime('cartesia');
   const res = await fetch(`${CARTESIA_BASE_URL}/tts/bytes`, {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${CARTESIA_API_KEY}`,
+      'Authorization': `Bearer ${apiKey}`,
       'Cartesia-Version': CARTESIA_VERSION,
       'Content-Type': 'application/json',
     },
     signal,
     body: JSON.stringify({
-      model_id: DEFAULT_MODEL,
+      model_id: model,
       transcript: text,
       voice: { mode: 'id', id: voiceId },
       output_format: output,
@@ -136,9 +136,10 @@ export const cartesiaStreamingProvider: TtsProvider = {
       }
     } finally { await reader.cancel().catch(() => {}); }
   },
-  createLive: ({ voiceId, language }) => new CartesiaLiveSpeech({
-    apiKey: CARTESIA_API_KEY, version: CARTESIA_VERSION, model: DEFAULT_MODEL, voice: voiceId, language,
-  }),
+  createLive: ({ voiceId, language }) => {
+    const { apiKey, model } = providerRuntime('cartesia');
+    return new CartesiaLiveSpeech({ apiKey, version: CARTESIA_VERSION, model, voice: voiceId, language });
+  },
 };
 
 export async function generateTtsAudio(

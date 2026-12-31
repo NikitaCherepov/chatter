@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { providerRuntime } from './provider-settings.js';
 import { sendIpcToDesktop } from '../ws-clients.js';
 import { wrapUntrustedContent } from './web-reader.js';
 import {
@@ -8,8 +9,6 @@ import {
 } from './web-search-runtime.js';
 
 const SEARXNG_BASE_URL = `${process.env.SEARXNG_BASE_URL || 'http://searxng:8080'}`.trim().replace(/\/+$/, '');
-const TAVILY_API_KEY = `${process.env.TAVILY_API_KEY || ''}`.trim();
-const TAVILY_API_BASE_URL = `${process.env.TAVILY_API_BASE_URL || 'https://api.tavily.com'}`.trim().replace(/\/+$/, '');
 const SEARCH_TIMEOUT_MS = 15_000;
 const MAX_RESULTS = 5;
 const MAX_SEARCH_PAGE = 10;
@@ -238,8 +237,7 @@ const publishedTimestamp = (result: SearchResult): number => {
   return Number.isFinite(timestamp) ? timestamp : -1;
 };
 
-const fetchTavily = async (session: SearchSession, signal?: AbortSignal): Promise<TavilyResponse> => {
-  if (!TAVILY_API_KEY) throw new Error('tavily_not_configured');
+const fetchTavily = async (session: SearchSession, { baseUrl, apiKey }: ReturnType<typeof providerRuntime>, signal?: AbortSignal): Promise<TavilyResponse> => {
   try {
     return await withTimeout('tavily', signal, async requestSignal => {
     const body: Record<string, unknown> = {
@@ -256,11 +254,12 @@ const fetchTavily = async (session: SearchSession, signal?: AbortSignal): Promis
     }
     if (session.freshness !== 'any') body.time_range = session.freshness;
     if (session.mode === 'wikipedia') body.include_domains = ['wikipedia.org'];
-    const response = await fetch(`${TAVILY_API_BASE_URL}/search`, {
+    const response = await fetch(`${baseUrl}/search`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${TAVILY_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         'X-Client-Source': 'chatter-backend',
       },
       body: JSON.stringify(body),
@@ -344,11 +343,12 @@ const initializeProvider = async (session: SearchSession, quota: TavilyQuotaGate
     if (signal?.aborted) throw error;
   }
 
-  if (!TAVILY_API_KEY) return 'Tool error: search service temporarily unavailable.';
+  const tavily = providerRuntime('tavily');
+  if (!tavily.apiKey) return 'Tool error: search service temporarily unavailable.';
   const quotaError = quota?.check();
   if (quotaError) return quotaError;
   try {
-    const data = await fetchTavily(session, signal);
+    const data = await fetchTavily(session, tavily, signal);
     quota?.consume();
     session.provider = 'tavily';
     session.nextPage = 2;

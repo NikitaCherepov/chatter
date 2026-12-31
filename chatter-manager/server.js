@@ -607,9 +607,6 @@ function saveSettings(input) {
   const legacyAiModel = `${input.aiModel ?? previous.aiModel ?? ''}`.trim();
   const proModels = existingProviderModels.proModels;
   const pineconeInput = input.pinecone && typeof input.pinecone === 'object' ? input.pinecone : {};
-  const webSearchInput = input.webSearch && typeof input.webSearch === 'object' ? input.webSearch : {};
-  const webReaderInput = input.webReader && typeof input.webReader === 'object' ? input.webReader : {};
-  const cloudTtsInput = input.cloudTts && typeof input.cloudTts === 'object' ? input.cloudTts : {};
   if (!Array.isArray(input.proModels) && proModels.length === 0 && legacyAiApiKey && legacyAiModel) {
     proModels.push({ id: 'pro-legacy', baseUrl: legacyAiBaseUrl, apiKey: legacyAiApiKey, model: legacyAiModel });
   }
@@ -645,23 +642,6 @@ function saveSettings(input) {
   );
   // Embedding runtime settings live in the backend DB. Legacy env values are
   // read once by the backend and removed after that migration is confirmed.
-  backendEnv.TAVILY_API_BASE_URL = normalizeUrl(
-    webSearchInput.baseUrl ?? backendEnv.TAVILY_API_BASE_URL ?? 'https://api.tavily.com',
-    'Web Search API URL',
-    { allowEmpty: false }
-  );
-  backendEnv.TAVILY_API_KEY = mergeSecret(webSearchInput.apiKey, backendEnv.TAVILY_API_KEY, 'Web Search API key');
-  backendEnv.BROWSERLESS_BASE_URL = normalizeUrl(
-    webReaderInput.baseUrl ?? backendEnv.BROWSERLESS_BASE_URL ?? 'https://production-sfo.browserless.io',
-    'Web Reader API URL',
-    { allowEmpty: false }
-  );
-  backendEnv.BROWSERLESS_TOKEN = mergeSecret(webReaderInput.token, backendEnv.BROWSERLESS_TOKEN, 'Web Reader token');
-  backendEnv.CARTESIA_API_KEY = mergeSecret(cloudTtsInput.apiKey, backendEnv.CARTESIA_API_KEY, 'Cloud TTS API key');
-  backendEnv.CARTESIA_MODEL_ID = validateEnvPart(
-    cloudTtsInput.model ?? backendEnv.CARTESIA_MODEL_ID ?? 'sonic-3.5',
-    'Cloud TTS model'
-  );
   // Image generation settings moved to the backend DB (image_generation_settings
   // in system_settings). Legacy env values are one-time migration input and
   // are removed after the backend confirms the encrypted vault reference.
@@ -2476,21 +2456,6 @@ function readJson(req, limit = MAX_BODY_BYTES) {
   });
 }
 
-function mergeCapability(target, name, descriptor) {
-  target.supportedParameters.add(name);
-  if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor)) return;
-  const current = target.parameters[name] || {};
-  const values = Array.isArray(descriptor.values)
-    ? descriptor.values.filter((value) => ['string', 'number', 'boolean'].includes(typeof value))
-    : [];
-  target.parameters[name] = {
-    type: typeof descriptor.type === 'string' ? descriptor.type : current.type,
-    values: [...new Set([...(current.values || []), ...values])],
-    ...(Number.isFinite(descriptor.min) ? { min: descriptor.min } : {}),
-    ...(Number.isFinite(descriptor.max) ? { max: descriptor.max } : {})
-  };
-}
-
 async function getOpenRouterImageConfig(input = {}) {
   // The stored key lives in the backend DB now; env is only a transition
   // fallback for when the backend is temporarily unreachable.
@@ -2611,105 +2576,6 @@ async function listOpenRouterTranscriptionModels(query, apiKeyId) {
         `${model?.id || ''} ${model?.name || ''} ${model?.description || ''}`.toLowerCase().includes(needle))
     : models;
   return { ...payload, data };
-}
-
-async function getOpenRouterImageCapabilities(input) {
-  const model = `${input.model || ''}`.trim();
-  const modelParts = model.split('/');
-  if (modelParts.length < 2 || modelParts.some((part) => !/^[A-Za-z0-9._:@-]+$/.test(part))) {
-    throw new Error('Use an OpenRouter model slug such as x-ai/grok-imagine-image-quality');
-  }
-  const { apiKey, baseUrl } = await getOpenRouterImageConfig(input);
-
-  const modelPath = modelParts.map(encodeURIComponent).join('/');
-  const response = await fetch(`${baseUrl}/images/models/${modelPath}/endpoints`, {
-    headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
-    signal: AbortSignal.timeout(15000)
-  });
-  if (!response.ok) throw new Error(`OpenRouter model check failed (HTTP ${response.status})`);
-
-  const payload = await response.json();
-  const endpoints = payload?.data?.endpoints || payload?.endpoints || (Array.isArray(payload?.data) ? payload.data : []);
-  if (!Array.isArray(endpoints) || endpoints.length === 0) throw new Error('OpenRouter did not return image endpoints for this model');
-
-  const merged = { supportedParameters: new Set(), parameters: {} };
-  for (const endpoint of endpoints) {
-    const supported = endpoint?.supported_parameters;
-    if (Array.isArray(supported)) {
-      for (const name of supported) if (typeof name === 'string') mergeCapability(merged, name, null);
-    } else if (supported && typeof supported === 'object') {
-      for (const [name, descriptor] of Object.entries(supported)) mergeCapability(merged, name, descriptor);
-    }
-  }
-
-  return {
-    model,
-    endpointCount: endpoints.length,
-    supportedParameters: [...merged.supportedParameters].sort(),
-    parameters: merged.parameters
-  };
-}
-
-const CLOUDFLARE_API_BASE = 'https://api.cloudflare.com/client/v4';
-
-async function getCloudflareImageCredentials() {
-  let savedToken = '';
-  let savedAccountId = '';
-  try {
-    const runtime = await backendInternalRequest('/internal/admin/image-generation/settings');
-    savedToken = `${runtime?.cloudflare?.apiToken || ''}`.trim();
-    savedAccountId = `${runtime?.cloudflare?.accountId || ''}`.trim();
-  } catch {
-    // Backend temporarily unreachable — caller falls back to the input only.
-  }
-  return { savedToken, savedAccountId };
-}
-
-async function getCloudflareImageCapabilities(input) {
-  const model = `${input.model || ''}`.trim();
-  if (!/^@cf\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(model)) {
-    throw new Error('Use a Cloudflare model id such as @cf/black-forest-labs/flux-2-klein-4b');
-  }
-
-  const { savedToken, savedAccountId } = await getCloudflareImageCredentials();
-  const token = `${input.apiKey || ''}`.trim() || savedToken;
-  const accountId = `${input.accountId || ''}`.trim() || savedAccountId;
-  if (!token) throw new Error('Cloudflare API token is required to check the model');
-  if (!accountId) throw new Error('Cloudflare Account ID is required to check the model');
-
-  // Lists the account's available Workers AI models — validates the token,
-  // the account id, and that the account can actually run this model.
-  const response = await fetch(
-    `${CLOUDFLARE_API_BASE}/accounts/${encodeURIComponent(accountId)}/ai/models/search?task=text-to-image&per_page=100`,
-    {
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-      signal: AbortSignal.timeout(15000)
-    }
-  );
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || payload?.success !== true) {
-    const detail = payload?.errors?.[0]?.message ? `: ${payload.errors[0].message}` : '';
-    throw new Error(`Cloudflare model check failed (HTTP ${response.status})${detail}`);
-  }
-
-  const models = Array.isArray(payload?.result) ? payload.result : [];
-  if (!models.some((entry) => `${entry?.name || ''}` === model)) {
-    throw new Error('This Cloudflare model is not available for the account (check the model id)');
-  }
-
-  // Static capability descriptor for the FLUX.2 Klein family; width/height are
-  // derived from aspect_ratio x quality by the backend adapter.
-  return {
-    model,
-    endpointCount: 1,
-    supportedParameters: ['input_references', 'quality'],
-    parameters: {
-      quality: { type: 'enum', values: ['auto', 'low', 'medium', 'high'] },
-      input_references: { type: 'images', max: 4, maxSide: 512 },
-      width: { type: 'integer', min: 256, max: 1920, default: 1024 },
-      height: { type: 'integer', min: 256, max: 1920, default: 768 }
-    }
-  };
 }
 
 function parseCookies(req) {
@@ -2985,6 +2851,13 @@ async function handleRequest(req, res, localControl = false) {
     } catch {
       // Keep safe runtime defaults while backend is temporarily unavailable.
     }
+    await Promise.all(Object.entries({ webSearch: 'tavily', webReader: 'browserless', cloudTts: 'cartesia' }).map(async ([field, provider]) => {
+      try {
+        Object.assign(settings[field], await backendInternalRequest('/internal/admin/' + provider + '/settings'));
+      } catch {
+        // Keep masked defaults if the backend is offline.
+      }
+    }));
     return sendJson(res, 200, settings);
   }
   const chatGptConnectionMatch = pathname.match(/^\/api\/chatgpt\/connections(?:\/(\d+)(?:\/(models|test))?)?$/);
@@ -3668,8 +3541,8 @@ async function handleRequest(req, res, localControl = false) {
       try {
         const runtime = await backendInternalRequest('/internal/admin/image-generation/settings');
         // Never expose stored secrets to the panel.
-        if (runtime?.openrouter) runtime.openrouter.apiKey = '';
-        if (runtime?.cloudflare) runtime.cloudflare.apiToken = '';
+        if (runtime?.openrouter) Object.assign(runtime.openrouter, { hasApiKey: !!runtime.openrouter.apiKey, apiKey: '' });
+        if (runtime?.cloudflare) Object.assign(runtime.cloudflare, { hasApiToken: !!runtime.cloudflare.apiToken, apiToken: '' });
         return sendJson(res, 200, runtime);
       } catch (error) {
         return sendJson(res, 502, { error: error.message || 'image_generation_settings_failed' });
@@ -3682,8 +3555,8 @@ async function handleRequest(req, res, localControl = false) {
           method: 'PUT',
           body: JSON.stringify(body),
         });
-        if (runtime?.openrouter) runtime.openrouter.apiKey = '';
-        if (runtime?.cloudflare) runtime.cloudflare.apiToken = '';
+        if (runtime?.openrouter) Object.assign(runtime.openrouter, { hasApiKey: !!runtime.openrouter.apiKey, apiKey: '' });
+        if (runtime?.cloudflare) Object.assign(runtime.cloudflare, { hasApiToken: !!runtime.cloudflare.apiToken, apiToken: '' });
         return sendJson(res, 200, runtime);
       } catch (error) {
         return sendJson(res, 400, { error: error.message || 'image_generation_settings_save_failed' });
@@ -3700,7 +3573,8 @@ async function handleRequest(req, res, localControl = false) {
     } catch { return sendJson(res, 400, { error: 'decision_request_failed' }); }
   }
 
-  if (['/api/cloud-tts/settings', '/api/elevenlabs-tts/settings'].includes(pathname) && ['GET', 'PUT'].includes(req.method)) {
+  const providerSettings = ['/api/tavily/settings', '/api/browserless/settings', '/api/cartesia/settings'].includes(pathname);
+  if ((providerSettings || ['/api/cloud-tts/settings', '/api/elevenlabs-tts/settings'].includes(pathname)) && ['GET', 'PUT'].includes(req.method)) {
     try {
       const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
       const runtime = await backendInternalRequest(pathname.replace('/api/', '/internal/admin/'), {
@@ -3709,7 +3583,7 @@ async function handleRequest(req, res, localControl = false) {
       });
       return sendJson(res, 200, runtime);
     } catch (error) {
-      return sendJson(res, 502, { error: error.message || 'cloud_tts_settings_failed' });
+      return sendJson(res, (providerSettings && error.status) || 502, { error: error.message || (providerSettings ? 'provider_settings_failed' : 'cloud_tts_settings_failed') });
     }
   }
 
@@ -3990,10 +3864,9 @@ async function handleRequest(req, res, localControl = false) {
   if (req.method === 'POST' && pathname === '/api/image-model/check') {
     const body = await readJson(req);
     try {
-      if (body.provider === 'cloudflare') {
-        return sendJson(res, 200, await getCloudflareImageCapabilities(body));
-      }
-      return sendJson(res, 200, await getOpenRouterImageCapabilities(body));
+      return sendJson(res, 200, await backendInternalRequest('/internal/admin/image-model/check', {
+        method: 'POST', body: JSON.stringify(body), timeoutMs: 20000,
+      }));
     } catch (error) {
       return sendJson(res, 400, { error: error.message || 'image_model_check_failed' });
     }
@@ -4005,6 +3878,14 @@ async function handleRequest(req, res, localControl = false) {
     try {
       input = await readJson(req, 2 * 1024 * 1024);
       await backendInternalRequest('/internal/admin/model-settings', { method: 'PUT', body: JSON.stringify(input) });
+      // Older panels submit these integrations as part of the full configuration.
+      for (const [field, provider] of Object.entries({ webSearch: 'tavily', webReader: 'browserless', cloudTts: 'cartesia' })) {
+        if (!input[field] || typeof input[field] !== 'object') continue;
+        const { baseUrl, model, apiKey, token } = input[field];
+        await backendInternalRequest('/internal/admin/' + provider + '/settings', {
+          method: 'PUT', body: JSON.stringify({ baseUrl, model, apiKey, token }),
+        });
+      }
       saveSettings(input);
     } catch (error) {
       return sendJson(res, 400, { error: error.message || 'invalid_settings' });

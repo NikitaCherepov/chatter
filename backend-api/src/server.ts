@@ -172,7 +172,9 @@ import {
   updateExtractionItem,
 } from './services/document-extractor.js';
 import { resolveAudioFile, saveTtsAudio } from './services/audio-storage.js';
-import { cartesiaStreamingProvider, isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
+import { cartesiaPreviewKey, cartesiaStreamingProvider, isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
+import { getProviderSettings, updateProviderSettings, providerKeyUsage, replaceProviderKey } from './services/provider-settings.js';
+import { checkImageModel } from './services/image-model-check.js';
 import { pcmWave, TtsStreamError, TtsStreams, type TtsProvider } from './services/tts-stream.js';
 import { cloudTtsInput, cloudTtsProvider, getCloudTtsSettings, updateCloudTtsSettings } from './services/cloud-tts.js';
 import { elevenLabsCatalog } from './services/tts-elevenlabs.js';
@@ -3668,7 +3670,7 @@ app.post('/api/v1/tts/generate', async (req: AuthedRequest, res) => {
   }
 });
 
-// Get or generate a voice preview sample (cached per voice_id in DB)
+// A changed Cartesia model or connection must not reuse a previous preview.
 app.get('/api/v1/tts/preview', async (req: AuthedRequest, res) => {
   if (!isCartesiaConfigured()) {
     return res.status(503).json({ error: 'tts_not_configured' });
@@ -3683,7 +3685,8 @@ app.get('/api/v1/tts/preview', async (req: AuthedRequest, res) => {
   if (previewText.length > 200) return res.status(400).json({ error: 'text_too_long' });
 
   // Check cache
-  const cached = db.prepare('SELECT audio_url FROM tts_voice_previews WHERE voice_id = ?').get(voiceId) as { audio_url: string } | undefined;
+  const previewKey = cartesiaPreviewKey(voiceId);
+  const cached = db.prepare('SELECT audio_url FROM tts_voice_previews WHERE voice_id = ?').get(previewKey) as { audio_url: string } | undefined;
   if (cached) {
     return res.json({ audio_url: cached.audio_url });
   }
@@ -3693,7 +3696,7 @@ app.get('/api/v1/tts/preview', async (req: AuthedRequest, res) => {
     const result = await generateTtsAudio(previewText, voiceId, language);
     const saved = await saveTtsAudio(result.audioBuffer, '.mp3');
     const now = Math.floor(Date.now() / 1000);
-    db.prepare('INSERT INTO tts_voice_previews (voice_id, audio_url, language, created_at) VALUES (?, ?, ?, ?)').run(voiceId, saved.url, language, now);
+    db.prepare('INSERT INTO tts_voice_previews (voice_id, audio_url, language, created_at) VALUES (?, ?, ?, ?)').run(previewKey, saved.url, language, now);
     return res.json({ audio_url: saved.url });
   } catch (err: any) {
     console.error('[tts/preview] error:', err.message);
@@ -5759,6 +5762,13 @@ function panelImageSettings(settings: ReturnType<typeof getImageGenerationSettin
   };
 }
 
+panel.post('/image-model/check', async (req, res) => {
+  try { return res.json(await checkImageModel(req.body)); }
+  catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : 'image_model_check_failed' });
+  }
+});
+
 panel.get('/image-generation/settings', (_req, res) => {
   return res.json(panelImageSettings(getImageGenerationSettings()));
 });
@@ -5896,6 +5906,17 @@ panel.post('/vector-memory/migrate-to-qdrant', async (_req, res) => {
     return res.status(400).json({ error: err?.message || 'vector_memory_migration_failed' });
   }
 });
+
+for (const provider of ['tavily', 'browserless', 'cartesia'] as const) {
+  const endpoint = '/' + provider + '/settings';
+  panel.get(endpoint, (_req, res) => res.json(getProviderSettings(provider)));
+  panel.put(endpoint, (req, res) => {
+    try { return res.json(updateProviderSettings(provider, req.body)); }
+    catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_provider_settings' });
+    }
+  });
+}
 
 panel.get('/web-search/runtime', (_req, res) => {
   return res.json(getWebSearchRuntimeSettings());
@@ -6406,6 +6427,7 @@ function apiKeyUsage(keyId: number) {
     ...getImageGenerationApiKeyUsage(keyId),
     ...getVectorMemoryApiKeyUsage(keyId),
     ...decisionKeyUsage(keyId),
+    ...providerKeyUsage(keyId),
     ...getTranscriptionApiKeyUsage(keyId),
     ...(getCloudTtsSettings().apiKeyId === keyId ? ['OpenRouter TTS'] : []),
     ...(getCloudTtsSettings('elevenlabs').apiKeyId === keyId ? ['ElevenLabs TTS'] : []),
@@ -6456,6 +6478,7 @@ panel.delete('/api-keys/:id', async (req, res) => {
       replaceImageGenerationApiKeyReference(keyId, replacementIdNum);
       replaceVectorMemoryApiKeyReference(keyId, replacementIdNum);
       replaceDecisionKey(keyId, replacementIdNum);
+      replaceProviderKey(keyId, replacementIdNum);
       replaceTranscriptionApiKeyReference(keyId, replacementIdNum);
       if (getCloudTtsSettings().apiKeyId === keyId) updateCloudTtsSettings({ apiKeyId: replacementIdNum });
       if (getCloudTtsSettings('elevenlabs').apiKeyId === keyId) updateCloudTtsSettings({ apiKeyId: replacementIdNum }, 'elevenlabs');

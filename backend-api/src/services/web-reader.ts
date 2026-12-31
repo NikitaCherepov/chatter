@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { providerRuntime } from './provider-settings.js';
 import { isPromptInjectionProtectionEnabled } from './prompt-injection-protection.js';
 import { sendIpcToDesktop } from '../ws-clients.js';
 import {
@@ -8,9 +9,6 @@ import {
   type WebReaderProvider,
 } from './web-reader-runtime.js';
 
-// Используем базовый урл. Если в .env ничего нет, берем рабочий production-sfo
-const BROWSERLESS_BASE_URL = (process.env.BROWSERLESS_BASE_URL || 'https://production-sfo.browserless.io').trim().replace(/\/$/, '');
-const BROWSERLESS_TOKEN = (process.env.BROWSERLESS_TOKEN || '').trim();
 const WEB_READER_CHUNK_SIZE = 15_000;
 const WEB_READER_MAX_TEXT = 120_000;
 const WEB_READER_SESSION_TTL_MS = 10 * 60_000;
@@ -80,6 +78,7 @@ type WebPageImage = {
 
 type WebPageDocument = {
   provider: WebReaderProvider;
+  browserlessScope?: string;
   requestedUrl: string;
   title: string;
   url: string;
@@ -133,10 +132,16 @@ const sameScope = (session: WebReaderSession, options: WebReaderOptions) => (
   session.userId === options.userId && session.chatId === options.chatId
 );
 
+function browserlessScope({ baseUrl, apiKeyId }: ReturnType<typeof providerRuntime>) {
+  return JSON.stringify([baseUrl, apiKeyId]);
+}
+
 const findCachedSession = (requestedUrl: string, options: WebReaderOptions): [string, WebReaderSession] | null => {
   for (const entry of Array.from(webReaderSessions.entries()).reverse()) {
     const [, session] = entry;
-    if (session.document.requestedUrl === requestedUrl && sameScope(session, options)) return entry;
+    if (session.document.requestedUrl !== requestedUrl || !sameScope(session, options)) continue;
+    if (session.document.provider === 'browserless' && session.document.browserlessScope !== browserlessScope(providerRuntime('browserless'))) continue;
+    return entry;
   }
   return null;
 };
@@ -280,14 +285,15 @@ const getCleanTextFromBrowserless = async (
   signal?: AbortSignal,
   quota?: WebReaderQuotaGate,
 ): Promise<WebPageDocument> => {
-  if (!BROWSERLESS_TOKEN) {
+  const settings = providerRuntime('browserless');
+  if (!settings.apiKey) {
     recordWebReaderStat('browserless', 'failure', 0, 'browserless_token_missing');
     throw new Error('browserless_token_missing');
   }
   const quotaError = quota?.check();
   if (quotaError) throw new Error(quotaError);
 
-  const endpoint = `${BROWSERLESS_BASE_URL}/stealth/bql?token=${encodeURIComponent(BROWSERLESS_TOKEN)}&blockConsentModals=true&timeout=${BROWSERLESS_TIMEOUT_MS}`;
+  const endpoint = `${settings.baseUrl}/stealth/bql?token=${encodeURIComponent(settings.apiKey)}&blockConsentModals=true&timeout=${BROWSERLESS_TIMEOUT_MS}`;
   const query = `
     mutation ScrapeTarget($target: String!, $extractor: String!) {
       goto(url: $target, waitUntil: domContentLoaded) { status }
@@ -298,6 +304,7 @@ const getCleanTextFromBrowserless = async (
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         query,
@@ -324,6 +331,7 @@ const getCleanTextFromBrowserless = async (
     }
     const document: WebPageDocument = {
       provider: 'browserless',
+      browserlessScope: browserlessScope(settings),
       requestedUrl: url,
       title: `${extracted.title || ''}`.trim(),
       url: `${extracted.url || url}`.trim(),

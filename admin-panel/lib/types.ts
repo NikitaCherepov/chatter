@@ -68,6 +68,7 @@ export type PineconeSettings = {
 };
 
 export type WebSearchSettings = {
+  apiKeyId?: number | null;
   enabled: boolean;
   searxngEnabled: boolean;
   engines: Record<'google' | 'brave' | 'duckduckgo' | 'startpage' | 'wikipedia', boolean>;
@@ -77,6 +78,7 @@ export type WebSearchSettings = {
 };
 
 export type WebReaderSettings = {
+  apiKeyId?: number | null;
   enabled: boolean;
   desktopEnabled: boolean;
   browserlessEnabled: boolean;
@@ -86,6 +88,7 @@ export type WebReaderSettings = {
 };
 
 export type CloudTtsSettings = {
+  apiKeyId?: number | null;
   apiKey: string;
   hasApiKey: boolean;
   model: string;

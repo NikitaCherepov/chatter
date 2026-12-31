@@ -29,6 +29,18 @@ test('models save uses the existing internal auth proxy and never restarts servi
   assert.equal(calls[0].url, '/internal/admin/model-settings');
   assert.equal(calls[0].options.method, 'PUT');
 });
+test('provider saves and image checks reach the backend without applying server configuration', async () => {
+  const { ctx, res, calls } = fixture();
+  ctx.backendInternalRequest = async (url, options) => { calls.push({ url, options }); return {}; };
+  for (const [method, path] of [['PUT', 'tavily/settings'], ['PUT', 'browserless/settings'], ['PUT', 'cartesia/settings'], ['POST', 'image-model/check']]) {
+    await ctx.handleRequest({ method, url: '/api/' + path }, res);
+    assert.equal(res.status, 200);
+    assert.equal(calls.length, 1);
+    const call = calls.pop();
+    assert.equal(call.url, '/internal/admin/' + path);
+    assert.equal(call.options.method, method);
+  }
+});
 test('settings response replaces stale env models with the DB catalog', async () => {
   const { ctx, res } = fixture();
   await ctx.handleRequest({ method: 'GET', url: '/api/settings' }, res);

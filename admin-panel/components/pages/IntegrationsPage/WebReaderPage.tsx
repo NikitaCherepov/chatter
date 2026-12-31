@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WebReaderSettings } from '../../../lib/types';
 import { api } from '../../../lib/api';
@@ -6,6 +6,7 @@ import { FormField } from '../../ui/FormField/FormField';
 import { Toggle } from '../../ui/Toggle/Toggle';
 import { IntegrationDetailPage } from './IntegrationDetailPage';
 import { IntegrationSecretField } from './IntegrationSecretField';
+import { useIntegrationDraft } from './useIntegrationDraft';
 import styles from './IntegrationsPage.module.css';
 
 type RuntimePatch = Partial<Pick<WebReaderSettings, 'enabled' | 'desktopEnabled' | 'browserlessEnabled'>>;
@@ -48,24 +49,19 @@ const emptyStat = (provider: ReaderProvider): ReaderStat => ({
 });
 
 export function WebReaderPage({
-  local,
-  settings,
+  onDirtyChange,
+  settings: savedSettings,
   onChange,
-  saving,
-  saveState,
   onBack,
-  onSave,
 }: {
-  local: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   settings: WebReaderSettings;
   onChange: (patch: Partial<WebReaderSettings>) => void;
-  saving: boolean;
-  saveState: string;
   onBack: () => void;
-  onSave: (event: FormEvent) => void;
 }) {
   const { t } = useTranslation();
   const [runtimeSaving, setRuntimeSaving] = useState(false);
+  const { settings, draft, patch, form, dirty } = useIntegrationDraft('browserless', savedSettings, onChange, onDirtyChange, runtimeSaving);
   const [runtimeError, setRuntimeError] = useState('');
   const [stats, setStats] = useState<ReaderStat[]>([]);
   const [statsLoading, setStatsLoading] = useState(true);
@@ -116,11 +112,8 @@ export function WebReaderPage({
     <IntegrationDetailPage
       title="Web Reader"
       description={t('integrations.webReader.pageDescription')}
-      saving={saving}
-      saveState={saveState}
-      onBack={onBack}
-      showSave={!local}
-      onSave={local ? event => event.preventDefault() : onSave}
+      {...form}
+      onBack={() => { if (!form.saving && (!dirty || window.confirm(t('integrations.secretField.discard')))) onBack(); }}
     >
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
@@ -165,23 +158,22 @@ export function WebReaderPage({
             label={t('integrations.webReader.browserlessEnabled')}
             disabled={runtimeSaving || !settings.enabled}
           />
-          {!local && <>
-            <FormField label={t('integrations.webReader.apiUrlLabel')}>
-              <input
-                type="url"
-                value={settings.baseUrl}
-                onChange={(event) => onChange({ baseUrl: event.target.value })}
-                required={settings.browserlessEnabled}
-              />
-            </FormField>
-            <IntegrationSecretField
-              label={t('integrations.webReader.apiKeyLabel')}
-              value={settings.token}
-              configured={settings.hasToken}
-              onChange={(token) => onChange({ token })}
+          <FormField label={t('integrations.webReader.apiUrlLabel')}>
+            <input
+              type="url"
+              value={settings.baseUrl}
+              onChange={(event) => patch({ baseUrl: event.target.value })}
               required={settings.browserlessEnabled}
             />
-          </>}
+          </FormField>
+          <IntegrationSecretField
+            label={t('integrations.webReader.apiKeyLabel')}
+            value={settings.token}
+            configured={settings.hasToken}
+            apiKeyId={settings.apiKeyId}
+            unlink={draft.apiKeyId === null}
+            onChange={(token, apiKeyId) => patch({ token, apiKeyId })}
+          />
         </div>
       </section>
 

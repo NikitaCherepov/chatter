@@ -8,6 +8,7 @@ import { IntegrationDetailPage } from './IntegrationDetailPage';
 import { IntegrationSecretField } from './IntegrationSecretField';
 import { usePanelDirty } from '../../../lib/hooks/usePanelDirty';
 import { useTranslation } from 'react-i18next';
+import { useIntegrationDraft } from './useIntegrationDraft';
 import styles from './IntegrationsPage.module.css';
 
 const CUSTOM_MODEL = '__custom__';
@@ -36,33 +37,26 @@ type SpeechModel = CatalogItem & { voices: string[] };
 type ElevenLabsCatalog = { models: CatalogItem[]; voices: CatalogItem[]; errors?: { models?: string; voices?: string } };
 
 export function CloudTtsPage({
-  local, onDirtyChange,
-  settings,
-  onChange,
-  saving,
-  saveState,
-  onBack,
-  onSave,
+  onDirtyChange, settings: savedSettings, onChange, onBack,
 }: {
-  local: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   settings: CloudTtsSettings;
   onChange: (patch: Partial<CloudTtsSettings>) => void;
-  saving: boolean;
-  saveState: string;
   onBack: () => void;
-  onSave: (event: FormEvent) => void;
 }) {
   const { t } = useTranslation();
-  const [provider, setProvider] = useState(local ? 'openrouter' : 'cartesia');
+  const [provider, setProvider] = useState('cartesia');
+  const { settings, draft, patch, form, dirty } = useIntegrationDraft('cartesia', savedSettings, onChange,
+    provider === 'cartesia' ? onDirtyChange : undefined);
+  const canLeave = () => !form.saving && (!dirty || window.confirm(t('integrations.secretField.discard')));
   const providerSelect = (
     <FormField label={t('integrations.cloudTts.provider')}>
       <Select
         value={provider}
         onChange={setProvider}
-        disabled={saving}
+        disabled={form.saving}
         options={[
-          ...(local ? [] : [{ value: 'cartesia', label: 'Cartesia' }]),
+          { value: 'cartesia', label: 'Cartesia' },
           { value: 'openrouter', label: 'OpenRouter' },
           { value: 'elevenlabs', label: 'ElevenLabs' },
         ]}
@@ -77,10 +71,8 @@ export function CloudTtsPage({
     <IntegrationDetailPage
       title="Cloud TTS"
       description={t('integrations.cloudTts.pageDescription')}
-      saving={saving}
-      saveState={saveState}
-      onBack={onBack}
-      onSave={onSave}
+      {...form}
+      onBack={() => { if (canLeave()) onBack(); }}
     >
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
@@ -93,12 +85,14 @@ export function CloudTtsPage({
             label={t('integrations.cloudTts.apiKeyLabel')}
             value={settings.apiKey}
             configured={settings.hasApiKey}
-            onChange={(apiKey) => onChange({ apiKey })}
+            apiKeyId={settings.apiKeyId}
+            unlink={draft.apiKeyId === null}
+            onChange={(apiKey, apiKeyId) => patch({ apiKey, apiKeyId })}
           />
           <FormField label={t('integrations.cloudTts.modelLabel')}>
             <input
               value={settings.model}
-              onChange={(event) => onChange({ model: event.target.value })}
+              onChange={(event) => patch({ model: event.target.value })}
               placeholder="sonic-3.5"
               required
             />

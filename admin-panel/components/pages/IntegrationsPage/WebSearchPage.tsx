@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../lib/api';
 import type { WebSearchSettings } from '../../../lib/types';
@@ -6,6 +6,7 @@ import { FormField } from '../../ui/FormField/FormField';
 import { Toggle } from '../../ui/Toggle/Toggle';
 import { IntegrationDetailPage } from './IntegrationDetailPage';
 import { IntegrationSecretField } from './IntegrationSecretField';
+import { useIntegrationDraft } from './useIntegrationDraft';
 import styles from './IntegrationsPage.module.css';
 
 type SearchEngine = keyof WebSearchSettings['engines'];
@@ -53,24 +54,19 @@ const emptyStat = (provider: SearchStat['provider'], engine = ''): SearchStat =>
 });
 
 export function WebSearchPage({
-  local,
-  settings,
+  onDirtyChange,
+  settings: savedSettings,
   onChange,
-  saving,
-  saveState,
   onBack,
-  onSave,
 }: {
-  local: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   settings: WebSearchSettings;
   onChange: (patch: Partial<WebSearchSettings>) => void;
-  saving: boolean;
-  saveState: string;
   onBack: () => void;
-  onSave: (event: FormEvent) => void;
 }) {
   const { t } = useTranslation();
   const [runtimeSaving, setRuntimeSaving] = useState(false);
+  const { settings, draft, patch, form, dirty } = useIntegrationDraft('tavily', savedSettings, onChange, onDirtyChange, runtimeSaving);
   const [runtimeError, setRuntimeError] = useState('');
   const [stats, setStats] = useState<SearchStats>({ providers: [], engines: [] });
   const [statsLoading, setStatsLoading] = useState(true);
@@ -121,11 +117,8 @@ export function WebSearchPage({
     <IntegrationDetailPage
       title="Web Search"
       description={t('integrations.webSearch.pageDescription')}
-      saving={saving}
-      saveState={saveState}
-      onBack={onBack}
-      showSave={!local}
-      onSave={local ? event => event.preventDefault() : onSave}
+      {...form}
+      onBack={() => { if (!form.saving && (!dirty || window.confirm(t('integrations.secretField.discard')))) onBack(); }}
     >
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
@@ -169,7 +162,7 @@ export function WebSearchPage({
         </div>
       </section>
 
-      {!local && <section className={styles.fieldSection}>
+      <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
           <h3>Tavily</h3>
           <p>{t('integrations.webSearch.sectionIntro')}</p>
@@ -179,7 +172,7 @@ export function WebSearchPage({
             <input
               type="url"
               value={settings.baseUrl}
-              onChange={(event) => onChange({ baseUrl: event.target.value })}
+              onChange={(event) => patch({ baseUrl: event.target.value })}
               required
             />
           </FormField>
@@ -187,10 +180,12 @@ export function WebSearchPage({
             label={t('integrations.webSearch.apiKeyLabel')}
             value={settings.apiKey}
             configured={settings.hasApiKey}
-            onChange={(apiKey) => onChange({ apiKey })}
+            apiKeyId={settings.apiKeyId}
+            unlink={draft.apiKeyId === null}
+            onChange={(apiKey, apiKeyId) => patch({ apiKey, apiKeyId })}
           />
         </div>
-      </section>}
+      </section>
 
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>

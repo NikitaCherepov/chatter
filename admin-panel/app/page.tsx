@@ -115,12 +115,11 @@ export default function Home() {
     const session = current ?? await api<PanelSession>('/api/session', { signal });
     const available = session.sections?.filter(id => ADMIN_SECTIONS.has(id));
     if (available && !available.length) throw new Error('no_admin_sections');
-    const [loadedSettings, status, webSearch, webReader, imageGeneration] = await Promise.all([
+    const [loadedSettings, status, webSearch, webReader] = await Promise.all([
       api<Settings>(available ? '/api/model-settings' : '/api/settings', { signal }),
       available ? [] : refreshServices(signal),
       available && api<Settings['webSearch']>('/api/web-search/runtime', { signal }),
       available && api<Settings['webReader']>('/api/web-reader/runtime', { signal }),
-      available && api<Settings['imageGeneration']>('/api/image-generation/settings', { signal }),
     ]);
     setSessionInfo({ ...session, sections: available });
     if (available) setSection(prev => available.includes(prev) ? prev : available[0]);
@@ -131,7 +130,6 @@ export default function Home() {
       ...loadedSettings,
       ...(webSearch && { webSearch: { ...emptySettings.webSearch, ...webSearch } }),
       ...(webReader && { webReader: { ...emptySettings.webReader, ...webReader } }),
-      ...(imageGeneration && { imageGeneration }),
       telegramEnabled: isRunning('telegram-bot'),
       notesEnabled: isRunning('webapp-notes'),
     };
@@ -242,7 +240,9 @@ export default function Home() {
       finally { setSaving(false); }
       return;
     }
-    pendingSettingsRef.current = { ...settings, billingDrafts: undefined, telegramToken, voiceToken };
+    // Providers save independently. A later service restart must not replay old credentials or model choices.
+    const { webSearch, webReader, cloudTts, imageGeneration, billingDrafts, ...services } = settings;
+    pendingSettingsRef.current = { ...services, telegramToken, voiceToken };
     await settingsRestart.show();
   }
 
