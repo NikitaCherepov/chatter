@@ -382,6 +382,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('asr:configure-warmup', settings),
   prewarmSpeechRecognition: (engine: import('./speech-models').SpeechModelId) => ipcRenderer.invoke('asr:prewarm', engine),
   speechModelStatus: () => ipcRenderer.invoke('speech-models:status'),
+  localModelPackageStatus: () => ipcRenderer.invoke('local-models:status'),
+  localModelPackageAction: (id: import('./local-model-packages').LocalModelPackageId, action: import('./model-packages').ModelPackageAction) =>
+    ipcRenderer.invoke('local-models:change', id, action),
   speechModelAction: (id: import('./speech-models').OptionalSpeechModel, action: import('./speech-models').SpeechModelAction) =>
     ipcRenderer.invoke('speech-models:change', id, action),
   streamWhisper: (id: string, op: string, language?: string, data?: ArrayBuffer, engine?: string) =>

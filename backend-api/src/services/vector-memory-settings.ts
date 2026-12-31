@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import { db } from '../db.js';
 import { getEncryptionKey } from '../utils/encryption.js';
+import { desktopModelsEnabled, desktopModelInstalled } from './desktop-models.js';
+import { desktopEmbedding, requireDesktopEmbedding } from './vector-memory-desktop.js';
 
-export type VectorMemoryProvider = 'openrouter' | 'custom';
+export type VectorMemoryProvider = 'openrouter' | 'custom' | 'local';
 export type VectorMemoryRerankingSettings = {
   enabled: boolean;
-  provider: VectorMemoryProvider;
+  provider: Exclude<VectorMemoryProvider, 'local'>;
   baseUrl: string;
   model: string;
   openrouterProviderSlug: string | null;
@@ -187,6 +189,14 @@ const seedFromEnv = (): VectorMemorySettings => {
 
 const normalizeSettings = (value: unknown, fallback: VectorMemorySettings): VectorMemorySettings => {
   const source = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  if (source.provider === 'local') {
+    return {
+      storage: 'qdrant',
+      ...desktopEmbedding,
+      activeCollection: normalizeCollectionName(source.activeCollection || fallback.activeCollection),
+      reranking: normalizeReranking(source.reranking, fallback.reranking),
+    };
+  }
   const provider: VectorMemoryProvider = source.provider === 'openrouter' ? 'openrouter' : 'custom';
   return {
     storage: 'qdrant',
@@ -293,11 +303,28 @@ export const getVectorMemorySettings = (): VectorMemoryPublicSettings => {
   };
 };
 
+export const withDesktopEmbeddingStatus = async (settings: VectorMemoryPublicSettings) =>
+  desktopModelsEnabled() ? { ...settings, localModelInstalled: await desktopModelInstalled(desktopEmbedding.model) } : settings;
+
+export const isVectorMemoryReady = async () => {
+  if (!desktopModelsEnabled()) return isVectorMemoryConfigured();
+  try {
+    const settings = readSettings();
+    return settings.provider === 'local'
+      ? await desktopModelInstalled(desktopEmbedding.model)
+      : remoteEmbeddingConfigured(settings);
+  } catch {
+    return false;
+  }
+};
+
+const remoteEmbeddingConfigured = (settings: VectorMemorySettings) =>
+  Boolean(settings.baseUrl.trim() && settings.model.trim() && readSecret(settings.apiKeyId)?.trim());
+
 // Configuration readiness only: no provider requests and no secret exposure.
 export const isVectorMemoryConfigured = (): boolean => {
   try {
-    const settings = readSettings();
-    return Boolean(settings.baseUrl.trim() && settings.model.trim() && readSecret(settings.apiKeyId)?.trim());
+    return remoteEmbeddingConfigured(readSettings());
   } catch {
     return false;
   }
@@ -340,10 +367,13 @@ export const updateVectorMemorySettings = (patch: unknown): VectorMemoryPublicSe
       throw new Error('bad_reranking_result_limit');
     }
   }
+  const local = ('provider' in source ? source.provider : current.provider) === 'local';
+  if (local) requireDesktopEmbedding(source.model ?? current.model);
+  if (local !== (current.provider === 'local')) throw new Error('embedding_migration_required');
   const next = normalizeSettings({
     ...current,
     ...source,
-    apiKeyId: 'apiKeyId' in source ? requireApiKeyId(source.apiKeyId) : current.apiKeyId,
+    apiKeyId: local ? null : 'apiKeyId' in source ? requireApiKeyId(source.apiKeyId) : current.apiKeyId,
     reranking: {
       ...current.reranking,
       ...rerankingPatch,
@@ -352,7 +382,7 @@ export const updateVectorMemorySettings = (patch: unknown): VectorMemoryPublicSe
         : current.reranking.apiKeyId,
     },
   }, current);
-  if (!next.baseUrl || !next.model || !next.apiKeyId) throw new Error('embedding_configuration_required');
+  if (!local && (!next.baseUrl || !next.model || !next.apiKeyId)) throw new Error('embedding_configuration_required');
   if (
     next.activeCollection !== current.activeCollection
     || next.model !== current.model

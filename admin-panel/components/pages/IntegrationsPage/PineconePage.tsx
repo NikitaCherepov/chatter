@@ -18,7 +18,8 @@ import styles from './IntegrationsPage.module.css';
 
 type RuntimeSettings = {
   storage: 'qdrant';
-  provider: 'openrouter' | 'custom';
+  provider: 'openrouter' | 'custom' | 'local';
+  localModelInstalled?: boolean;
   baseUrl: string;
   model: string;
   openrouterProviderSlug: string | null;
@@ -42,7 +43,7 @@ type RuntimeSettings = {
 
 type Collection = {
   collectionName: string;
-  provider: 'openrouter' | 'custom';
+  provider: RuntimeSettings['provider'];
   baseUrl: string;
   model: string;
   openrouterProviderSlug: string | null;
@@ -111,7 +112,10 @@ export function PineconePage({ onBack, onDirtyChange }: {
     { value: '__create__', label: t('security.apiKeyCreateNew') },
   ], [apiKeys, t]);
 
-  const modelChanged = Boolean(runtime && draft && runtime.model !== draft.model);
+  const local = draft?.provider === 'local';
+  const modelChanged = Boolean(runtime && draft && (
+    runtime.model !== draft.model || (runtime.provider === 'local') !== local
+  ));
   const settingsChanged = Boolean(runtime && draft && (
     runtime.provider !== draft.provider
     || runtime.baseUrl !== draft.baseUrl
@@ -320,6 +324,27 @@ export function PineconePage({ onBack, onDirtyChange }: {
     );
   };
 
+  const missingCredentials = !local && (!draft.baseUrl.trim() || !draft.model.trim() || !draft.apiKeyId);
+  const localLabel = 'Multilingual E5 Small' + (draft.localModelInstalled ? '' : ' · ' + t('overview.updateStatus.unavailable'));
+  const selectProvider = (provider: RuntimeSettings['provider']) => {
+    if (provider === 'local') {
+      setDraft({ ...draft, provider, model: 'e5-small', baseUrl: '', apiKeyId: null,
+        openrouterProviderSlug: null, inputPricePerMillion: 0 });
+      return;
+    }
+    if (local) {
+      const previous = runtime?.provider === provider ? runtime
+        : collections.find(c => c.status === 'backup' && c.provider === provider && c.apiKeyId);
+      setDraft({ ...draft, provider, baseUrl: previous?.baseUrl ?? (provider === 'openrouter' ? OPENROUTER_URL : ''),
+        model: previous?.model ?? '', apiKeyId: previous?.apiKeyId ?? null,
+        openrouterProviderSlug: previous?.openrouterProviderSlug ?? null,
+        inputPricePerMillion: previous?.inputPricePerMillion ?? null });
+      return;
+    }
+    setDraft({ ...draft, provider, ...(provider === 'openrouter' ? { baseUrl: OPENROUTER_URL }
+      : { openrouterProviderSlug: null, inputPricePerMillion: null }) });
+  };
+
   return (
     <IntegrationDetailPage
       title={t('integrations.items.pinecone.name')}
@@ -330,7 +355,7 @@ export function PineconePage({ onBack, onDirtyChange }: {
       onSave={saveSettings}
       saveActionLabel={t('common.save')}
       saveSavingLabel={t('common.savingChanges')}
-      saveDisabled={busy || modelChanged || !settingsChanged || !draft.baseUrl.trim() || !draft.model.trim() || !draft.apiKeyId
+      saveDisabled={busy || modelChanged || !settingsChanged || missingCredentials
         || (draft.reranking.enabled && (!draft.reranking.baseUrl.trim() || !draft.reranking.model.trim() || !draft.reranking.apiKeyId))}
     >
       <section className={styles.fieldSection}>
@@ -342,20 +367,16 @@ export function PineconePage({ onBack, onDirtyChange }: {
           <FormField label={t('integrations.pinecone.embedding.providerLabel')}>
             <Select
               value={draft.provider}
-              onChange={value => setDraft({
-                ...draft,
-                provider: value as RuntimeSettings['provider'],
-                ...(value === 'openrouter' ? { baseUrl: OPENROUTER_URL } : {}),
-                ...(value === 'custom'
-                  ? { openrouterProviderSlug: null, inputPricePerMillion: null }
-                  : {}),
-              })}
+              onChange={value => selectProvider(value as RuntimeSettings['provider'])}
               options={[
+                ...(draft.localModelInstalled !== undefined || local
+                  ? [{ value: 'local', label: localLabel, disabled: !draft.localModelInstalled }] : []),
                 { value: 'openrouter', label: 'OpenRouter' },
                 { value: 'custom', label: t('models.billing.customProvider') },
               ]}
             />
           </FormField>
+          {!local && <>
           <FormField label={t('integrations.pinecone.embedding.apiUrlLabel')}>
             <Input
               type="url"
@@ -426,11 +447,12 @@ export function PineconePage({ onBack, onDirtyChange }: {
               placeholder="—"
             />
           </FormField>
+          </>}
           {modelChanged && (
             <button
               type="button"
               className={styles.checkButton}
-              disabled={busy || !draft.baseUrl.trim() || !draft.model.trim() || !draft.apiKeyId}
+              disabled={busy || missingCredentials || (local && !draft.localModelInstalled)}
               onClick={() => setPending({ type: 'migrate' })}
             >
               {t('integrations.pinecone.embedding.migrateAction')}
@@ -605,7 +627,7 @@ export function PineconePage({ onBack, onDirtyChange }: {
               {collection.error && <span className={styles.checkError}>{collection.error}</span>}
               {collection.status === 'backup' && (
                 <div className={styles.collectionActions}>
-                  <button type="button" className="buttonSecondary" disabled={busy} onClick={() => setPending({ type: 'activate', collection })}>
+                  <button type="button" className="buttonSecondary" disabled={busy || (collection.provider === 'local' && !draft.localModelInstalled)} onClick={() => setPending({ type: 'activate', collection })}>
                     {t('integrations.pinecone.collections.rollbackAction')}
                   </button>
                   <button type="button" className="buttonDanger" disabled={busy} onClick={() => setPending({ type: 'delete', collection })}>

@@ -36,6 +36,7 @@
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@echogarden/espeak-ng-emscripten": "0.3.5",
+    "@huggingface/tokenizers": "0.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@nut-tree-fork/nut-js": "^4.2.6",
     "@pipedog/espeak-ng": "0.11.0",

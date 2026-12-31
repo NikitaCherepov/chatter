@@ -5,6 +5,7 @@ import { db } from '../db.js';
 import { averageMemoryVectors } from './memory-map-vectors.js';
 import { getMemoryRecordPage, parseMemoryPage } from './memory-record-pages.js';
 import { resolveAccountId } from './accounts.js';
+import { embedOnDesktop } from './vector-memory-desktop.js';
 import { getVectorMemoryRuntimeSettings, getVectorMemoryStorage } from './vector-memory-settings.js';
 import { beginVectorMemoryWrite, isVectorMemoryMigrationRunning } from './vector-memory-reembedding.js';
 import { chargeTokens } from './token-quota.js';
@@ -263,6 +264,12 @@ const createEmbeddings = async (
   chargeContext?: EmbeddingChargeContext,
   signal?: AbortSignal,
 ) => {
+  if (settings.provider === 'local') {
+    const vectors = typeof input === 'string'
+      ? await embedOnDesktop([input], 'query', signal)
+      : await embedOnDesktop(input, 'passage', signal);
+    return { data: vectors.map(embedding => ({ embedding })), usage: { total_tokens: 0 } };
+  }
   const response = await getOpenAIClient(settings).embeddings.create({
     model: settings.model,
     input,

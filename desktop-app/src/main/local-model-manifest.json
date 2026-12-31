@@ -1,0 +1,59 @@
+{
+  "d3-edge": {
+    "directory": "d3-edge-e59a4bd7-b13876",
+    "url": "https://huggingface.co/ggml-org/vllm-d3-edge-GGUF/resolve/e59a4bd76e00c243e08f01182f55fd1893142d95/",
+    "bytes": 834076534,
+    "runtime": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13876/llama-b13876-bin-win-cpu-x64.zip",
+      "bytes": 27844054,
+      "sha256": "f9ee04668118a060b0241e739dcd237df5a3deb3b9b4a1397f13be7da133c01e",
+      "extractOnlyListed": true,
+      "files": {
+        "ggml-base.dll": 892416,
+        "ggml-cpu-alderlake.dll": 1546752,
+        "ggml-cpu-cannonlake.dll": 1784320,
+        "ggml-cpu-cascadelake.dll": 1752064,
+        "ggml-cpu-cooperlake.dll": 1761280,
+        "ggml-cpu-haswell.dll": 1555456,
+        "ggml-cpu-icelake.dll": 1762816,
+        "ggml-cpu-ivybridge.dll": 1421824,
+        "ggml-cpu-piledriver.dll": 1416704,
+        "ggml-cpu-sandybridge.dll": 1393152,
+        "ggml-cpu-sapphirerapids.dll": 2041344,
+        "ggml-cpu-skylakex.dll": 1776128,
+        "ggml-cpu-sse42.dll": 1015808,
+        "ggml-cpu-x64.dll": 1003008,
+        "ggml-cpu-zen4.dll": 1772032,
+        "ggml.dll": 78848,
+        "libomp.dll": 856064,
+        "LICENSE-LLVM-OpenMP": 19741,
+        "llama-common.dll": 9008128,
+        "llama-server-impl.dll": 10618368,
+        "llama-server.exe": 10240,
+        "llama.dll": 4796928,
+        "mtmd.dll": 3543552
+      }
+    },
+    "files": {
+      "vllm-d3-edge-Q8_0.gguf": 806232480
+    },
+    "fileHashes": {
+      "vllm-d3-edge-Q8_0.gguf": "bdffd3a44a2535d8672d3ca7cf110c61bf1fe95788a3d249f18b3310cc0f85cd"
+    }
+  },
+  "e5-small": {
+    "directory": "e5-small-761b726d",
+    "url": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/",
+    "bytes": 135391358,
+    "files": {
+      "onnx/model_quantized.onnx": 118308185,
+      "tokenizer.json": 17082730,
+      "tokenizer_config.json": 443
+    },
+    "fileHashes": {
+      "onnx/model_quantized.onnx": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+      "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+      "tokenizer_config.json": "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b"
+    }
+  }
+}

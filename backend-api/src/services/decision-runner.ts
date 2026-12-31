@@ -1,5 +1,6 @@
 import { buildDecisionRequest, parseDecisionResponse, decisionUsage } from './decision-provider-adapter.js';
-import { getDecisionSettings, type DecisionSettings } from './decision-settings.js';
+import { decisionRuntimeSettings, type DecisionSettings } from './decision-settings.js';
+import { desktopModel } from './desktop-models.js';
 import { modelApiKey } from './model-settings.js';
 import { getUserById } from './chats.js';
 import { checkQuota, chargeTokens } from './token-quota.js';
@@ -24,9 +25,10 @@ export async function runDecision(
   },
   dependencies: { fetch?: typeof fetch; settings?: DecisionSettings } = {},
 ): Promise<DecisionResult> {
-  const settings = dependencies.settings ?? getDecisionSettings();
-  const secret = modelApiKey(settings.apiKeyId);
-  if (!settings.enabled || !secret) throw new Error('decision_unavailable');
+  const settings = decisionRuntimeSettings(dependencies.settings);
+  const local = settings.source === 'local';
+  const secret = local ? '' : modelApiKey(settings.apiKeyId);
+  if (!settings.enabled || (!local && !secret)) throw new Error('decision_unavailable');
   if (
     !params.questions.length ||
     params.questions.length > 20 ||
@@ -51,12 +53,17 @@ export async function runDecision(
   ]);
   signal.throwIfAborted();
   const started = Date.now();
-  const request = buildDecisionRequest(settings, secret, params.input, params.questions);
-  const response = await (dependencies.fetch ?? fetch)(request.url, {
-    method: 'POST', signal, headers: request.headers, body: JSON.stringify(request.body),
-  });
-  if (!response.ok) throw new Error('decision_request_failed');
-  const data = await response.json();
+  const request = buildDecisionRequest(settings, secret ?? '', params.input, params.questions);
+  let data: unknown;
+  if (local) {
+    data = await desktopModel('d3-edge', request.body, signal);
+  } else {
+    const response = await (dependencies.fetch ?? fetch)(request.url, {
+      method: 'POST', signal, headers: request.headers, body: JSON.stringify(request.body),
+    });
+    if (!response.ok) throw new Error('decision_request_failed');
+    data = await response.json();
+  }
   const usage = decisionUsage(settings, data);
   const { inputTokens, outputTokens } = usage;
   if (params.userId !== undefined)
@@ -74,7 +81,7 @@ export async function runDecision(
       reasoningTokens: 0,
       inputPricePerMillion: settings.inputPricePerMillion,
       outputPricePerMillion: settings.outputPricePerMillion,
-      actualCostUsd: usage.actualCostUsd,
+      actualCostUsd: local ? 0 : usage.actualCostUsd,
       pricingSource: 'decision-settings',
     });
   const result = parseDecisionResponse(settings, data, params.questions);

@@ -8,6 +8,9 @@ import { audioFileHandler } from './audio-file';
 import { TranscriptArchive, transcriptScheme } from './transcript-archive';
 import { IncomingVoice, decodeIncomingVoiceWav, MAX_INCOMING_VOICE_PCM } from './incoming-voice';
 import { SpeechModels, type OptionalSpeechModel, type SpeechModelAction, type SpeechModelId } from './speech-models';
+import { LocalModelPackages, type LocalModelPackageId } from './local-model-packages';
+import { LocalModelRuntime } from './local-model-runtime';
+import type { ModelPackageAction } from './model-packages';
 import { GigaDictationPool } from './gigaam-dictation';
 import { LocalWhisper } from './local-whisper';
 import { createLocalSpeechEngines } from './local-speech-engines';
@@ -3085,8 +3088,7 @@ function createWindow() {
   });
 
   let localWhisper: LocalWhisper | undefined;
-  const speechModels = new SpeechModels(path.join(app.getPath('userData'), 'speech-models'), bundledModelsPath(),
-    (url, options) => session.defaultSession.fetch(url, { ...options, credentials: 'omit', cache: 'no-store' }));
+  const speechModels = new SpeechModels(path.join(app.getPath('userData'), 'speech-models'), bundledModelsPath(), fetchModel);
   const giga = new GigaDictationPool(speechModels.directory('gigaam'));
   const multilingual = new GigaDictationPool(speechModels.directory('gigaam-multi'), true);
   const whisperModelPath = path.join(speechModels.directory('local'), 'ggml-small.bin');
@@ -4458,6 +4460,9 @@ let trustedServerOrigin: string | null = null;
 let localActive = restoreLocal;
 let localBackend: ReturnType<typeof startLocalBackend> | undefined;
 let switchingLocal = false;
+const fetchModel = (url: string, options: { signal: AbortSignal }) =>
+  session.defaultSession.fetch(url, { ...options, credentials: 'omit', cache: 'no-store' });
+let localModels: { packages: LocalModelPackages; runtime: LocalModelRuntime };
 
 // Starting the worker never changes the renderer's selected server.
 function ensureLocalBackend() {
@@ -4468,7 +4473,7 @@ function ensureLocalBackend() {
         trustedServerOrigin = null;
         mainWindow?.reload();
       }
-    });
+    }, localModels);
     void localBackend.catch(() => { localBackend = undefined; });
   }
   return localBackend;
@@ -4483,6 +4488,23 @@ function registerLocalSession() {
     assertTrustedIpcSender(event);
     if (event.sender !== mainWindow?.webContents) throw Error('untrusted_local_session');
   };
+  const packages = new LocalModelPackages(path.join(app.getPath('userData'), 'local-models'), fetchModel);
+  const runtime = new LocalModelRuntime(packages);
+  localModels = { packages, runtime };
+  app.once('before-quit', () => { packages.close(); void runtime.close(); });
+  ipcMain.handle('local-models:status', event => {
+    assertLocalSender(event);
+    if (!localActive) throw Error('local_backend_unavailable');
+    return { 'd3-edge': packages.packageStatus('d3-edge'), 'e5-small': packages.packageStatus('e5-small') };
+  });
+  ipcMain.handle('local-models:change', (event, id: LocalModelPackageId, action: ModelPackageAction) => {
+    assertLocalSender(event);
+    if (!localActive || (id !== 'd3-edge' && id !== 'e5-small')) throw Error('invalid_local_model');
+    return packages.change(id, action, async () => {
+      if (action === 'remove' && await (await ensureLocalBackend()).modelInUse(id)) throw Error('speech_model_in_use');
+      await runtime.unload(id);
+    });
+  });
   ipcMain.handle('local:switch', async (event, enabled: boolean) => {
     assertLocalSender(event);
     if (switchingLocal || typeof enabled !== 'boolean') throw Error('invalid_local_switch');

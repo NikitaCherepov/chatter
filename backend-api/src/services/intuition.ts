@@ -1,7 +1,7 @@
 import { stripIntuitionHint } from './intuition-prompt.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { db } from '../db.js';
-import { getDecisionSettings } from './decision-settings.js';
+import { decisionAvailable, decisionRuntimeSettings } from './decision-settings.js';
 import { runDecision } from './decision-runner.js';
 
 export type IntuitionQuestion = { id: string; name: string; question: string; enabled: boolean };
@@ -117,7 +117,7 @@ export function getIntuitionSettings(userId: number, chatId: number | null) {
     settings,
     revision: saved?.revision ?? 0,
     defaults,
-    available: getDecisionSettings().enabled && getDecisionSettings().apiKeyId !== null,
+    available: decisionAvailable(),
     inherited: {
       historyMessages: global.historyMessages ?? 10,
       questions: global.questions ?? defaults,
@@ -186,7 +186,7 @@ export async function evaluateIntuition(params: {
       -16000,
     ),
   };
-  const integration = getDecisionSettings();
+  const integration = decisionRuntimeSettings();
   const model = integration.model;
   const fingerprint = createHash('sha256')
     .update(JSON.stringify({ input, questions, model, baseUrl: integration.baseUrl }))

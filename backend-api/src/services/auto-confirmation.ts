@@ -1,6 +1,6 @@
 import { db } from '../db.js';
 import { getServerById } from './devops.js';
-import { getDecisionSettings } from './decision-settings.js';
+import { decisionAvailable } from './decision-settings.js';
 import { getPcCommandsSettings } from './pc-commands.js';
 import { wsClients } from '../ws-clients.js';
 import {
@@ -43,11 +43,10 @@ export function getAutoConfirmation(userId: number) {
   for (const serverId of Object.keys(settings.overrides)) {
     if (!getServerById(userId, Number(serverId))) delete settings.overrides[serverId];
   }
-  const decision = getDecisionSettings();
   return {
     settings,
     revision: row?.revision ?? 0,
-    available: decision.enabled && decision.apiKeyId !== null,
+    available: decisionAvailable(),
     thresholds: { ...approvalThresholds, custom: settings.customThresholds },
     pcThresholds: { ...approvalThresholds, custom: settings.pc.customThresholds },
   };

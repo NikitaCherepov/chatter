@@ -13,6 +13,8 @@ import { IntegrationDetailPage } from './IntegrationDetailPage';
 import styles from './IntegrationsPage.module.css';
 
 type Settings = {
+  source?: 'local' | 'external';
+  localInstalled?: boolean;
   provider: 'custom' | 'openrouter' | 'google' | 'celeris';
   apiFormat: 'openai' | 'systemone';
   enabled: boolean;
@@ -50,6 +52,9 @@ export function DecisionPage({ onBack, onDirtyChange }: { onDirtyChange?: (dirty
   }, [t]);
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
   usePanelDirty(onDirtyChange, changed);
+  const local = draft?.source === 'local';
+  const invalid = !draft || (local ? draft.enabled && !draft.localInstalled
+    : !draft.baseUrl.trim() || !draft.model.trim() || (draft.enabled && !draft.apiKeyId));
   return (
     <IntegrationDetailPage
       title={t('decision.title')}
@@ -57,16 +62,16 @@ export function DecisionPage({ onBack, onDirtyChange }: { onDirtyChange?: (dirty
       onBack={onBack}
       saving={busy}
       saveState={state}
-      saveDisabled={!draft || !changed || !draft.baseUrl.trim() || !draft.model.trim() || (draft.enabled && !draft.apiKeyId)}
+      saveDisabled={!changed || invalid}
       onSave={async (event) => {
         event.preventDefault();
-        if (!draft || busy) return;
+        if (!draft || busy || invalid) return;
         setBusy(true);
         setState('');
         try {
           const next = await api<Settings>('/api/decision/settings', {
             method: 'PUT',
-            body: JSON.stringify(draft),
+            body: JSON.stringify(local ? { source: draft.source, enabled: draft.enabled, timeoutMs: draft.timeoutMs } : draft),
           });
           setSaved(next);
           setDraft(next);
@@ -91,6 +96,18 @@ export function DecisionPage({ onBack, onDirtyChange }: { onDirtyChange?: (dirty
                 disabled={busy}
                 onChange={(enabled) => setDraft({ ...draft, enabled })}
               />
+              {draft.source && (
+                <FormField label={t('decision.source')} hint={!draft.localInstalled ? t('decision.download') : local ? t('decision.localHint') : undefined}>
+                  <Select value={draft.source} disabled={busy} options={[
+                    { value: 'external', label: t('decision.external') },
+                    { value: 'local', label: t('decision.local'), disabled: !draft.localInstalled },
+                  ]} onChange={value => {
+                    setState('');
+                    setDraft({ ...draft, source: value === 'local' ? 'local' : 'external' });
+                  }} />
+                </FormField>
+              )}
+              {!local && <>
               <FormField label={t('decision.provider')}>
                 <Select value={draft.provider} disabled={busy} options={[
                   { value: 'celeris', label: 'Celeris' },
@@ -155,6 +172,7 @@ export function DecisionPage({ onBack, onDirtyChange }: { onDirtyChange?: (dirty
                   })}
                 /> : <Input value={draft.model} disabled={busy} onChange={e => setDraft({ ...draft, model: e.target.value })} />}
               </FormField>
+              </>}
             </div>
           </section>
           <section className={styles.fieldSection}>
@@ -172,6 +190,7 @@ export function DecisionPage({ onBack, onDirtyChange }: { onDirtyChange?: (dirty
                     onChange={(e) => setDraft({ ...draft, timeoutMs: Number(e.target.value) })}
                   />
                 </FormField>
+                {!local && <>
                 <FormField label={t('decision.price')}>
                   <Input
                     type="number"
@@ -187,12 +206,13 @@ export function DecisionPage({ onBack, onDirtyChange }: { onDirtyChange?: (dirty
                   <Input type="number" min={0} step="0.001" value={draft.outputPricePerMillion}
                     disabled={busy} onChange={e => setDraft({ ...draft, outputPricePerMillion: Number(e.target.value) })} />
                 </FormField>
+                </>}
               </div>
               <div className={styles.createKeyActions}>
                 <button
                   type="button"
                   className="buttonSecondary"
-                  disabled={busy || changed || !saved?.enabled || !saved.hasApiKey}
+                  disabled={busy || changed || !saved?.enabled || !(local ? saved.localInstalled : saved.hasApiKey)}
                   onClick={async () => {
                     setBusy(true);
                     setState('');

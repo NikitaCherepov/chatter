@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { embedOnDesktop, requireDesktopEmbedding } from './vector-memory-desktop.js';
 import { db } from '../db.js';
 import {
   activateVectorMemoryCollection,
@@ -57,6 +58,9 @@ const collectionNameFor = (model: string) => {
 
 const parseCandidate = (input: MigrationInput) => {
   const current = getVectorMemoryRuntimeSettings();
+  if (input.provider === 'local') {
+    return { current, ...requireDesktopEmbedding(input.model), apiKey: null };
+  }
   const provider: VectorMemoryProvider = input.provider === 'openrouter' ? 'openrouter' : 'custom';
   const baseUrl = `${input.baseUrl || ''}`.trim();
   const model = `${input.model || ''}`.trim();
@@ -153,7 +157,8 @@ export const migrateVectorMemoryEmbedding = async (input: MigrationInput) => {
   if (activeWriteOperations > 0) throw new Error('vector_memory_writes_in_progress');
   const candidate = parseCandidate(input);
   migrationRunning = true;
-  const collectionName = collectionNameFor(candidate.model);
+  // Qdrant's nested payload indexes can exceed Windows path limits under a desktop profile.
+  const collectionName = candidate.provider === 'local' ? 'e5_' + Date.now().toString(36) : collectionNameFor(candidate.model);
   const now = Date.now();
   try {
     db.prepare(`
@@ -165,10 +170,20 @@ export const migrateVectorMemoryEmbedding = async (input: MigrationInput) => {
       collectionName, candidate.provider, candidate.baseUrl, candidate.model,
       candidate.openrouterProviderSlug, candidate.inputPricePerMillion, candidate.apiKeyId, now, now,
     );
-    const client = new OpenAI({ apiKey: candidate.apiKey, baseURL: candidate.baseUrl });
-    const probe = await embed(client, candidate.model, ['Chatter vector memory dimension check'], candidate.openrouterProviderSlug);
+    const client = candidate.provider === 'local' ? null : new OpenAI({ apiKey: candidate.apiKey, baseURL: candidate.baseUrl });
+    const passages = (texts: string[]) => client
+      ? embed(client, candidate.model, texts, candidate.openrouterProviderSlug)
+      : embedOnDesktop(texts, 'passage');
+    const probe = await passages(['Chatter vector memory dimension check']);
     const dimension = probe[0].length;
-    await ensureQdrantCollection(dimension, collectionName);
+    try {
+      await ensureQdrantCollection(dimension, collectionName);
+    } catch (error) {
+      // Qdrant retries incomplete indexes at startup. Discard only the new,
+      // empty desktop target, before writing any vectors or touching the active one.
+      if (candidate.provider === 'local') await deleteQdrantCollection(collectionName).catch(() => {});
+      throw error;
+    }
 
     const chunks = db.prepare(`
       SELECT c.id, c.user_id, c.memory_space_id, c.text, c.chunk_index, c.total_chunks,
@@ -191,7 +206,7 @@ export const migrateVectorMemoryEmbedding = async (input: MigrationInput) => {
 
     for (let offset = 0; offset < chunks.length; offset += 64) {
       const batch = chunks.slice(offset, offset + 64);
-      const vectors = await embed(client, candidate.model, batch.map(chunk => chunk.text), candidate.openrouterProviderSlug);
+      const vectors = await passages(batch.map(chunk => chunk.text));
       const bySpace = new Map<string, typeof batch>();
       batch.forEach(chunk => {
         const key = `${chunk.user_id}:${chunk.memory_space_id}`;
@@ -281,7 +296,7 @@ export const activateExistingVectorMemoryCollection = async (collectionName: str
     FROM vector_memory_collections WHERE collection_name = ?
   `).get(collectionName) as CollectionRow | undefined;
   if (!row || row.status !== 'backup') throw new Error('vector_memory_backup_not_found');
-  if (!getVectorMemoryApiKey(row.api_key_id)) throw new Error('api_key_not_found');
+  if (row.provider !== 'local' && !getVectorMemoryApiKey(row.api_key_id)) throw new Error('api_key_not_found');
   // A backup is a safe rollback configuration, not a mutable mirror. Rebuild
   // it from canonical SQLite chunks so memories written after the original
   // migration are not lost when returning to the older model.

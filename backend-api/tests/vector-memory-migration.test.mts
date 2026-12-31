@@ -12,6 +12,7 @@ process.env.QDRANT_COLLECTION = 'test_memory_collection';
 const { db } = await import('../src/db.js');
 const { ensureMemoryDefaults } = await import('../src/services/memory-foundation.js');
 const { migrateVectorMemoryToQdrant } = await import('../src/services/vector-memory-migration.js');
+const { migrateVectorMemoryEmbedding } = await import('../src/services/vector-memory-reembedding.js');
 const { chargeTokens } = await import('../src/services/token-quota.js');
 const {
   getVectorMemoryApiKey,
@@ -19,6 +20,7 @@ const {
   getVectorMemoryRuntimeSettings,
   getVectorMemorySettings,
   updateVectorMemorySettings,
+  withDesktopEmbeddingStatus,
 } = await import('../src/services/vector-memory-settings.js');
 
 assert.equal(
@@ -28,6 +30,11 @@ assert.equal(
 );
 
 const seededSettings = getVectorMemorySettings();
+const desktop = { provider: 'local', model: 'e5-small' };
+assert.deepEqual(await withDesktopEmbeddingStatus(seededSettings), seededSettings);
+assert.throws(() => updateVectorMemorySettings(desktop), /desktop_embedding_unavailable/);
+await assert.rejects(migrateVectorMemoryEmbedding(desktop), /desktop_embedding_unavailable/);
+assert.deepEqual(getVectorMemorySettings(), seededSettings, 'desktop profiles cannot change server memory');
 assert.equal(seededSettings.baseUrl, 'https://embeddings.example.test/v1');
 assert.equal(seededSettings.model, 'test/embedding-model');
 assert.equal(seededSettings.openrouterProviderSlug, null);

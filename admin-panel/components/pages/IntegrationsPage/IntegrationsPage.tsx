@@ -87,11 +87,11 @@ export function IntegrationsPage({
 
   useEffect(() => {
     if (local && selected === null) {
-      void api<{ hasApiKey: boolean }>('/api/vector-memory/settings')
-        .then(value => setEmbeddingConfigured(value.hasApiKey)).catch(() => setEmbeddingConfigured(false));
+      void api<{ provider: string; hasApiKey: boolean; localModelInstalled?: boolean }>('/api/vector-memory/settings')
+        .then(value => setEmbeddingConfigured(value.provider === 'local' ? !!value.localModelInstalled : value.hasApiKey)).catch(() => setEmbeddingConfigured(false));
     }
-    void api<{ enabled: boolean; hasApiKey: boolean }>('/api/decision/settings')
-      .then(value => setDecisionConfigured(value.enabled && value.hasApiKey)).catch(() => setDecisionConfigured(false));
+    void api<{ enabled: boolean; hasApiKey: boolean; configured?: boolean }>('/api/decision/settings')
+      .then(value => setDecisionConfigured(value.configured ?? (value.enabled && value.hasApiKey))).catch(() => setDecisionConfigured(false));
     void api<{ connections: unknown[] }>('/api/chatgpt/connections').then(value => setChatGptConfigured(value.connections.length > 0)).catch(() => setChatGptConfigured(false));
     void api<{ enabled: boolean; hasApiKey: boolean }>('/api/transcription/settings')
       .then(value => setTranscriptionConfigured(value.enabled && value.hasApiKey))

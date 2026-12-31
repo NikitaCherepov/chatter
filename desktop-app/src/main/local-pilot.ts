@@ -3,6 +3,8 @@ import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { LocalModelPackages, LocalModelPackageId } from './local-model-packages';
+import type { LocalModelRuntime } from './local-model-runtime';
 
 // Keep the original test profile and its Windows encryption key isolated.
 export const localPilot = process.platform === 'win32' && process.argv.includes('--chatter-local');
@@ -27,7 +29,7 @@ export function rememberLocal(enabled: boolean) {
   else fs.rmSync(preference, { force: true });
 }
 
-export async function startLocalBackend(onStopped: () => void) {
+export async function startLocalBackend(onStopped: () => void, models: { packages: LocalModelPackages; runtime: LocalModelRuntime }) {
   const node = path.join(runtime, 'node.exe');
   const data = path.join(app.getPath('userData'), 'backend');
   fs.mkdirSync(data, { recursive: true });
@@ -57,6 +59,40 @@ export async function startLocalBackend(onStopped: () => void) {
   });
   worker.stdout?.resume();
   worker.stderr?.resume();
+  const running = new Map<string, AbortController>();
+  worker.once('disconnect', () => { for (const task of running.values()) task.abort(); });
+  worker.on('message', async (message: any) => {
+    if (typeof message?.request !== 'string') return;
+    const { type, request, id, payload } = message;
+    if (type === 'model-cancel') return running.get(request)?.abort();
+    if (type !== 'model-run' || (id !== 'd3-edge' && id !== 'e5-small')) return;
+    const task = new AbortController();
+    running.set(request, task);
+    const reply = (data: object) => {
+      if (worker.connected && !task.signal.aborted) worker.send({ type: 'model-result', request, ...data }, () => {});
+    };
+    try {
+      reply({ result: payload === null ? models.packages.available(id) : await models.runtime.run(id, payload, task.signal) });
+    } catch { reply({ error: 'desktop_model_failed' }); }
+    finally { running.delete(request); }
+  });
+  function modelInUse(id: LocalModelPackageId) {
+    const request = randomBytes(16).toString('hex');
+    return new Promise<boolean>((resolve, reject) => {
+      function finish(inUse?: boolean) {
+        clearTimeout(timer);
+        worker.off('message', reply);
+        if (typeof inUse === 'boolean') resolve(inUse);
+        else reject(Error('local_backend_unavailable'));
+      }
+      function reply(message: any) {
+        if (message?.type === 'model-in-use-result' && message.request === request) finish(message.inUse);
+      }
+      const timer = setTimeout(finish, 5000);
+      worker.on('message', reply);
+      worker.send({ type: 'model-in-use', request, id }, error => { if (error) finish(); });
+    });
+  }
   let active = false;
   let closing = false;
   const exited = new Promise<void>(resolve => {
@@ -87,7 +123,9 @@ export async function startLocalBackend(onStopped: () => void) {
         if (!active) reject(Error('Local backend stopped during startup (' + code + ')'));
         else if (!closing) onStopped();
       });
-      worker.once('message', (message: Ready & { error?: string }) => {
+      worker.on('message', function hello(message: Ready & { error?: string; type?: string }) {
+        if (message.type) return;
+        worker.off('message', hello);
         clearTimeout(timeout);
         if (message.error || !message.port || !message.key || !message.tokens?.access_token) {
           reject(Error(message.error || 'Invalid local session'));
@@ -100,7 +138,8 @@ export async function startLocalBackend(onStopped: () => void) {
     // A background worker may have been running longer than the login token lifetime.
     async function session() {
       const tokens = await new Promise<Ready['tokens']>((resolve, reject) => {
-        function reply(message: { tokens?: Ready['tokens'] }) {
+        function reply(message: { tokens?: Ready['tokens']; type?: string }) {
+          if (message.type) return;
           clearTimeout(timer);
           worker.off('message', reply);
           if (message.tokens?.access_token) resolve(message.tokens);
@@ -112,7 +151,7 @@ export async function startLocalBackend(onStopped: () => void) {
       });
       return { apiBase, key: ready.key, tokens };
     }
-    return { apiBase, session };
+    return { apiBase, session, modelInUse };
   } catch (error) {
     await stop();
     throw error;

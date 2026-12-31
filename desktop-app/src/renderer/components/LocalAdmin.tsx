@@ -87,7 +87,7 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
   }, [reload]);
   useEffect(() => { root.current?.scrollTo(0, 0); }, [view, error]);
 
-  async function update(action: () => Promise<LocalModelSettings | void>) {
+  async function update(action: () => Promise<LocalModelSettings | void>, service = false) {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -96,7 +96,8 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
       toast.success(t('modelManager.saved'), { id: 'local-models-saved' });
       if (saved && data && (view.page === 'connections' || view.page === 'assignments')) {
         setData({ ...data, settings: saved });
-      } else reloadData();
+      } else if (service) refresh(n => n + 1);
+      else reloadData();
     } catch (reason) {
       setError(reason instanceof ApiError && reason.code === 'model_settings_changed' ? 'changed' : 'saveFailed');
     } finally { setBusy(false); }
@@ -152,7 +153,14 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
           <button type="button" disabled={busy} onClick={() => advanced('models')}>{t('modelManager.panel')}<Icon name="external" size={14} /></button>
         </div>
         {assignments ? <LocalAssignments settings={settings} providers={providers} integrations={data}
-          onSave={save} busy={busy} onOpen={advanced} onModels={onModels} /> : <>
+          onSave={save} busy={busy} onOpen={advanced} onModels={onModels}
+          onUse={id => update(async () => {
+            if (id === 'd3-edge') {
+              await apiFetch(panel + 'decision/settings', { method: 'PUT', body: JSON.stringify({ source: 'local', enabled: true }) });
+            } else {
+              await apiFetch(panel + 'vector-memory/migrate-embedding', { method: 'POST', body: JSON.stringify({ provider: 'local', model: id }) });
+            }
+          }, true)} /> : <>
           {!providers.length && <div className={s.manager__empty}>
             <Icon name="server" size={28} /><strong>{t('modelManager.empty')}</strong><p>{t('modelManager.start')}</p>
           </div>}

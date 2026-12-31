@@ -1,7 +1,9 @@
 import { db } from '../db.js';
+import { desktopModelInstalled, desktopModelsEnabled } from './desktop-models.js';
 import { modelApiKey } from './model-settings.js';
 
 export type DecisionSettings = {
+  source?: 'local' | 'external';
   provider: 'custom' | 'openrouter' | 'google' | 'celeris';
   apiFormat: 'openai' | 'systemone';
   enabled: boolean;
@@ -41,10 +43,45 @@ export function decisionPublicSettings() {
   const settings = getDecisionSettings();
   return { ...settings, hasApiKey: Boolean(modelApiKey(settings.apiKeyId)) };
 }
+export function decisionAvailable(settings = getDecisionSettings()) {
+  return settings.enabled && (settings.source === 'local' ? desktopModelsEnabled() : settings.apiKeyId !== null);
+}
+
+// The external provider, API key and prices stay in storage when the owner switches to D3.
+export function decisionRuntimeSettings(settings = getDecisionSettings()): DecisionSettings {
+  if (settings.source !== 'local') return settings;
+  return { ...settings, provider: 'custom', apiFormat: 'systemone', model: 'd3-edge',
+    apiKeyId: null, baseUrl: '', inputPricePerMillion: 0, outputPricePerMillion: 0 };
+}
+
+export async function decisionPanelSettings() {
+  const settings = decisionPublicSettings();
+  if (!desktopModelsEnabled()) return settings;
+  const localInstalled = await desktopModelInstalled('d3-edge');
+  return { ...settings, source: settings.source ?? 'external', localInstalled,
+    activeModel: decisionRuntimeSettings(settings).model,
+    configured: settings.enabled && (settings.source === 'local' ? localInstalled : settings.hasApiKey) };
+}
+
+export async function saveDecisionPanelSettings(raw: any) {
+  if (raw?.source === 'local') {
+    if (!desktopModelsEnabled()) throw new Error('decision_invalid_settings');
+    if ((raw.enabled ?? getDecisionSettings().enabled) && !(await desktopModelInstalled('d3-edge')))
+      throw new Error('decision_unavailable');
+    const { source, enabled, timeoutMs } = raw;
+    setDecisionSettings({ source, ...(enabled !== undefined && { enabled }), ...(timeoutMs !== undefined && { timeoutMs }) });
+  } else {
+    setDecisionSettings(raw);
+  }
+  return decisionPanelSettings();
+}
+
 export function setDecisionSettings(raw: any) {
   const next = { ...getDecisionSettings(), ...raw };
   const url = new URL(next.baseUrl);
   if (
+    (next.source !== undefined && next.source !== 'external' && next.source !== 'local') ||
+    (next.source === 'local' && !desktopModelsEnabled()) ||
     !['custom', 'openrouter', 'google', 'celeris'].includes(next.provider) ||
     !['openai', 'systemone'].includes(next.apiFormat) ||
     !['https:', 'http:'].includes(url.protocol) ||
@@ -68,6 +105,7 @@ export function setDecisionSettings(raw: any) {
   )
     throw new Error('decision_invalid_settings');
   const settings: DecisionSettings = {
+    ...(next.source === 'local' && { source: 'local' as const }),
     provider: next.provider,
     apiFormat: next.provider === 'celeris' ? 'openai' : next.apiFormat,
     enabled: next.enabled,
@@ -87,9 +125,10 @@ export function decisionKeyUsage(id: number): string[] {
   return getDecisionSettings().apiKeyId === id ? ['Decision'] : [];
 }
 export function replaceDecisionKey(id: number, replacement: number | null) {
-  if (getDecisionSettings().apiKeyId === id)
+  const settings = getDecisionSettings();
+  if (settings.apiKeyId === id)
     setDecisionSettings({
       apiKeyId: replacement,
-      ...(replacement === null ? { enabled: false } : {}),
+      ...(replacement === null && settings.source !== 'local' ? { enabled: false } : {}),
     });
 }

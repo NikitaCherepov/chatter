@@ -92,13 +92,14 @@ import { getMemoryPreferences, updateMemoryPreferences, resolveMemoryPreferences
 import {
   getVectorMemoryApiKeyUsage,
   getVectorMemorySettings,
-  isVectorMemoryConfigured,
+  isVectorMemoryReady, withDesktopEmbeddingStatus,
   replaceVectorMemoryApiKeyReference,
   updateVectorMemorySettings,
 } from './services/vector-memory-settings.js';
 import { migrateVectorMemoryToQdrant } from './services/vector-memory-migration.js';
 import {
   activateExistingVectorMemoryCollection,
+  isVectorMemoryMigrationRunning,
   listVectorMemoryCollections,
   migrateVectorMemoryEmbedding,
   removeVectorMemoryCollection,
@@ -204,7 +205,7 @@ import { registerIntuitionRoutes } from './services/intuition-routes.js';
 import { registerAutoConfirmationRoutes } from './services/auto-confirmation-routes.js';
 import { registerThemeLibraryRoutes } from './services/theme-library-routes.js';
 import { contextSettings, saveContextSettings } from './services/context-settings.js';
-import { decisionPublicSettings, setDecisionSettings, decisionKeyUsage, replaceDecisionKey } from './services/decision-settings.js';
+import { decisionPanelSettings, saveDecisionPanelSettings, getDecisionSettings, decisionKeyUsage, replaceDecisionKey } from './services/decision-settings.js';
 import { runDecision } from './services/decision-runner.js';
 import { registerPlayerInstructionRoutes } from './services/player-instructions-routes.js';
 import { isRoomChat, runRoomAgents, runRoomResponseQueue, stopRoomQueue } from './services/room-runner.js';
@@ -1674,9 +1675,9 @@ registerPlayerInstructionRoutes(app, req => accountIdFromRequest(req));
 registerIntuitionRoutes(app, req => accountIdFromRequest(req));
 registerAutoConfirmationRoutes(app, req => accountIdFromRequest(req));
 registerThemeLibraryRoutes(app, req => accountIdFromRequest(req));
-panel.get('/decision/settings', (_req, res) => res.json(decisionPublicSettings()));
-panel.put('/decision/settings', (req, res) => {
-  try { res.json(setDecisionSettings(req.body)); }
+panel.get('/decision/settings', async (_req, res) => res.json(await decisionPanelSettings()));
+panel.put('/decision/settings', async (req, res) => {
+  try { res.json(await saveDecisionPanelSettings(req.body)); }
   catch { res.status(400).json({ error: 'decision_invalid_settings' }); }
 });
 panel.post('/decision/test', async (_req, res) => {
@@ -1910,9 +1911,9 @@ app.patch('/api/v1/user/memory-preferences', (req: AuthedRequest, res: any) => {
   } catch (error: any) { return res.status(400).json({ error: error?.message || 'bad_memory_preferences' }); }
 });
 
-app.get('/api/v1/memory/status', (_req: AuthedRequest, res: any) => {
+app.get('/api/v1/memory/status', async (_req: AuthedRequest, res: any) => {
   res.setHeader('Cache-Control', 'no-store');
-  return res.json({ configured: isVectorMemoryConfigured() });
+  return res.json({ configured: await isVectorMemoryReady() });
 });
 
 const publicChatMemorySettings = (userId: number, chatId: number) => ({
@@ -5856,13 +5857,13 @@ panel.get('/transcription/status', async (req, res) => {
   }
 });
 
-panel.get('/vector-memory/settings', (_req, res) => {
-  return res.json(getVectorMemorySettings());
+panel.get('/vector-memory/settings', async (_req, res) => {
+  return res.json(await withDesktopEmbeddingStatus(getVectorMemorySettings()));
 });
 
-panel.put('/vector-memory/settings', (req, res) => {
+panel.put('/vector-memory/settings', async (req, res) => {
   try {
-    return res.json(updateVectorMemorySettings(req.body));
+    return res.json(await withDesktopEmbeddingStatus(updateVectorMemorySettings(req.body)));
   } catch (err: any) {
     return res.status(400).json({ error: err?.message || 'bad_vector_memory_settings' });
   }
@@ -8380,7 +8381,13 @@ const onListening = async () => {
   });
 
   if (owner) {
-    process.on('message', message => {
+    process.on('message', (message: any) => {
+      if (message?.type === 'model-in-use' && process.connected) {
+        const inUse = message.id === 'd3-edge' ? getDecisionSettings().source === 'local'
+          : getVectorMemorySettings().provider === 'local' || isVectorMemoryMigrationRunning();
+        process.send!({ type: 'model-in-use-result', request: message.request, inUse });
+        return;
+      }
       if (message !== 'owner-session' || !process.connected) return;
       try {
         if (validateServerAccessKey(owner.key)?.id !== owner.keyId) throw Error('desktop_owner_key_missing');
