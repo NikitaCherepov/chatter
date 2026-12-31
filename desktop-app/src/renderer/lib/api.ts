@@ -6,7 +6,7 @@ import type { SpeechRecognitionSource } from './speechRecognition';
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3050';
 const CONNECTION_KEY = 'chatter_server_connection';
 
-export type ServerConnection = { apiBase: string; key: string };
+export type ServerConnection = { apiBase: string; key: string; local?: boolean };
 
 export function loadServerConnection(): ServerConnection | null {
   try {
@@ -33,14 +33,23 @@ export async function configureServerConnection(connectionLink: string) {
 
 export async function ensureServerSecurityPolicy(): Promise<boolean> {
   if (window.electronAPI.localSession) {
-    const { apiBase, key, tokens } = await window.electronAPI.localSession();
-    localStorage.setItem(CONNECTION_KEY, JSON.stringify({ apiBase, key }));
+    const { apiBase, key, tokens } = await window.electronAPI.localSession().catch(error => {
+      resetConnection();
+      throw error;
+    });
+    localStorage.setItem(CONNECTION_KEY, JSON.stringify({ apiBase, key, local: true }));
     API_BASE = apiBase;
     saveTokens(tokens);
     return false;
   }
   const connection = loadServerConnection();
   if (!connection) return false;
+  // A stopped worker's ephemeral port may already belong to another application.
+  if (connection.local) {
+    resetConnection();
+    await window.electronAPI.clearTrustedServer();
+    return false;
+  }
   const authorization = await window.electronAPI.authorizeServer(connection.apiBase, connection.key);
   if (authorization.apiBase !== connection.apiBase) {
     const normalized = { ...connection, apiBase: authorization.apiBase };
@@ -50,9 +59,20 @@ export async function ensureServerSecurityPolicy(): Promise<boolean> {
   return authorization.reloadRequired;
 }
 
+export async function switchLocal(enabled: boolean) {
+  await window.electronAPI.switchLocal(enabled);
+  resetConnection();
+  window.location.reload();
+}
+
 export async function clearServerConnection() {
   await window.electronAPI.clearTrustedServer();
+  resetConnection();
+}
+
+function resetConnection() {
   localStorage.removeItem(CONNECTION_KEY);
+  localStorage.removeItem('chatter_user');
   clearTokens();
   API_BASE = DEFAULT_API_BASE;
 }

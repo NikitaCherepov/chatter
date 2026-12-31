@@ -8,6 +8,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "predev": "node scripts/prepare-dev-local.cjs",
     "dev": "concurrently --kill-others-on-fail \"npm run dev:vite\" \"npm run dev:electron\"",
     "prepare:local": "node scripts/prepare-local.cjs --dev",
     "build:admin": "npm --prefix ../admin-panel run build && node scripts/prepare-admin.cjs",

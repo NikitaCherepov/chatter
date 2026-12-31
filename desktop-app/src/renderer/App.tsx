@@ -18,6 +18,7 @@ import { getResolvedTheme, THEME_CHANGE_EVENT, type ResolvedTheme } from './lib/
 import s from './App.module.scss';
 
 const UpdateModal = lazyView(() => import('./components/UpdateModal').then(m => m.UpdateModal));
+const LocalSetup = lazyView(() => import('./components/LocalSetup').then(m => m.default));
 const OnboardingModal = lazyView(() => import('./components/OnboardingModal').then(m => m.OnboardingModal));
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
@@ -97,7 +98,9 @@ function AppContent() {
                 path="/chat"
                 element={
                   <PrivateRoute>
-                    <ChatPage />
+                    {window.electronAPI.localSession
+                      ? <LocalSetup><ChatPage /><AnnouncementOverlay /></LocalSetup>
+                      : <ChatPage />}
                   </PrivateRoute>
                 }
               />
@@ -107,7 +110,7 @@ function AppContent() {
         </div>
       </div>
       <NotificationHost theme={resolvedTheme} />
-      <AnnouncementOverlay />
+      {!window.electronAPI.localSession && <AnnouncementOverlay />}
       <UpdateListener />
     </>
   );

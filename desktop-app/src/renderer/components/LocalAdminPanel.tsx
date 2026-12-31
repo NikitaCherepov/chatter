@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ApiError, apiFetchResponse } from '../lib/api';
@@ -9,7 +9,9 @@ import s from './LocalAdminPanel.module.scss';
 const origin = 'chatter-admin://panel';
 const prefix = '/api/v1/admin/panel/';
 
-function Panel({ close }: { close: () => void }) {
+export type PanelTarget = 'models' | 'decision' | 'embeddings';
+
+export function LocalAdminPanel({ close, target }: { close: () => void; target: PanelTarget }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const dirty = useRef(false);
@@ -65,7 +67,7 @@ function Panel({ close }: { close: () => void }) {
     return () => { controller.abort(); clearTimeout(timer); window.removeEventListener('message', receive); };
   }, [attempt]);
 
-  return <section className={s.panel} data-native-overlay role="dialog" aria-label={t('settings.localPanel.title')}>
+  return createPortal(<section className={s.panel} data-native-overlay role="dialog" aria-label={t('settings.localPanel.title')}>
     <div className={s.panel__toolbar}>
       {confirm ? <>
         <span>{t('settings.localPanel.discard')}</span>
@@ -82,16 +84,6 @@ function Panel({ close }: { close: () => void }) {
     <iframe key={attempt} ref={frame} title={t('settings.localPanel.title')}
       allow="clipboard-write"
       sandbox="allow-popups allow-scripts allow-same-origin allow-downloads allow-modals allow-forms"
-      src={origin + '/?tab=models'} />
-  </section>;
-}
-
-export function LocalAdminPanel({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  return <>
-    <Button className={s.launch} variant="primary" onClick={() => setOpen(true)}>{t('settings.localPanel.open')}</Button>
-    {/* Reload linked accounts on return, including edits made in the panel. */}
-    {open ? createPortal(<Panel close={() => setOpen(false)} />, document.body) : children}
-  </>;
+      src={origin + '/?tab=' + (target === 'models' ? 'models' : 'integrations&integration=' + target)} />
+  </section>, document.body);
 }

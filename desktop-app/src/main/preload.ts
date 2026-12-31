@@ -233,7 +233,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   capturePageRegion: (bounds: { x: number; y: number; width: number; height: number }) =>
     ipcRenderer.invoke('window:capture-page-region', bounds),
 
-  localSession: process.argv.includes('--chatter-local-session') ? () => ipcRenderer.invoke('local:session') : undefined,
+  localAvailable: process.argv.includes('--chatter-local-available'),
+  switchLocal: (enabled: boolean) => ipcRenderer.invoke('local:switch', enabled),
+  localSession: process.argv.includes('--chatter-local-available') && ipcRenderer.sendSync('local:active')
+    ? () => ipcRenderer.invoke('local:session') : undefined,
   authorizeServer: (server: string, key: string, forceValidation = false) =>
     ipcRenderer.invoke('security:authorize-server', server, key, forceValidation),
 

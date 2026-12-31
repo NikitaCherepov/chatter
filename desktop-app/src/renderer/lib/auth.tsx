@@ -21,13 +21,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [usingCachedUser, setUsingCachedUser] = useState(false);
 
-  const logoutFn = useCallback(() => {
+  const clearSession = useCallback(() => {
     api.closeWebSocket();
     api.logout();
     setUsingCachedUser(false);
     setUser(null);
     localStorage.removeItem('chatter_user');
   }, []);
+
+  const logoutFn = useCallback(() => {
+    clearSession();
+    if (window.electronAPI.localSession) {
+      setInitialized(false);
+      void api.switchLocal(false).catch(() => setInitialized(true));
+    }
+  }, [clearSession]);
 
   useEffect(() => {
     let disposed = false;
@@ -45,7 +53,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (error instanceof api.ApiError && (
           error.status === 401 || (error.status === 404 && error.code === 'user_not_found')
         )) {
-          logoutFn();
+          clearSession();
           return;
         }
         if (!allowCache) return;
@@ -67,11 +75,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
       } catch {
+        if (window.electronAPI.localSession) {
+          if (!disposed) setInitialized(true);
+          return;
+        }
         // Keep the saved connection visible so the user can replace it on the auth screen.
       }
 
       if (disposed) return;
-      await restoreSession(true);
+      await restoreSession(!window.electronAPI.localSession);
       if (!disposed) setInitialized(true);
     };
 
@@ -87,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubscribeBackendRestored();
       api.closeWebSocket();
     };
-  }, [logoutFn]);
+  }, [clearSession]);
 
   // Keep the existing offline user snapshot in sync with explicit settings changes.
   useEffect(() => {

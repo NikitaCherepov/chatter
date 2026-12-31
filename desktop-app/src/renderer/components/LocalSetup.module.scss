@@ -1,0 +1,20 @@
+.overlay {
+  position: fixed;
+  inset: var(--titlebar-height, 40px) 0 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  background: var(--bg-secondary);
+  z-index: 1050;
+}
+.setup {
+  box-sizing: border-box;
+  max-height: calc(100% - 24px);
+  width: min(500px, calc(100% - 24px));
+  padding: clamp(16px, 4vw, 32px);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  overflow: auto;
+}

@@ -1,12 +1,14 @@
 .container {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  overflow: auto;
+  padding: 16px;
   height: 100%;
   background-color: var(--bg-secondary);
 }
 
 .card {
+  margin: auto;
+  max-width: 100%;
   background-color: var(--bg-primary);
   border-radius: var(--appearance-radius, 12px);
   padding: calc(40px * var(--appearance-density, 1)) calc(36px * var(--appearance-density, 1));
@@ -16,6 +18,7 @@
 }
 
 .logoRow {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -107,4 +110,66 @@
   &:hover {
     text-decoration: underline;
   }
+}
+
+.start {
+  @extend .card;
+  width: 464px;
+  padding: clamp(16px, 6vw, 32px);
+  color: var(--text-primary);
+  font-size: calc(15px * var(--appearance-ui-scale, 1));
+  line-height: 1.45;
+
+  .logoRow { margin-bottom: 24px; }
+  h2 { margin: 0; text-align: center; font-size: 1.33em; line-height: 1.25; }
+  label { display: grid; gap: 7px; font-size: .9em; }
+  .input { min-width: 0; }
+  small, aside { color: var(--text-muted); font-weight: 400; font-size: .87em; }
+  small { display: block; margin-top: 3px; }
+  aside { padding: 14px; background: var(--bg-input); border-radius: var(--appearance-radius, 8px); }
+  strong { color: var(--text-primary); }
+  summary { margin-bottom: 8px; }
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  padding: 17px 14px;
+  color: inherit;
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
+  border-radius: var(--appearance-radius, 11px);
+  cursor: pointer;
+
+  svg { flex: none; color: var(--accent); }
+  svg:last-child { margin-left: auto; }
+  &:hover, &:focus-visible { border-color: var(--accent); }
+}
+
+.subtle, .back {
+  border: none;
+  padding: 0;
+  background: transparent;
+}
+
+.back {
+  position: absolute;
+  left: 0;
+  display: flex;
+  padding: 5px;
+}
+
+.subtle, .back, .start summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  &:hover { text-decoration: underline; }
+}
+
+.choice, .subtle, .back {
+  &:disabled { opacity: .7; cursor: default; }
 }

@@ -56,7 +56,11 @@ export function IntegrationsPage({
 }) {
   const { t } = useTranslation();
   const [embeddingConfigured, setEmbeddingConfigured] = useState(false);
-  const [selected, setSelected] = useState<IntegrationId | null>(null);
+  const [selected, setSelected] = useState<IntegrationId | null>(() => {
+    if (!local || typeof window === 'undefined') return null;
+    const target = new URLSearchParams(window.location.search).get('integration');
+    return target === 'embeddings' ? 'pinecone' : target === 'decision' ? target : null;
+  });
   const [transcriptionConfigured, setTranscriptionConfigured] = useState(false);
   const [chatGptConfigured, setChatGptConfigured] = useState(false);
   const [decisionConfigured, setDecisionConfigured] = useState(false);

@@ -1,4 +1,4 @@
-import { localPilot, startLocalBackend } from './local-pilot';
+import { localAvailable, localPilot, restoreLocal, rememberLocal, startLocalBackend } from './local-pilot';
 import { adminAsset } from './local-admin';
 import { desktopDisplays, EffectDesktop, geometryHelper } from './effect-desktop';
 import { configureChatWindows, detachedBounds } from './chat-windows';
@@ -390,7 +390,7 @@ ipcMain.handle('mcp:cancel',(event,requestId:string)=>{
 });
 const execFileAsync = util.promisify(execFile);
 protocol.registerSchemesAsPrivileged([
-  ...(localPilot ? [{ scheme: 'chatter-admin', privileges: { standard: true, secure: true, supportFetchAPI: true } }] : []),
+  ...(localAvailable ? [{ scheme: 'chatter-admin', privileges: { standard: true, secure: true, supportFetchAPI: true } }] : []),
   { scheme: EFFECT_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: transcriptScheme, privileges: { standard: true, secure: true, stream: true } },
   { scheme: EMBEDDED_WIDGET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -2386,7 +2386,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       // Chatter must keep receiving agent events while minimized or hidden in the tray.
-      ...(localPilot && { additionalArguments: ['--chatter-local-session'] }),
+      ...(localAvailable && { additionalArguments: ['--chatter-local-available'] }),
       backgroundThrottling: false,
       ...(savedZoomLevel !== null ? { zoomFactor: Math.pow(1.2, savedZoomLevel) } : {}),
     },
@@ -4455,6 +4455,53 @@ type TrustedServer = {
 };
 
 let trustedServerOrigin: string | null = null;
+let localActive = restoreLocal;
+let localBackend: ReturnType<typeof startLocalBackend> | undefined;
+let switchingLocal = false;
+
+// Starting the worker never changes the renderer's selected server.
+function ensureLocalBackend() {
+  if (!localBackend) {
+    localBackend = startLocalBackend(() => {
+      localBackend = undefined;
+      if (localActive && !isQuitting) {
+        trustedServerOrigin = null;
+        mainWindow?.reload();
+      }
+    });
+    void localBackend.catch(() => { localBackend = undefined; });
+  }
+  return localBackend;
+}
+
+function registerLocalSession() {
+  protocol.handle('chatter-admin', adminAsset);
+  ipcMain.on('local:active', event => {
+    event.returnValue = localActive && event.sender === mainWindow?.webContents && isTrustedIpcSender(event);
+  });
+  const assertLocalSender = (event: Electron.IpcMainInvokeEvent) => {
+    assertTrustedIpcSender(event);
+    if (event.sender !== mainWindow?.webContents) throw Error('untrusted_local_session');
+  };
+  ipcMain.handle('local:switch', async (event, enabled: boolean) => {
+    assertLocalSender(event);
+    if (switchingLocal || typeof enabled !== 'boolean') throw Error('invalid_local_switch');
+    switchingLocal = true;
+    try {
+      const origin = enabled ? (await ensureLocalBackend()).apiBase : null;
+      rememberLocal(enabled);
+      localActive = enabled;
+      trustedServerOrigin = origin;
+    } finally { switchingLocal = false; }
+  });
+  ipcMain.handle('local:session', async event => {
+    assertLocalSender(event);
+    if (!localActive || !localBackend) throw Error('local_backend_unavailable');
+    const backend = await localBackend;
+    if (backend.apiBase !== trustedServerOrigin) throw Error('local_origin_changed');
+    return backend.session();
+  });
+}
 
 function normalizeServerUrl(rawServer: unknown): { apiBase: string; origin: string } {
   if (typeof rawServer !== 'string' || rawServer.length > 2048) {
@@ -4545,7 +4592,7 @@ function setupContentSecurityPolicy(): void {
       `connect-src ${connectSources.join(' ')}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
-      `frame-src ${EFFECT_SCHEME}:${localPilot ? ' chatter-admin://panel' : ''}`,
+      `frame-src ${EFFECT_SCHEME}:${localActive ? ' chatter-admin://panel' : ''}`,
       "base-uri 'none'",
       "form-action 'self'",
     ].join('; ');
@@ -4561,6 +4608,7 @@ function setupContentSecurityPolicy(): void {
 
 ipcMain.handle('security:authorize-server', async (event, rawServer: unknown, rawKey: unknown, forceValidation = false) => {
   assertTrustedIpcSender(event);
+  if (localActive || switchingLocal) throw Error('local_session_active');
   const { apiBase, origin } = normalizeServerUrl(rawServer);
   if (!forceValidation && origin === trustedServerOrigin) {
     return { apiBase, reloadRequired: false };
@@ -4725,7 +4773,6 @@ const hasSingleInstanceLock = !app.isPackaged || app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) {
   app.quit();
 } else {
-  if (!localPilot) app.on('second-instance', () => showMainWindow());
 
   app.whenReady().then(async () => {
     const refreshDisplays = () => {
@@ -4745,24 +4792,14 @@ if (!hasSingleInstanceLock) {
     loadNotificationSettings();
     loadBrowserRuntimeSettings();
     loadTrustedServerOrigin();
-    if (localPilot) {
-      protocol.handle('chatter-admin', adminAsset);
-      try {
-        const local = await startLocalBackend();
-        trustedServerOrigin = local.apiBase;
-        ipcMain.handle('local:session', event => {
-          assertTrustedIpcSender(event);
-          if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
-            throw Error('untrusted_local_session');
-          }
-          return local;
-        });
-      } catch (error) {
-        if (isQuitting) return;
-        dialog.showErrorBox('Chatter Local', String(error));
-        app.quit();
-        return;
-      }
+    if (localAvailable) {
+      registerLocalSession();
+      const background = ensureLocalBackend().catch(error => {
+        console.warn('[local] startup failed', error.message);
+        return null;
+      });
+      if (localActive) trustedServerOrigin = (await background)?.apiBase ?? null;
+      if (isQuitting) return;
     }
     protocol.handle(transcriptScheme, async request => {
       try { return await transcripts.media(request); }
@@ -4779,7 +4816,7 @@ if (!hasSingleInstanceLock) {
     }
     createWindow();
     // A second launch during startup must not create a window before local session IPC is ready.
-    if (localPilot) app.on('second-instance', () => showMainWindow());
+    app.on('second-instance', () => showMainWindow());
     createTray();
     if (!localPilot) setupGithubDesktopUpdater();
   });

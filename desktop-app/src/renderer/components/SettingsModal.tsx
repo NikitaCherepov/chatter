@@ -1,3 +1,4 @@
+import { Button as SetupButton } from './UiPrimitives';
 import { Loader } from './Loader';
 import { SettingsFrame } from './SettingsFrame';
 import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
@@ -92,7 +93,7 @@ const RestrictionsSettings = lazyView(() => import('./RestrictionsSettings').the
 const SubagentModelSettings = lazyView(() => import('./SubagentModelSettings/SubagentModelSettings').then(m => m.SubagentModelSettings));
 const ModelGenerationSettings = lazyView(() => import('./ModelGenerationSettings').then(m => m.ModelGenerationSettings));
 const ChatGptSettings = lazyView(() => import('./ChatGptSettings').then(m => m.ChatGptSettings));
-const LocalAdminPanel = lazyView(() => import('./LocalAdminPanel').then(m => m.LocalAdminPanel));
+const LocalAdmin = lazyView(() => import('./LocalAdmin').then(m => m.default));
 const LearningSettings = lazyView(() => import('./LearningSettings').then(m => m.LearningSettings));
 const AboutSettings = lazyView(() => import('./AboutSettings/AboutSettings').then(m => m.AboutSettings));
 const DictationSettings = lazyView(() => import('./DictationSettings').then(m => m.DictationSettings));
@@ -133,7 +134,7 @@ const sectionPreloads: Partial<Record<Section, () => void>> = {
   restrictions: RestrictionsSettings.preload,
   agents: SubagentModelSettings.preload,
   models: ModelGenerationSettings.preload,
-  admin: ChatGptSettings.preload,
+  admin: window.electronAPI?.localSession ? LocalAdmin.preload : ChatGptSettings.preload,
   learning: LearningSettings.preload,
   about: AboutSettings.preload,
   voice: DictationSettings.preload,
@@ -2679,6 +2680,8 @@ export function SettingsModal({
           {section === 'models' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.models.title')}</div>
+              {isAdmin && window.electronAPI?.localSession && <SetupButton className={s.panelTitle}
+                onClick={() => selectSettingsSection('admin')}>{t('modelManager.link')} →</SetupButton>}
               <div className={s.modelDefaults}><AccountModelControls catalog={modelCatalog} /></div>
               <p className={agentsStyles.intro}>{t('settings.models.help')}</p>
               <ModelGenerationSettings models={modelsCatalog} settings={modelSettingsMap} loading={modelsLoading} savingId={modelsSavingId}
@@ -2887,11 +2890,10 @@ export function SettingsModal({
           )}
 
           {section === 'admin' && isAdmin && (
+            window.electronAPI?.localSession ? <LocalAdmin key={appScope} onModels={() => selectSettingsSection('models')} /> :
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.admin')}</div>
-              {window.electronAPI?.localSession
-                ? <LocalAdminPanel key={appScope}><ChatGptSettings /></LocalAdminPanel>
-                : <ChatGptSettings />}
+              <ChatGptSettings />
             </div>
           )}
 

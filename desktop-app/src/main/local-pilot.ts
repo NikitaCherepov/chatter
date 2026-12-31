@@ -1,10 +1,10 @@
-import { app, dialog, safeStorage } from 'electron';
+import { app, safeStorage } from 'electron';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Explicit opt-in with a separate Chromium profile, including cookies and server trust.
+// Keep the original test profile and its Windows encryption key isolated.
 export const localPilot = process.platform === 'win32' && process.argv.includes('--chatter-local');
 if (localPilot) {
   const profile = path.join(app.getPath('userData'), 'local-pilot');
@@ -15,9 +15,19 @@ if (localPilot) {
 
 type Ready = { port: number; key: string; tokens: { access_token: string; refresh_token: string } };
 
-export async function startLocalBackend() {
-  const runtime = app.isPackaged ? path.join(process.resourcesPath, 'local-backend')
+const runtime = app.isPackaged ? path.join(process.resourcesPath, 'local-backend')
     : path.join(app.getAppPath(), 'release', 'local-runtime', 'local-backend');
+
+export const localAvailable = process.platform === 'win32' && fs.existsSync(path.join(runtime, 'start.cjs'));
+const preference = path.join(app.getPath('userData'), 'local.enabled');
+export const restoreLocal = localAvailable && (localPilot || fs.existsSync(preference));
+
+export function rememberLocal(enabled: boolean) {
+  if (enabled) fs.writeFileSync(preference, '1');
+  else fs.rmSync(preference, { force: true });
+}
+
+export async function startLocalBackend(onStopped: () => void) {
   const node = path.join(runtime, 'node.exe');
   const data = path.join(app.getPath('userData'), 'backend');
   fs.mkdirSync(data, { recursive: true });
@@ -75,10 +85,7 @@ export async function startLocalBackend() {
       worker.once('exit', code => {
         clearTimeout(timeout);
         if (!active) reject(Error('Local backend stopped during startup (' + code + ')'));
-        else if (!closing) {
-          dialog.showErrorBox('Chatter Local', 'Local backend stopped. Restart Chatter to reconnect.');
-          app.quit();
-        }
+        else if (!closing) onStopped();
       });
       worker.once('message', (message: Ready & { error?: string }) => {
         clearTimeout(timeout);
@@ -89,7 +96,23 @@ export async function startLocalBackend() {
     });
     if (closing) throw Error('Local backend stopped during startup');
     active = true;
-    return { apiBase: 'http://127.0.0.1:' + ready.port, key: ready.key, tokens: ready.tokens };
+    const apiBase = 'http://127.0.0.1:' + ready.port;
+    // A background worker may have been running longer than the login token lifetime.
+    async function session() {
+      const tokens = await new Promise<Ready['tokens']>((resolve, reject) => {
+        function reply(message: { tokens?: Ready['tokens'] }) {
+          clearTimeout(timer);
+          worker.off('message', reply);
+          if (message.tokens?.access_token) resolve(message.tokens);
+          else reject(Error('local_session_unavailable'));
+        }
+        const timer = setTimeout(() => reply({}), 5000);
+        worker.on('message', reply);
+        worker.send('owner-session', error => { if (error) reply({}); });
+      });
+      return { apiBase, key: ready.key, tokens };
+    }
+    return { apiBase, session };
   } catch (error) {
     await stop();
     throw error;

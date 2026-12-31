@@ -142,6 +142,7 @@ import {
 import { assignUserPlan, ensureUserMonthlyUsageWindow, quotaView, type PlanDuration } from './services/monthly-usage.js';
 import { runMigrations } from './services/migrations.js';
 import { desktopOwner } from './services/desktop-owner.js';
+import { localModelSetup } from './services/local-model-setup.js';
 import { resolveImageFile, getUploadsDir } from './services/image-storage.js';
 import { attachMediaAsset, deleteMediaAssetIfUnreferenced, detachImageUrlFromEntity, getMediaAssetByUrl, pruneExpiredMediaAssets, removeMediaReferencesForEntity, saveImageAsset, saveChatPhotos } from './services/media-assets.js';
 import { importCharacterCard, listCharacterCardPromptSummaries, MAX_CHARACTER_CARD_BYTES, parseCharacterCard, toCharacterCardPreview } from './services/character-card-import.js';
@@ -6135,7 +6136,22 @@ panel.post('/chatgpt/connections/:id/test', chatGptAction(async req => {
 }));
 panel.put('/model-settings', (req, res) => {
   try {
-    updateModelSettings(req.body);
+    if (owner && req.authUserId === owner.id && req.body?.expectedSettings !== undefined) {
+      const { expectedSettings, forgetKeyId } = req.body;
+      const saved = db.transaction(() => {
+        const current = publicModelSettings();
+        if (JSON.stringify(current) !== JSON.stringify(expectedSettings)) return false;
+        // Only forget a previously linked key after checking all vault consumers.
+        const mayForget = Number.isSafeInteger(forgetKeyId)
+          && allModels(current).some(card => card.model && card.apiKeyId === forgetKeyId);
+        updateModelSettings(req.body);
+        if (mayForget && !apiKeyUsage(forgetKeyId).length) {
+          db.prepare('DELETE FROM api_keys WHERE id = ?').run(forgetKeyId);
+        }
+        return true;
+      })();
+      if (!saved) return res.status(409).json({ error: 'model_settings_changed' });
+    } else updateModelSettings(req.body);
     refreshConfiguredModels();
     broadcastModelCatalogUpdated();
     return res.json(publicModelSettings());
@@ -8295,6 +8311,10 @@ if (owner) {
     } catch { /* Do not forward upstream error bodies or credentials. */ }
     return res.status(502).json({ error: 'openrouter_catalog_failed' });
   });
+  localPanel.use('/setup', localModelSetup(() => {
+    refreshConfiguredModels();
+    broadcastModelCatalogUpdated();
+  }));
   localPanel.use(panel);
   app.use('/api/v1/admin/panel', localPanel);
 }
@@ -8360,6 +8380,15 @@ const onListening = async () => {
   });
 
   if (owner) {
+    process.on('message', message => {
+      if (message !== 'owner-session' || !process.connected) return;
+      try {
+        if (validateServerAccessKey(owner.key)?.id !== owner.keyId) throw Error('desktop_owner_key_missing');
+        process.send!({ tokens: issueAuthTokens(owner.id, owner.keyId) });
+      } catch {
+        process.send!({ error: 'local_session_unavailable' });
+      }
+    });
     process.send!({ port: address.port, key: owner.key, tokens: issueAuthTokens(owner.id, owner.keyId) });
   }
 };

@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../lib/auth';
-import { clearServerConnection, configureServerConnection, loadServerConnection } from '../lib/api';
+import { Icon } from '../components/Icon';
+import { clearServerConnection, configureServerConnection, loadServerConnection, switchLocal } from '../lib/api';
 import { lazyView, preloadOnIntent } from '../components/LazyView';
 import s from './AuthPage.module.scss';
 
@@ -20,9 +21,35 @@ export function AuthPage() {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [connected, setConnected] = useState(() => Boolean(loadServerConnection()));
+  const { localAvailable, localSession } = window.electronAPI;
+  const [step, setStep] = useState<'home' | 'help' | 'server' | 'account' | 'recovery'>(() =>
+    localSession ? 'recovery' : loadServerConnection() ? 'account' : localAvailable ? 'home' : 'server'
+  );
   const [connectionLink, setConnectionLink] = useState('');
   const [showForgotPassword, setShowForgotPassword] = useState(false);
+
+  const go = (next: 'home' | 'help' | 'server') => {
+    setError('');
+    setConnectionLink('');
+    setStep(next);
+  };
+
+  const switchConnection = async (action: () => Promise<void>) => {
+    setError('');
+    setLoading(true);
+    try {
+      await action();
+    } catch {
+      setLoading(false);
+      setError(t('auth.start.switchError'));
+    }
+  };
+
+  const startLocal = () => switchConnection(() => switchLocal(true));
+  const changeServer = () => switchConnection(async () => {
+    await clearServerConnection();
+    window.location.reload();
+  });
 
   const handleConnection = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,9 +61,12 @@ export function AuthPage() {
         window.location.reload();
         return;
       }
-      setConnected(true);
-    } catch (err: any) {
-      setError(err?.message || t('auth.error.generic'));
+      setConnectionLink('');
+      setStep('account');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      setError(t(err instanceof TypeError || /invalid_connection_link|invalid_server_access_key|invalid_server_url/.test(message)
+        ? 'auth.start.invalidLink' : 'auth.start.connectionFailed'));
     } finally { setLoading(false); }
   };
 
@@ -66,23 +96,69 @@ export function AuthPage() {
 
   return (
     <div className={s.container}>
-      <div className={s.card}>
+      <div className={step === 'account' ? s.card : s.start}>
         <div className={s.logoRow}>
+          {localAvailable && (step === 'help' || step === 'server') && (
+            <button type="button" className={s.back} aria-label={t('common.back')} disabled={loading} onClick={() => go('home')}>
+              <Icon name="back" size={23} />
+            </button>
+          )}
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
             <rect width="28" height="28" rx="7" fill="var(--accent)" />
             <path d="M8 14L12 18L20 10" stroke="var(--accent-contrast)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <h1 className={s.title}>Chatter</h1>
         </div>
-        <p className={s.subtitle}>{connected ? (mode === 'login' ? t('auth.subtitle.signIn') : t('auth.subtitle.createAccount')) : t('auth.connection.subtitle')}</p>
-
-        {!connected ? (
+        {step === 'home' && <>
+          <h2>{t('auth.start.title')}</h2>
+          <p className={s.subtitle}>{t('auth.start.subtitle')}</p>
+          <div className={s.form}>
+            <button className={s.choice} onClick={startLocal} disabled={loading}>
+              <Icon name="monitor" size={25} />
+              <span>{loading ? t('common.pleaseWait') : t('auth.start.local')}<small>{t('auth.start.localHint')}</small></span>
+              <Icon name="next" size={16} />
+            </button>
+            <button className={s.choice} onClick={() => go('server')} disabled={loading}>
+              <Icon name="server" size={25} />
+              <span>{t('auth.start.server')}<small>{t('auth.start.serverHint')}</small></span>
+              <Icon name="next" size={16} />
+            </button>
+            <button className={s.subtle} disabled={loading} onClick={() => go('help')}>{t('auth.start.help')}</button>
+          </div>
+        </>}
+        {step === 'help' && <div className={s.form}>
+          <h2>{t('auth.start.help')}</h2>
+          <aside>
+            <strong>{t('auth.start.local')}</strong><br />{t('auth.start.localHelp')}<br /><br />
+            <strong>{t('auth.start.server')}</strong><br />{t('auth.start.serverHelp')}
+          </aside>
+          <button className={s.button} disabled={loading} onClick={startLocal}>{loading ? t('common.pleaseWait') : t('auth.start.local')}</button>
+          <button className={s.subtle} disabled={loading} onClick={() => go('server')}>{t('auth.start.server')}</button>
+        </div>}
+        {step === 'recovery' && <div className={s.form}>
+          <h2>{t('auth.start.sessionError')}</h2>
+          <button className={s.button} disabled={loading} onClick={startLocal}>{loading ? t('common.pleaseWait') : t('auth.start.retry')}</button>
+          <button className={s.subtle} disabled={loading} onClick={() => switchConnection(() => switchLocal(false))}>
+            {loading ? t('common.pleaseWait') : t('auth.start.return')}
+          </button>
+        </div>}
+        {step === 'server' && <>
+          <h2>{t('auth.start.server')}</h2>
+          <p className={s.subtitle}>{t('auth.start.linkHint')}</p>
           <form onSubmit={handleConnection} className={s.form}>
-            <input className={s.input} type="text" placeholder={t('auth.connection.placeholder')} value={connectionLink} onChange={(e) => setConnectionLink(e.target.value)} required autoFocus />
-            {error && <div className={s.error}>{error}</div>}
-            <button className={s.button} type="submit" disabled={loading}>{loading ? t('common.pleaseWait') : t('auth.connection.connect')}</button>
+            <label>{t('auth.start.link')}
+              <input className={s.input} type="text" placeholder="chatter://connect?…" autoComplete="off" spellCheck={false} disabled={loading} value={connectionLink} onChange={(e) => { setConnectionLink(e.target.value); setError(''); }} required autoFocus />
+            </label>
+            <button className={s.button} type="submit" disabled={loading || !connectionLink.trim()}>{loading ? t('common.pleaseWait') : t('auth.connection.connect')}</button>
+            <details>
+              <summary>{t('auth.start.getLink')}</summary>
+              <aside>{t('auth.start.linkHelp')}</aside>
+            </details>
           </form>
-        ) : <>
+        </>}
+        {step !== 'account' && error && <div role="alert" className={s.error}>{error}</div>}
+        {step === 'account' && <>
+        <p className={s.subtitle}>{mode === 'login' ? t('auth.subtitle.signIn') : t('auth.subtitle.createAccount')}</p>
 
         <form onSubmit={handleSubmit} className={s.form}>
           {mode === 'register' && (
@@ -138,7 +214,7 @@ export function AuthPage() {
             {mode === 'login' ? t('auth.actions.signUp') : t('auth.actions.signIn')}
           </a>
         </p>
-        <p className={s.switchText}><a href="#" className={s.link} onClick={async (e) => { e.preventDefault(); await clearServerConnection(); window.location.reload(); }}>{t('auth.connection.change')}</a></p>
+        <p className={s.switchText}><button className={s.subtle} disabled={loading} onClick={changeServer}>{localAvailable ? t('auth.start.return') : t('auth.connection.change')}</button></p>
         </>}
       </div>
 
