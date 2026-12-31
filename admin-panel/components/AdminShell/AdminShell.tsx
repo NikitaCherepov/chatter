@@ -28,6 +28,7 @@ export type AdminSection =
 type NavItem = { id: AdminSection; label: string; icon: IconName };
 
 type Props = {
+  sections?: AdminSection[];
   section: AdminSection;
   selectedUserId: number | null;
   selectedUsage?: { from: string; to: string };
@@ -42,6 +43,7 @@ type Props = {
 };
 
 export function AdminShell({
+  sections,
   section,
   selectedUserId,
   selectedUsage,
@@ -55,7 +57,7 @@ export function AdminShell({
   onInsertModelChanges,
 }: Props) {
   const { t } = useTranslation();
-  const updateQuery = useServerUpdate();
+  const updateQuery = useServerUpdate(!sections);
   const updateAvailable = updateQuery.data?.supported && updateQuery.data.available;
 
   const primaryItems: NavItem[] = [
@@ -77,7 +79,7 @@ export function AdminShell({
     { id: 'storage', label: t('storage.title'), icon: 'backups' },
     { id: 'backups', label: t('nav.backups'), icon: 'backups' },
     { id: 'logs', label: t('nav.logs'), icon: 'logs' },
-    { id: 'security', label: t('nav.security'), icon: 'security' },
+    { id: 'security', label: t(sections ? 'security.apiKeys' : 'nav.security'), icon: 'security' },
     { id: 'settings', label: t('nav.settings'), icon: 'settings' },
   ];
 
@@ -97,7 +99,7 @@ export function AdminShell({
     storage: [t('storage.title'), t('storage.description')],
     backups: [t('nav.backupsTitle'), t('nav.backupsDesc')],
     logs: [t('nav.logsTitle'), t('nav.logsDesc')],
-    security: [t('nav.securityTitle'), t('nav.securityDesc')],
+    security: sections ? [t('security.apiKeys'), t('security.apiKeysDescription')] : [t('nav.securityTitle'), t('nav.securityDesc')],
     settings: [t('nav.settingsTitle'), t('nav.settingsDesc')],
   };
 
@@ -113,15 +115,17 @@ export function AdminShell({
           <span className={styles.adminLabel}>Admin</span>
         </div>
         <nav className={styles.navigation} aria-label={t('nav.mainNav')}>
-          <NavigationItems items={primaryItems} active={section} onSelect={onSectionChange} />
-          <div className={styles.divider} />
-          <NavigationItems items={secondaryItems} active={section} onSelect={onSectionChange} />
+          <NavigationItems items={sections ? primaryItems.filter(item => sections.includes(item.id)) : primaryItems} active={section} onSelect={onSectionChange} />
+          {(!sections || secondaryItems.some(item => sections.includes(item.id))) && <>
+            <div className={styles.divider} />
+            <NavigationItems items={sections ? secondaryItems.filter(item => sections.includes(item.id)) : secondaryItems} active={section} onSelect={onSectionChange} />
+          </>}
         </nav>
         <AdminAssistant
           section={section}
           selectedUserId={selectedUserId}
           selectedUsage={selectedUsage}
-          sections={[...primaryItems, ...secondaryItems].map(({ id }) => ({
+          sections={[...primaryItems, ...secondaryItems].filter(item => !sections || sections.includes(item.id)).map(({ id }) => ({
             id, title: titles[id][0], detail: titles[id][1],
           }))}
           settings={settings}
@@ -133,9 +137,9 @@ export function AdminShell({
         <div className={styles.account}>
           <span className={styles.avatar}>{username.slice(0, 1).toUpperCase()}</span>
           <span className={styles.username}>{username}</span>
-          <button className={styles.logout} type="button" onClick={onLogout} title={t('nav.logout')}>
+          {!sections && <button className={styles.logout} type="button" onClick={onLogout} title={t('nav.logout')}>
             <Icon name="logout" />
-          </button>
+          </button>}
         </div>
       </aside>
       <main className={styles.workspace}>
@@ -144,7 +148,7 @@ export function AdminShell({
             <h1>{title}</h1>
             <p>{subtitle}</p>
           </div>
-          <div className={styles.headerStatus}>
+          {!sections && <div className={styles.headerStatus}>
             {updateAvailable && (
               <button
                 type="button"
@@ -162,7 +166,7 @@ export function AdminShell({
               <span />
               {healthy ? t('nav.serverHealthy') : t('nav.serverNeedsCheck')}
             </div>
-          </div>
+          </div>}
         </header>
         <div className={styles.content}>{children}</div>
       </main>

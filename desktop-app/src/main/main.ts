@@ -1,4 +1,5 @@
 import { localPilot, startLocalBackend } from './local-pilot';
+import { adminAsset } from './local-admin';
 import { desktopDisplays, EffectDesktop, geometryHelper } from './effect-desktop';
 import { configureChatWindows, detachedBounds } from './chat-windows';
 import { LocalTerminals } from './terminal';
@@ -389,6 +390,7 @@ ipcMain.handle('mcp:cancel',(event,requestId:string)=>{
 });
 const execFileAsync = util.promisify(execFile);
 protocol.registerSchemesAsPrivileged([
+  ...(localPilot ? [{ scheme: 'chatter-admin', privileges: { standard: true, secure: true, supportFetchAPI: true } }] : []),
   { scheme: EFFECT_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: transcriptScheme, privileges: { standard: true, secure: true, stream: true } },
   { scheme: EMBEDDED_WIDGET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -4543,7 +4545,7 @@ function setupContentSecurityPolicy(): void {
       `connect-src ${connectSources.join(' ')}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
-      `frame-src ${EFFECT_SCHEME}:`,
+      `frame-src ${EFFECT_SCHEME}:${localPilot ? ' chatter-admin://panel' : ''}`,
       "base-uri 'none'",
       "form-action 'self'",
     ].join('; ');
@@ -4744,6 +4746,7 @@ if (!hasSingleInstanceLock) {
     loadBrowserRuntimeSettings();
     loadTrustedServerOrigin();
     if (localPilot) {
+      protocol.handle('chatter-admin', adminAsset);
       try {
         const local = await startLocalBackend();
         trustedServerOrigin = local.apiBase;

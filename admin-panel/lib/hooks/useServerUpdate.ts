@@ -2,10 +2,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { serverUpdateService, type ServerUpdateInfo } from '../services/serverUpdateService';
 import { activeUpdateStatuses } from '../services/serverUpdateState';
 
-export function useServerUpdate() {
+export function useServerUpdate(enabled = true) {
   const queryClient = useQueryClient();
 
   return useQuery({
+    enabled,
     queryKey: ['server-update'],
     queryFn: () => {
       const current = queryClient.getQueryData<ServerUpdateInfo>(['server-update']);

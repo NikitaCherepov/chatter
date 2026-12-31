@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { usePanelDirty } from '../../../lib/hooks/usePanelDirty';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../lib/api';
 import type { ApiKey, ImageGenParamPolicy, ImageGenerationSettings } from '../../../lib/types';
@@ -109,13 +110,17 @@ function ParamPolicyEditor({
 }
 
 export function ImageGenerationPage({
-  settings,
-  onChange,
+  local,
+  onDirtyChange,
+  settings: savedSettings,
+  onChange: updateSettings,
   saving,
   saveState,
   onBack,
   onSave,
 }: {
+  local: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   settings: ImageGenerationSettings;
   onChange: (patch: Partial<ImageGenerationSettings>) => void;
   saving: boolean;
@@ -129,6 +134,35 @@ export function ImageGenerationPage({
   const [checkError, setCheckError] = useState('');
   const [toggleSaving, setToggleSaving] = useState(false);
   const [toggleError, setToggleError] = useState('');
+  const [draft, setDraft] = useState<Partial<ImageGenerationSettings>>({});
+  const [localSaving, setLocalSaving] = useState(false);
+  const [localStatus, setLocalStatus] = useState('');
+  const settings = local ? { ...savedSettings, ...draft } : savedSettings;
+  const dirty = local && JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  usePanelDirty(onDirtyChange, dirty || localSaving || toggleSaving);
+  function onChange(patch: Partial<ImageGenerationSettings>) {
+    if (!local) return updateSettings(patch);
+    setLocalStatus('');
+    setDraft(current => ({ ...current, ...patch }));
+  }
+  async function saveLocal(event: FormEvent) {
+    event.preventDefault();
+    if (localSaving || toggleSaving || !dirty) return;
+    setLocalSaving(true);
+    setLocalStatus('');
+    try {
+      const saved = await api<ImageGenerationSettings>('/api/image-generation/settings', {
+        method: 'PUT', body: JSON.stringify(draft),
+      });
+      updateSettings(saved);
+      setDraft(current => current === draft ? {} : current);
+      setLocalStatus(t('common.settingsApplied'));
+    } catch (error) {
+      setLocalStatus(t('common.error') + ': ' + (error as Error).message);
+    } finally {
+      setLocalSaving(false);
+    }
+  }
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [showCreateKey, setShowCreateKey] = useState(false);
   const [newKeyName, setNewKeyName] = useState('');
@@ -423,7 +457,7 @@ export function ImageGenerationPage({
 
   async function toggleEnabled(enabled: boolean) {
     const previous = settings.enabled;
-    onChange({ enabled });
+    updateSettings({ enabled });
     setToggleSaving(true);
     setToggleError('');
     try {
@@ -431,9 +465,9 @@ export function ImageGenerationPage({
         method: 'PUT',
         body: JSON.stringify({ enabled }),
       });
-      onChange({ enabled: saved.enabled });
+      updateSettings({ enabled: saved.enabled });
     } catch (error) {
-      onChange({ enabled: previous });
+      updateSettings({ enabled: previous });
       setToggleError(error instanceof Error ? error.message : String(error));
     } finally {
       setToggleSaving(false);
@@ -444,10 +478,13 @@ export function ImageGenerationPage({
     <IntegrationDetailPage
       title={t('integrations.imageGeneration.pageTitle')}
       description={t('integrations.imageGeneration.pageDescription')}
-      saving={saving}
-      saveState={saveState}
+      saving={local ? localSaving : saving}
+      saveState={local ? localStatus : saveState}
+      saveDisabled={local && (toggleSaving || !dirty)}
+      saveActionLabel={local ? t('common.save') : undefined}
+      saveSavingLabel={local ? t('common.savingChanges') : undefined}
       onBack={onBack}
-      onSave={onSave}
+      onSave={local ? saveLocal : onSave}
     >
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
@@ -461,7 +498,7 @@ export function ImageGenerationPage({
             label={toggleSaving
               ? t('integrations.imageGeneration.savingEnabled')
               : t('integrations.imageGeneration.enabled')}
-            disabled={toggleSaving}
+            disabled={toggleSaving || localSaving}
           />
           {toggleError && <span className={styles.checkError}>{toggleError}</span>}
           <FormField label={t('integrations.imageGeneration.providerLabel')} hint={t('integrations.imageGeneration.providerHint')}>
@@ -508,7 +545,7 @@ export function ImageGenerationPage({
               checkResult ? <span className={styles.checkSuccess}>{t('integrations.imageGeneration.modelAvailable')}</span> : undefined
             }
           >
-            <div className={styles.inputWithAction}>
+            <div className={local ? undefined : styles.inputWithAction}>
               <Select
                 value={isKnownModel ? modelId : CUSTOM_MODEL}
                 onChange={(value) => {
@@ -529,14 +566,14 @@ export function ImageGenerationPage({
                 valueFallbackLabel={modelName || modelId || undefined}
                 aria-label={t('integrations.imageGeneration.modelLabel')}
               />
-              <button
+              {!local && <button
                 className={styles.checkButton}
                 type="button"
                 onClick={checkModel}
                 disabled={checking || !checkReady}
               >
                 {checking ? t('integrations.imageGeneration.checking') : t('integrations.imageGeneration.checkButton')}
-              </button>
+              </button>}
             </div>
             {!isKnownModel && (
               <Input

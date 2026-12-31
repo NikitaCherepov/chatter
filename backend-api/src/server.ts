@@ -326,6 +326,8 @@ const queueUserMessengerNotification = (
 import { createModelApiRouter, abortModelApiKeyRequests } from './model-api.js';
 import { createModelApiKey, listModelApiKeys, modelsForApiOwner, revokeModelApiKey, updateModelApiKeyModels } from './services/model-api-keys.js';
 const app = express();
+// Share the handlers, but authenticate the manager and local owner separately.
+const panel = express.Router();
 app.use('/v1', createModelApiRouter());
 const PORT = Number.parseInt(process.env.BACKEND_API_PORT || '3050', 10) || 3050;
 const BACKEND_INTERNAL_TOKEN = `${process.env.BACKEND_INTERNAL_TOKEN || ''}`.trim();
@@ -1443,8 +1445,8 @@ app.post('/api/v1/auth/reset-password', (req, res) => {
 
 app.use('/api/v1', authMiddleware);
 app.use('/api/v1/mcp', userMcpRouter(req => accountIdFromRequest(req)));
-app.use('/internal/admin/mcp', internalAuth, adminMcpRouter());
-app.use('/internal/admin/storage', internalAuth, adminStorageRouter());
+panel.use('/mcp', adminMcpRouter());
+panel.use('/storage', adminStorageRouter());
 app.use('/api/v1/storage', storageRouter(req => accountIdFromRequest(req),broadcastToChat));
 app.use('/api/v1', (req: AuthedRequest, _res, next) => {
   const user = getUserById(resolveAccountId(req.authUserId!));
@@ -1669,12 +1671,12 @@ registerPlayerInstructionRoutes(app, req => accountIdFromRequest(req));
 registerIntuitionRoutes(app, req => accountIdFromRequest(req));
 registerAutoConfirmationRoutes(app, req => accountIdFromRequest(req));
 registerThemeLibraryRoutes(app, req => accountIdFromRequest(req));
-app.get('/internal/admin/decision/settings', internalAuth, (_req, res) => res.json(decisionPublicSettings()));
-app.put('/internal/admin/decision/settings', internalAuth, (req, res) => {
+panel.get('/decision/settings', (_req, res) => res.json(decisionPublicSettings()));
+panel.put('/decision/settings', (req, res) => {
   try { res.json(setDecisionSettings(req.body)); }
   catch { res.status(400).json({ error: 'decision_invalid_settings' }); }
 });
-app.post('/internal/admin/decision/test', internalAuth, async (_req, res) => {
+panel.post('/decision/test', async (_req, res) => {
   try {
     const result = await runDecision({ purpose: 'connection-test', input: 'The sky is blue.',
       questions: [{ id: 'blue', question: 'Does this text mention the sky?' }] });
@@ -4828,12 +4830,12 @@ app.delete('/internal/prompts/:id', internalAuth, internalAdminAuth, (req, res) 
 
 // ── Internal (admin-panel via manager): Admin Prompts CRUD ───────────────────
 
-app.get('/internal/admin/prompts', internalAuth, (_req, res) => {
+panel.get('/prompts', (_req, res) => {
   const prompts = getAllPrompts();
   return res.json({ prompts });
 });
 
-app.get('/internal/admin/prompts/:id', internalAuth, (req, res) => {
+panel.get('/prompts/:id', (req, res) => {
   const promptId = Number.parseInt(req.params.id, 10);
   if (!Number.isFinite(promptId) || promptId <= 0) return res.status(400).json({ error: 'bad_prompt_id' });
   const prompt = getPromptById(promptId);
@@ -4841,7 +4843,7 @@ app.get('/internal/admin/prompts/:id', internalAuth, (req, res) => {
   return res.json({ prompt });
 });
 
-app.post('/internal/admin/prompts', internalAuth, (req, res) => {
+panel.post('/prompts', (req, res) => {
   const name = `${req.body?.name || ''}`.trim();
   const description = `${req.body?.description || ''}`.trim();
   const content = `${req.body?.content || ''}`.trim();
@@ -4858,7 +4860,7 @@ app.post('/internal/admin/prompts', internalAuth, (req, res) => {
   }
 });
 
-app.put('/internal/admin/prompts/:id/name', internalAuth, (req, res) => {
+panel.put('/prompts/:id/name', (req, res) => {
   const promptId = Number.parseInt(req.params.id, 10);
   const name = `${req.body?.name || ''}`.trim();
   if (!Number.isFinite(promptId) || promptId <= 0) return res.status(400).json({ error: 'bad_prompt_id' });
@@ -4875,7 +4877,7 @@ app.put('/internal/admin/prompts/:id/name', internalAuth, (req, res) => {
   }
 });
 
-app.put('/internal/admin/prompts/:id/description', internalAuth, (req, res) => {
+panel.put('/prompts/:id/description', (req, res) => {
   const promptId = Number.parseInt(req.params.id, 10);
   const description = `${req.body?.description || ''}`.trim();
   if (!Number.isFinite(promptId) || promptId <= 0) return res.status(400).json({ error: 'bad_prompt_id' });
@@ -4887,7 +4889,7 @@ app.put('/internal/admin/prompts/:id/description', internalAuth, (req, res) => {
   return res.json({ ok: true });
 });
 
-app.put('/internal/admin/prompts/:id/content', internalAuth, (req, res) => {
+panel.put('/prompts/:id/content', (req, res) => {
   const promptId = Number.parseInt(req.params.id, 10);
   const content = `${req.body?.content || ''}`.trim();
   if (!Number.isFinite(promptId) || promptId <= 0) return res.status(400).json({ error: 'bad_prompt_id' });
@@ -4900,7 +4902,7 @@ app.put('/internal/admin/prompts/:id/content', internalAuth, (req, res) => {
   return res.json({ ok: true });
 });
 
-app.put('/internal/admin/prompts/:id/default', internalAuth, (req, res) => {
+panel.put('/prompts/:id/default', (req, res) => {
   const promptId = Number.parseInt(req.params.id, 10);
   if (!Number.isFinite(promptId) || promptId <= 0) return res.status(400).json({ error: 'bad_prompt_id' });
 
@@ -4911,7 +4913,7 @@ app.put('/internal/admin/prompts/:id/default', internalAuth, (req, res) => {
   return res.json({ ok: true });
 });
 
-app.delete('/internal/admin/prompts/:id', internalAuth, (req, res) => {
+panel.delete('/prompts/:id', (req, res) => {
   const promptId = Number.parseInt(req.params.id, 10);
   if (!Number.isFinite(promptId) || promptId <= 0) return res.status(400).json({ error: 'bad_prompt_id' });
 
@@ -5210,17 +5212,18 @@ const withAccountIdentities = <T extends { id: number }>(user: T) => {
   };
 };
 
-app.get('/internal/admin/users-overview', internalAuth, (_req, res) => {
+const panelUsers = (_req, res) => {
   return res.json(adminUsers());
-});
+};
+app.get('/internal/admin/users-overview', internalAuth, panelUsers);
 
-app.get('/internal/admin/model-api/keys', internalAuth, (_req,res)=>res.set('Cache-Control','no-store').json({keys:listModelApiKeys()}));
-app.get('/internal/admin/model-api/models', internalAuth, (req,res)=>res.set('Cache-Control','no-store').json({models:modelsForApiOwner(Number(req.query.owner_user_id))}));
-app.post('/internal/admin/model-api/keys', internalAuth, (req,res)=>{
+panel.get('/model-api/keys', (_req,res)=>res.set('Cache-Control','no-store').json({keys:listModelApiKeys()}));
+panel.get('/model-api/models', (req,res)=>res.set('Cache-Control','no-store').json({models:modelsForApiOwner(Number(req.query.owner_user_id))}));
+panel.post('/model-api/keys', (req,res)=>{
   try {res.set('Cache-Control','no-store').status(201).json(createModelApiKey(req.body));}
   catch(error: any){res.status(400).json({error:['invalid_owner','invalid_name','invalid_models','model_not_available'].includes(error?.message)?error.message:'key_creation_failed'});}
 });
-app.patch('/internal/admin/model-api/keys/:id', internalAuth, (req,res)=>{
+panel.patch('/model-api/keys/:id', (req,res)=>{
   try {
     const result = updateModelApiKeyModels(Number(req.params.id),req.body);
     abortModelApiKeyRequests(result.id,result.models);
@@ -5230,22 +5233,22 @@ app.patch('/internal/admin/model-api/keys/:id', internalAuth, (req,res)=>{
     return res.status(code==='key_not_found'?404:code==='key_revoked'?409:400).json({error:code});
   }
 });
-app.delete('/internal/admin/model-api/keys/:id', internalAuth, (req,res)=>{
+panel.delete('/model-api/keys/:id', (req,res)=>{
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:'bad_key_id'});
   revokeModelApiKey(id);abortModelApiKeyRequests(id);return res.json({ok:true});
 });
 
-app.get('/internal/admin/server-access-keys', internalAuth, (_req, res) => {
+panel.get('/server-access-keys', (_req, res) => {
   return res.json({ keys: listServerAccessKeys(), enabled: isServerAccessKeyGateEnabled(), encryption_enabled: Boolean(process.env.ENCRYPTION_KEY) });
 });
 
-app.post('/internal/admin/server-access-keys', internalAuth, (req, res) => {
+panel.post('/server-access-keys', (req, res) => {
   res.set('Cache-Control', 'no-store');
   return res.status(201).json({ key: createServerAccessKey(`${req.body?.name || ''}`) });
 });
 
-app.post('/internal/admin/server-access-keys/:id/reveal', internalAuth, (req, res) => {
+panel.post('/server-access-keys/:id/reveal', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'bad_key_id' });
@@ -5258,22 +5261,24 @@ app.post('/internal/admin/server-access-keys/:id/reveal', internalAuth, (req, re
   }
 });
 
-app.delete('/internal/admin/server-access-keys/:id', internalAuth, (req, res) => {
+panel.delete('/server-access-keys/:id', (req, res) => {
   const keyId = Math.floor(Number(req.params.id));
   if (!Number.isFinite(keyId) || keyId <= 0) return res.status(400).json({ error: 'bad_key_id' });
+  if (owner?.keyId === keyId) return res.status(409).json({ error: 'desktop_owner_key_protected' });
   const result = revokeServerAccessKey(keyId);
   if (!result.changes) return res.status(404).json({ error: 'key_not_found' });
   return res.json({ ok: true });
 });
 
-app.get('/internal/admin/users-overview/:id', internalAuth, (req, res) => {
+const panelUser = (req, res) => {
   const userId = resolveInternalAccountId(req.params.id);
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
 
   const result = adminUser(userId);
   if (!result) return res.status(404).json({ error: 'user_not_found' });
   return res.json(result);
-});
+};
+app.get('/internal/admin/users-overview/:id', internalAuth, panelUser);
 
 app.get('/internal/users/by-telegram/:telegramId', internalAuth, (req, res) => {
   const telegramId = Math.floor(Number(req.params.telegramId));
@@ -5496,7 +5501,7 @@ app.delete('/internal/users/:id/ban', internalAuth, async (req, res) => {
 
 // ── Internal: Admin generate new password ────────────────────────────────
 
-app.post('/internal/admin/users/:id/generate-password', internalAuth, (req, res) => {
+panel.post('/users/:id/generate-password', (req, res) => {
   const userId = resolveInternalAccountId(req.params.id);
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
 
@@ -5599,8 +5604,9 @@ app.get('/api/v1/admin/users/:id', adminMiddleware, (req: AuthedRequest, res) =>
   return res.json({ user: withAccountIdentities(user), ban });
 });
 
-app.put('/api/v1/admin/users/:id/status', adminMiddleware, async (req: AuthedRequest, res) => {
+const setAdminUserStatus = async (req: AuthedRequest, res) => {
   const userId = Number.parseInt(req.params.id, 10);
+  if (owner?.id === userId) return res.status(409).json({ error: 'desktop_owner_protected' });
   const status = `${req.body?.status || ''}`.trim() as 'none' | 'approved' | 'disapproved' | 'banned';
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
   if (!['none', 'approved', 'disapproved', 'banned'].includes(status)) return res.status(400).json({ error: 'bad_status' });
@@ -5615,10 +5621,12 @@ app.put('/api/v1/admin/users/:id/status', adminMiddleware, async (req: AuthedReq
     if (status === 'banned') queueUserMessengerNotification(userId, 'banned');
   }
   return res.json({ ok: true, status });
-});
+};
+app.put('/api/v1/admin/users/:id/status', adminMiddleware, setAdminUserStatus);
 
-app.put('/api/v1/admin/users/:id/role', adminMiddleware, (req: AuthedRequest, res) => {
+const setAdminUserRole = (req: AuthedRequest, res) => {
   const userId = Number.parseInt(req.params.id, 10);
+  if (owner?.id === userId) return res.status(409).json({ error: 'desktop_owner_protected' });
   const role = `${req.body?.role || ''}`.trim();
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
   if (!['user', 'admin'].includes(role)) return res.status(400).json({ error: 'bad_role' });
@@ -5628,7 +5636,8 @@ app.put('/api/v1/admin/users/:id/role', adminMiddleware, (req: AuthedRequest, re
 
   updateUserRole(userId, role);
   return res.json({ ok: true, role });
-});
+};
+app.put('/api/v1/admin/users/:id/role', adminMiddleware, setAdminUserRole);
 
 app.put('/api/v1/admin/users/:id/name', adminMiddleware, (req: AuthedRequest, res) => {
   const userId = Number.parseInt(req.params.id, 10);
@@ -5643,7 +5652,7 @@ app.put('/api/v1/admin/users/:id/name', adminMiddleware, (req: AuthedRequest, re
   return res.json({ ok: true, name });
 });
 
-app.delete('/api/v1/admin/users/:id', adminMiddleware, (req: AuthedRequest, res) => {
+const deleteAdminUser = (req: AuthedRequest, res) => {
   const userId = Number.parseInt(req.params.id, 10);
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
 
@@ -5655,9 +5664,10 @@ app.delete('/api/v1/admin/users/:id', adminMiddleware, (req: AuthedRequest, res)
   removeUser(userId);
   pruneRoomSessions();
   return res.json({ ok: true });
-});
+};
+app.delete('/api/v1/admin/users/:id', adminMiddleware, deleteAdminUser);
 
-app.post('/api/v1/admin/users/:id/plan', adminMiddleware, (req: AuthedRequest, res) => {
+const setAdminUserPlan = (req: AuthedRequest, res) => {
   const userId = Number.parseInt(req.params.id, 10);
   const plan = `${req.body?.plan || ''}`.trim() as 'free' | 'standart' | 'pro';
   const duration = `${req.body?.duration || 'forever'}`.trim();
@@ -5682,9 +5692,10 @@ app.post('/api/v1/admin/users/:id/plan', adminMiddleware, (req: AuthedRequest, r
     ends_at: assigned.subscription.ends_at,
     renewed: assigned.renewed,
   });
-});
+};
+app.post('/api/v1/admin/users/:id/plan', adminMiddleware, setAdminUserPlan);
 
-app.post('/api/v1/admin/users/:id/ban', adminMiddleware, async (req: AuthedRequest, res) => {
+const banAdminUser = async (req: AuthedRequest, res) => {
   const userId = Number.parseInt(req.params.id, 10);
   const reason = `${req.body?.reason || ''}`.trim() || 'Решение администратора';
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
@@ -5696,9 +5707,10 @@ app.post('/api/v1/admin/users/:id/ban', adminMiddleware, async (req: AuthedReque
   updateUserStatus(userId, 'banned');
   queueUserMessengerNotification(userId, 'banned', { reason });
   return res.json({ ok: true, reason });
-});
+};
+app.post('/api/v1/admin/users/:id/ban', adminMiddleware, banAdminUser);
 
-app.delete('/api/v1/admin/users/:id/ban', adminMiddleware, async (req: AuthedRequest, res) => {
+const unbanAdminUser = async (req: AuthedRequest, res) => {
   const userId = Number.parseInt(req.params.id, 10);
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
 
@@ -5709,18 +5721,19 @@ app.delete('/api/v1/admin/users/:id/ban', adminMiddleware, async (req: AuthedReq
   updateUserStatus(userId, 'none');
   if (user.status === 'banned') queueUserMessengerNotification(userId, 'unbanned');
   return res.json({ ok: true, status: 'none' });
-});
+};
+app.delete('/api/v1/admin/users/:id/ban', adminMiddleware, unbanAdminUser);
 
-app.get('/internal/admin/context/settings', internalAuth, (_req, res) => res.json(contextSettings()));
-app.put('/internal/admin/context/settings', internalAuth, (req, res) => {
+panel.get('/context/settings', (_req, res) => res.json(contextSettings()));
+panel.put('/context/settings', (req, res) => {
   const settings = saveContextSettings(req.body);
   if (!settings) return res.status(400).json({ error: 'bad_context_settings' });
   return res.json(settings);
 });
 
 const adminThemeSettings = () => ({ ...getThemeSettings(), storageMiB: getThemeStorageMiB() });
-app.get('/internal/admin/themes/settings', internalAuth, (_req, res) => res.json(adminThemeSettings()));
-app.put('/internal/admin/themes/settings', internalAuth, (req, res) => {
+panel.get('/themes/settings', (_req, res) => res.json(adminThemeSettings()));
+panel.put('/themes/settings', (req, res) => {
   const { serverLogicEnabled, storageMiB } = req.body ?? {};
   if ((serverLogicEnabled === undefined && storageMiB === undefined) ||
       (serverLogicEnabled !== undefined && typeof serverLogicEnabled !== 'boolean') ||
@@ -5735,26 +5748,37 @@ app.put('/internal/admin/themes/settings', internalAuth, (req, res) => {
 
 // ─── Image generation runtime settings (admin-editable, DB-backed) ─────────
 
-app.get('/internal/admin/image-generation/settings', internalAuth, (_req, res) => {
-  return res.json(getImageGenerationSettings());
+// Manager redacts hydrated credentials for the hosted panel. Apply the same
+// boundary when the local panel talks directly to this backend.
+function panelImageSettings(settings: ReturnType<typeof getImageGenerationSettings>) {
+  if (!localDesktop) return settings;
+  return {
+    ...settings,
+    openrouter: { ...settings.openrouter, hasApiKey: !!settings.openrouter.apiKey, apiKey: '' },
+    cloudflare: { ...settings.cloudflare, hasApiToken: !!settings.cloudflare.apiToken, apiToken: '' },
+  };
+}
+
+panel.get('/image-generation/settings', (_req, res) => {
+  return res.json(panelImageSettings(getImageGenerationSettings()));
 });
 
-app.put('/internal/admin/image-generation/settings', internalAuth, (req, res) => {
+panel.put('/image-generation/settings', (req, res) => {
   if (!req.body || typeof req.body !== 'object') {
     return res.status(400).json({ error: 'bad_image_generation_settings' });
   }
   try {
-    return res.json(updateImageGenerationSettings(req.body));
+    return res.json(panelImageSettings(updateImageGenerationSettings(req.body)));
   } catch (err: any) {
     return res.status(400).json({ error: err?.message || 'bad_image_generation_settings' });
   }
 });
 
-app.get('/internal/admin/transcription/settings', internalAuth, (_req, res) => {
+panel.get('/transcription/settings', (_req, res) => {
   return res.json(getTranscriptionSettings());
 });
 
-app.post('/internal/admin/elevenlabs-tts/catalog', internalAuth, async (req, res) => {
+panel.post('/elevenlabs-tts/catalog', async (req, res) => {
   const id = req.body?.apiKeyId;
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'api_key_not_found' });
   const key = modelApiKey(id);
@@ -5763,15 +5787,15 @@ app.post('/internal/admin/elevenlabs-tts/catalog', internalAuth, async (req, res
 });
 
 for (const vendor of ['openrouter', 'elevenlabs'] as const) {
-  const base = vendor === 'openrouter' ? '/internal/admin/cloud-tts' : '/internal/admin/elevenlabs-tts';
-  app.get(base + '/settings', internalAuth, (_req, res) => res.json(getCloudTtsSettings(vendor)));
+  const base = vendor === 'openrouter' ? '/cloud-tts' : '/elevenlabs-tts';
+  panel.get(base + '/settings', (_req, res) => res.json(getCloudTtsSettings(vendor)));
 
-  app.put(base + '/settings', internalAuth, (req, res) => {
+  panel.put(base + '/settings', (req, res) => {
     try { return res.json(updateCloudTtsSettings(req.body, vendor)); }
     catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
   });
 
-  app.post(base + '/preview', internalAuth, async (req, res) => {
+  panel.post(base + '/preview', async (req, res) => {
     const text = req.body?.text;
     if (typeof text !== 'string' || !text.trim() || text.length > 300) return res.status(400).json({ error: 'invalid_tts_text' });
     let settings;
@@ -5805,7 +5829,7 @@ for (const vendor of ['openrouter', 'elevenlabs'] as const) {
   });
 }
 
-app.put('/internal/admin/transcription/settings', internalAuth, (req, res) => {
+panel.put('/transcription/settings', (req, res) => {
   try {
     return res.json(updateTranscriptionSettings(req.body));
   } catch (err: any) {
@@ -5813,7 +5837,7 @@ app.put('/internal/admin/transcription/settings', internalAuth, (req, res) => {
   }
 });
 
-app.get('/internal/admin/transcription/status', internalAuth, async (req, res) => {
+panel.get('/transcription/status', async (req, res) => {
   try {
     return res.json(await getTranscriptionStatus(req.query?.refresh === '1'));
   } catch (err: any) {
@@ -5821,11 +5845,11 @@ app.get('/internal/admin/transcription/status', internalAuth, async (req, res) =
   }
 });
 
-app.get('/internal/admin/vector-memory/settings', internalAuth, (_req, res) => {
+panel.get('/vector-memory/settings', (_req, res) => {
   return res.json(getVectorMemorySettings());
 });
 
-app.put('/internal/admin/vector-memory/settings', internalAuth, (req, res) => {
+panel.put('/vector-memory/settings', (req, res) => {
   try {
     return res.json(updateVectorMemorySettings(req.body));
   } catch (err: any) {
@@ -5833,7 +5857,7 @@ app.put('/internal/admin/vector-memory/settings', internalAuth, (req, res) => {
   }
 });
 
-app.get('/internal/admin/vector-memory/collections', internalAuth, async (_req, res) => {
+panel.get('/vector-memory/collections', async (_req, res) => {
   try {
     return res.json(await listVectorMemoryCollections());
   } catch (err: any) {
@@ -5841,7 +5865,7 @@ app.get('/internal/admin/vector-memory/collections', internalAuth, async (_req, 
   }
 });
 
-app.post('/internal/admin/vector-memory/migrate-embedding', internalAuth, async (req, res) => {
+panel.post('/vector-memory/migrate-embedding', async (req, res) => {
   try {
     return res.json(await migrateVectorMemoryEmbedding(req.body || {}));
   } catch (err: any) {
@@ -5849,7 +5873,7 @@ app.post('/internal/admin/vector-memory/migrate-embedding', internalAuth, async 
   }
 });
 
-app.post('/internal/admin/vector-memory/collections/:name/activate', internalAuth, async (req, res) => {
+panel.post('/vector-memory/collections/:name/activate', async (req, res) => {
   try {
     return res.json(await activateExistingVectorMemoryCollection(`${req.params.name || ''}`));
   } catch (err: any) {
@@ -5857,7 +5881,7 @@ app.post('/internal/admin/vector-memory/collections/:name/activate', internalAut
   }
 });
 
-app.delete('/internal/admin/vector-memory/collections/:name', internalAuth, async (req, res) => {
+panel.delete('/vector-memory/collections/:name', async (req, res) => {
   try {
     return res.json(await removeVectorMemoryCollection(`${req.params.name || ''}`));
   } catch (err: any) {
@@ -5865,7 +5889,7 @@ app.delete('/internal/admin/vector-memory/collections/:name', internalAuth, asyn
   }
 });
 
-app.post('/internal/admin/vector-memory/migrate-to-qdrant', internalAuth, async (_req, res) => {
+panel.post('/vector-memory/migrate-to-qdrant', async (_req, res) => {
   try {
     return res.json(await migrateVectorMemoryToQdrant());
   } catch (err: any) {
@@ -5873,47 +5897,47 @@ app.post('/internal/admin/vector-memory/migrate-to-qdrant', internalAuth, async 
   }
 });
 
-app.get('/internal/admin/web-search/runtime', internalAuth, (_req, res) => {
+panel.get('/web-search/runtime', (_req, res) => {
   return res.json(getWebSearchRuntimeSettings());
 });
 
-app.put('/internal/admin/web-search/runtime', internalAuth, (req, res) => {
+panel.put('/web-search/runtime', (req, res) => {
   if (!req.body || typeof req.body !== 'object') {
     return res.status(400).json({ error: 'bad_web_search_settings' });
   }
   return res.json(updateWebSearchRuntimeSettings(req.body));
 });
 
-app.get('/internal/admin/web-search/stats', internalAuth, (_req, res) => {
+panel.get('/web-search/stats', (_req, res) => {
   return res.json(getWebSearchStats());
 });
 
-app.get('/internal/admin/web-reader/runtime', internalAuth, (_req, res) => {
+panel.get('/web-reader/runtime', (_req, res) => {
   return res.json(getWebReaderRuntimeSettings());
 });
 
-app.put('/internal/admin/web-reader/runtime', internalAuth, (req, res) => {
+panel.put('/web-reader/runtime', (req, res) => {
   if (!req.body || typeof req.body !== 'object') {
     return res.status(400).json({ error: 'bad_web_reader_settings' });
   }
   return res.json(updateWebReaderRuntimeSettings(req.body));
 });
 
-app.get('/internal/admin/web-reader/stats', internalAuth, (_req, res) => {
+panel.get('/web-reader/stats', (_req, res) => {
   return res.json(getWebReaderStats());
 });
 
-app.post('/internal/admin/sync-plan-limits', internalAuth, (_req, res) => {
+panel.post('/sync-plan-limits', (_req, res) => {
   syncAllUsersPlanLimits();
   return res.json({ ok: true });
 });
 
-app.get('/internal/admin/plan-limits', internalAuth, (_req, res) => {
+panel.get('/plan-limits', (_req, res) => {
   const limits = loadPlanLimitsFromDb();
   return res.json({ limits });
 });
 
-app.put('/internal/admin/plan-limits', internalAuth, (req, res) => {
+panel.put('/plan-limits', (req, res) => {
   const body = req.body as { limits?: Record<string, unknown> } | null;
   if (!body || !body.limits || typeof body.limits !== 'object') {
     return res.status(400).json({ error: 'bad_limits_payload' });
@@ -5980,7 +6004,7 @@ app.post('/internal/admin/update/prepare', internalAuth, (req, res) => {
 
 // ─── Weekly cost quota: per-user overrides & resets ──────────────────────────
 
-app.put('/internal/admin/users/:id/weekly-cost-quota', internalAuth, (req, res) => {
+panel.put('/users/:id/weekly-cost-quota', (req, res) => {
   const userId = resolveInternalAccountId(req.params.id);
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
   const quota = Number(req.body?.quota);
@@ -5989,25 +6013,25 @@ app.put('/internal/admin/users/:id/weekly-cost-quota', internalAuth, (req, res) 
   return res.json({ ok: true, weekly_cost_quota: quota });
 });
 
-app.post('/internal/admin/users/:id/reset-weekly-usage', internalAuth, (req, res) => {
+panel.post('/users/:id/reset-weekly-usage', (req, res) => {
   const userId = resolveInternalAccountId(req.params.id);
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
   resetUserWeeklyUsage(userId);
   return res.json({ ok: true });
 });
 
-app.post('/internal/admin/users/reset-weekly-usage-all', internalAuth, (_req, res) => {
+panel.post('/users/reset-weekly-usage-all', (_req, res) => {
   const affected = resetAllUsersWeeklyUsage();
   return res.json({ ok: true, affected });
 });
 
 // ─── OpenRouter provider monitoring ─────────────────────────────────────────
 
-app.get('/internal/admin/openrouter-monitor/settings', internalAuth, (_req, res) => {
+panel.get('/openrouter-monitor/settings', (_req, res) => {
   return res.json(getMonitorSettings());
 });
 
-app.put('/internal/admin/openrouter-monitor/settings', internalAuth, (req, res) => {
+panel.put('/openrouter-monitor/settings', (req, res) => {
   const body = req.body as {
     enabled?: boolean;
     intervalMinutes?: number;
@@ -6022,7 +6046,7 @@ app.put('/internal/admin/openrouter-monitor/settings', internalAuth, (req, res) 
   return res.json(settings);
 });
 
-app.get('/internal/admin/openrouter-monitor/status', internalAuth, (_req, res) => {
+panel.get('/openrouter-monitor/status', (_req, res) => {
   const admins = db.prepare(`
     SELECT u.id, u.name,
       EXISTS(SELECT 1 FROM account_identities ai WHERE ai.account_id = u.id AND ai.provider = 'telegram') AS has_telegram
@@ -6038,7 +6062,7 @@ app.get('/internal/admin/openrouter-monitor/status', internalAuth, (_req, res) =
   });
 });
 
-app.post('/internal/admin/openrouter-monitor/check', internalAuth, async (req, res) => {
+panel.post('/openrouter-monitor/check', async (req, res) => {
   const body = req.body as { modelIds?: string[] } | null;
   try {
     const outcomes = await runMonitorCycle({
@@ -6050,7 +6074,7 @@ app.post('/internal/admin/openrouter-monitor/check', internalAuth, async (req, r
   }
 });
 
-app.post('/internal/admin/openrouter-monitor/test-notification', internalAuth, async (req, res) => {
+panel.post('/openrouter-monitor/test-notification', async (req, res) => {
   const body = req.body as { kind?: 'missing' | 'price' } | null;
   const kind = body?.kind === 'price' ? 'price' : 'missing';
   const ok = await sendTestNotification(kind);
@@ -6059,7 +6083,7 @@ app.post('/internal/admin/openrouter-monitor/test-notification', internalAuth, a
 
 // ─── Model overrides (coefficients + provider info) ─────────────────────────
 
-app.get('/internal/admin/model-settings', internalAuth, (_req, res) => res.json(publicModelSettings()));
+panel.get('/model-settings', (_req, res) => res.json(publicModelSettings()));
 const chatGptAdmin = (req: AuthedRequest, res: any, next: any) => {
   const id = accountIdFromRequest(req);
   const actor = db.prepare('SELECT is_admin, role, status FROM users WHERE id = ?').get(id) as any;
@@ -6074,21 +6098,21 @@ const chatGptAction = (handler: (req: any) => any) => async (req: any, res: any)
 app.get('/api/v1/admin/chatgpt/connections', chatGptAdmin, chatGptAction(() => ({ connections: listChatGptConnections() })));
 app.post('/api/v1/admin/chatgpt/begin', chatGptAdmin, chatGptAction(req => beginChatGptAuthorization(accountIdFromRequest(req), req.body?.redirectUri, req.body?.connectionId)));
 app.post('/api/v1/admin/chatgpt/complete', chatGptAdmin, chatGptAction(req => completeChatGptAuthorization(accountIdFromRequest(req), req.body)));
-app.get('/internal/admin/chatgpt/connections', internalAuth, chatGptAction(() => ({ connections: listChatGptConnections() })));
-app.get('/internal/admin/model-access-users', internalAuth, (_req, res) => {
+panel.get('/chatgpt/connections', chatGptAction(() => ({ connections: listChatGptConnections() })));
+panel.get('/model-access-users', (_req, res) => {
   return res.json({ users: db.prepare('SELECT id, name, role, is_admin FROM users ORDER BY name, id').all() });
 });
-app.patch('/internal/admin/chatgpt/connections/:id', internalAuth, chatGptAction(req => { const connections = renameChatGptConnection(Number(req.params.id), req.body?.name, req.body?.shared); refreshConfiguredModels(); broadcastModelCatalogUpdated(); return { connections }; }));
-app.delete('/internal/admin/chatgpt/connections/:id', internalAuth, chatGptAction(async req => { const value = await disconnectChatGptConnection(Number(req.params.id)); refreshConfiguredModels(); broadcastModelCatalogUpdated(); return value; }));
-app.get('/internal/admin/chatgpt/connections/:id/models', internalAuth, chatGptAction(async req => ({ models: await listChatGptModels(Number(req.params.id)) })));
-app.post('/internal/admin/chatgpt/connections/:id/test', internalAuth, chatGptAction(async req => {
+panel.patch('/chatgpt/connections/:id', chatGptAction(req => { const connections = renameChatGptConnection(Number(req.params.id), req.body?.name, req.body?.shared); refreshConfiguredModels(); broadcastModelCatalogUpdated(); return { connections }; }));
+panel.delete('/chatgpt/connections/:id', chatGptAction(async req => { const value = await disconnectChatGptConnection(Number(req.params.id)); refreshConfiguredModels(); broadcastModelCatalogUpdated(); return value; }));
+panel.get('/chatgpt/connections/:id/models', chatGptAction(async req => ({ models: await listChatGptModels(Number(req.params.id)) })));
+panel.post('/chatgpt/connections/:id/test', chatGptAction(async req => {
   const id = Number(req.params.id);
   const models = await listChatGptModels(id);
   if (!models.some((model: any) => model.slug === req.body?.model)) throw new Error('chatgpt_model_not_available');
   const result = await withChatGptActor(true, () => chatGptCompletion(id, { model: req.body.model, messages: [{ role: 'user', content: 'Reply exactly: OK.' }] }));
   return { text: result.choices[0].message.content };
 }));
-app.put('/internal/admin/model-settings', internalAuth, (req, res) => {
+panel.put('/model-settings', (req, res) => {
   try {
     updateModelSettings(req.body);
     refreshConfiguredModels();
@@ -6096,11 +6120,11 @@ app.put('/internal/admin/model-settings', internalAuth, (req, res) => {
     return res.json(publicModelSettings());
   } catch (error: any) { return res.status(400).json({ error: error.message || 'invalid_model_settings' }); }
 });
-app.get('/internal/admin/model-config/export', internalAuth, (req, res) => {
+panel.get('/model-config/export', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return res.json(exportModelConfig(req.query.includeKeys === 'true'));
 });
-app.post('/internal/admin/model-config/preview', internalAuth, async (req, res) => {
+panel.post('/model-config/preview', async (req, res) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
     const result = req.is('application/zip') ? await parseModelArchive(req)
@@ -6108,7 +6132,7 @@ app.post('/internal/admin/model-config/preview', internalAuth, async (req, res) 
     return res.json(result);
   } catch (error: any) { return res.status(400).json({ error: error.message || 'invalid_model_config' }); }
 });
-app.post('/internal/admin/model-config/import', internalAuth, (req, res) => {
+panel.post('/model-config/import', (req, res) => {
   try {
     const result = importModelConfig(req.body);
     refreshConfiguredModels();
@@ -6126,7 +6150,7 @@ app.post('/internal/admin/model-config/import', internalAuth, (req, res) => {
   } catch (error: any) { return res.status(400).json({ error: error.message || 'invalid_model_config' }); }
 });
 
-app.get('/internal/admin/model-coefficients', internalAuth, (_req, res) => {
+panel.get('/model-coefficients', (_req, res) => {
   const rows = db.prepare(`
     SELECT model_id, coefficient, updated_at,
            provider_kind, openrouter_provider_slug, pricing_mode,
@@ -6177,7 +6201,7 @@ app.get('/internal/admin/model-coefficients', internalAuth, (_req, res) => {
   return res.json({ coefficients, overrides });
 });
 
-app.put('/internal/admin/model-coefficients/:modelId', internalAuth, (req, res) => {
+panel.put('/model-coefficients/:modelId', (req, res) => {
   const modelId = `${req.params.modelId || ''}`.trim();
   if (!modelId) return res.status(400).json({ error: 'bad_model_id' });
   const body = req.body as {
@@ -6249,7 +6273,7 @@ app.put('/internal/admin/model-coefficients/:modelId', internalAuth, (req, res) 
   return res.json({ ok: true, model_id: modelId, coefficient: rawCoeff });
 });
 
-app.delete('/internal/admin/model-coefficients/:modelId', internalAuth, (req, res) => {
+panel.delete('/model-coefficients/:modelId', (req, res) => {
   const modelId = `${req.params.modelId || ''}`.trim();
   if (!modelId) return res.status(400).json({ error: 'bad_model_id' });
   db.prepare('DELETE FROM model_overrides WHERE model_id = ?').run(modelId);
@@ -6261,7 +6285,7 @@ app.delete('/internal/admin/model-coefficients/:modelId', internalAuth, (req, re
 
 // ─── Model billing info ─────────────────────────────────────────────────────
 
-app.get('/internal/admin/models/:modelId/billing', internalAuth, (req, res) => {
+panel.get('/models/:modelId/billing', (req, res) => {
   const modelId = `${req.params.modelId || ''}`.trim();
   if (!modelId) return res.status(400).json({ error: 'bad_model_id' });
   const override = getModelOverride(modelId);
@@ -6281,7 +6305,7 @@ app.get('/internal/admin/models/:modelId/billing', internalAuth, (req, res) => {
   });
 });
 
-app.put('/internal/admin/models/:modelId/billing', internalAuth, (req, res) => {
+panel.put('/models/:modelId/billing', (req, res) => {
   const modelId = `${req.params.modelId || ''}`.trim();
   if (!modelId) return res.status(400).json({ error: 'bad_model_id' });
   const body = req.body as {
@@ -6326,7 +6350,7 @@ app.put('/internal/admin/models/:modelId/billing', internalAuth, (req, res) => {
 
 // ─── API keys vault ──────────────────────────────────────────────────
 
-app.get('/internal/admin/api-keys', internalAuth, async (req, res) => {
+panel.get('/api-keys', async (req, res) => {
   try {
     const keys = db.prepare('SELECT id, name, key_prefix, created_at, updated_at FROM api_keys ORDER BY id ASC').all();
     res.json(keys);
@@ -6335,7 +6359,7 @@ app.get('/internal/admin/api-keys', internalAuth, async (req, res) => {
   }
 });
 
-app.get('/internal/admin/api-keys/:id', internalAuth, async (req, res) => {
+panel.get('/api-keys/:id', async (req, res) => {
   try {
     const row = db.prepare('SELECT * FROM api_keys WHERE id = ?').get(Number(req.params.id)) as any;
     if (!row) return res.status(404).json({ error: 'api_key_not_found' });
@@ -6350,7 +6374,7 @@ app.get('/internal/admin/api-keys/:id', internalAuth, async (req, res) => {
   }
 });
 
-app.post('/internal/admin/api-keys', internalAuth, async (req, res) => {
+panel.post('/api-keys', async (req, res) => {
   try {
     const { name, key } = req.body || {};
     if (!name?.trim() || !key?.trim()) return res.status(400).json({ error: 'name_and_key_required' });
@@ -6388,12 +6412,12 @@ function apiKeyUsage(keyId: number) {
     ])];
 }
 
-app.get('/internal/admin/assistant', internalAuth, (_req, res) =>
+panel.get('/assistant', (_req, res) =>
   res.set('Cache-Control', 'no-store').json(adminAssistantCatalog()));
-app.post('/internal/admin/assistant', internalAuth, (req, res) =>
+panel.post('/assistant', (req, res) =>
   assistantResponse(req, res, signal => adminConsultation(req.body, signal, apiKeyUsage)));
 
-app.get('/internal/admin/api-keys/:id/used-by', internalAuth, async (req, res) => {
+panel.get('/api-keys/:id/used-by', async (req, res) => {
   try {
     res.json({ models: apiKeyUsage(Number(req.params.id)) });
   } catch (error: any) {
@@ -6401,7 +6425,7 @@ app.get('/internal/admin/api-keys/:id/used-by', internalAuth, async (req, res) =
   }
 });
 
-app.delete('/internal/admin/api-keys/:id', internalAuth, async (req, res) => {
+panel.delete('/api-keys/:id', async (req, res) => {
   try {
     const keyId = Number(req.params.id);
     const exists = db.prepare('SELECT id FROM api_keys WHERE id = ?').get(keyId);
@@ -6454,7 +6478,7 @@ app.delete('/internal/admin/api-keys/:id', internalAuth, async (req, res) => {
 
 // ─── User usage (stats for admin UI) ────────────────────────────────────────
 
-app.get('/internal/admin/users/:id/usage', internalAuth, (req, res) => {
+panel.get('/users/:id/usage', (req, res) => {
   const userId = resolveAccountId(Number(req.params.id));
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
 
@@ -8157,6 +8181,101 @@ app.post('/internal/devops/servers/:id/policies', internalAuth, async (req, res)
   return res.status(201).json({ id: result.id });
 });
 
+app.use('/internal/admin', internalAuth, panel);
+
+// Never bootstrap an owner on a regular HTTP server, even on localhost.
+const localDesktop = process.env.CHATTER_LOCAL_DESKTOP === '1' && !!process.send;
+const owner = localDesktop ? desktopOwner() : null;
+if (owner) {
+  const localPanel = express.Router();
+  localPanel.use(adminMiddleware, (req: AuthedRequest, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const key = validateServerAccessKey(String(req.headers['x-chatter-server-key'] || ''));
+    if (req.authUserId !== owner.id || key?.id !== owner.keyId) {
+      return res.status(403).json({ error: 'desktop_owner_required' });
+    }
+    next();
+  });
+  localPanel.get('/session', (req, res) => res.json({
+    authenticated: true, username: getUserById(owner.id)?.name,
+    ownerId: owner.id, ownerKeyId: owner.keyId, apiBase: `http://127.0.0.1:${req.socket.localPort}`,
+    sections: ['models', 'integrations', 'prompts', 'themes', 'mcp', 'storage', 'settings', 'users', 'accessKeys', 'limits', 'modelApi', 'security'],
+  }));
+  // Match the existing panel URLs and methods without a loopback proxy.
+  localPanel.get('/users', panelUsers);
+  localPanel.get('/users/:id', panelUser);
+  localPanel.put('/users/:id/status', setAdminUserStatus);
+  localPanel.put('/users/:id/role', setAdminUserRole);
+  localPanel.delete('/users/:id', deleteAdminUser);
+  localPanel.put('/users/:id/plan', setAdminUserPlan);
+  localPanel.post('/users/:id/ban', banAdminUser);
+  localPanel.delete('/users/:id/ban', unbanAdminUser);
+  // The hosted panel gets the catalog from the manager. Keep provider keys
+  // inside the local backend and only send them to the fixed provider origin.
+  const catalogs: Record<string, string> = {
+    '/openrouter/decision-models': 'decisions',
+    '/openrouter/embedding-models': 'embeddings',
+    '/openrouter/rerank-models': 'rerank',
+    '/openrouter/transcription-models': 'transcription',
+    '/openrouter/image-models': 'images',
+  };
+  localPanel.get('/openrouter/speech-models', async (_req, res) => {
+    const catalogs = await Promise.allSettled(['/models?output_modalities=speech', '/audio/speech/models'].map(async path => {
+      const response = await fetch('https://openrouter.ai/api/v1' + path, { signal: AbortSignal.timeout(15000), redirect: 'error' });
+      if (!response.ok) throw Error('speech_catalog_unavailable');
+      const payload = await response.json();
+      return Array.isArray(payload) ? payload : payload?.data;
+    }));
+    const data = new Map<string, { id: string; name: string; voices: string[] }>();
+    for (const result of catalogs) {
+      if (result.status !== 'fulfilled' || !Array.isArray(result.value)) continue;
+      for (const model of result.value) {
+        if (!model?.id) continue;
+        const speech = model.output_modalities?.find(output => output.type === 'speech');
+        const voices = speech?.supported_parameters?.voice?.values ?? model.supported_voices;
+        data.set(model.id, { id: model.id, name: model.name || model.id,
+          voices: Array.isArray(voices) ? voices.filter(voice => typeof voice === 'string') : data.get(model.id)?.voices ?? [] });
+      }
+    }
+    if (!data.size) return res.status(502).json({ error: 'openrouter_speech_models_failed' });
+    return res.json({ data: [...data.values()] });
+  });
+  localPanel.get(['/openrouter/providers', '/openrouter/models', '/openrouter/models/:author/:slug/endpoints', ...Object.keys(catalogs)], async (req, res) => {
+    const { author, slug } = req.params;
+    const modality = catalogs[req.path];
+    const search = req.path === '/openrouter/models' || !!modality;
+    const query = String(req.query.q || '').trim();
+    if (search && modality !== 'decisions' && query.length < 2) return res.status(400).json({ error: 'query_too_short' });
+    const dedicated = modality === 'embeddings' || modality === 'images';
+    const path = dedicated ? '/' + modality + '/models'
+      : modality ? '/models?output_modalities=' + modality
+      : search ? '/models?q=' + encodeURIComponent(query)
+      : author ? '/models/' + encodeURIComponent(author) + '/' + encodeURIComponent(slug) + '/endpoints' : '/providers';
+    try {
+      const key = modality === 'images' ? getImageGenerationSettings().openrouter.apiKey
+        : req.query.apiKeyId ? modelApiKey(Number(req.query.apiKeyId)) : '';
+      if (req.query.apiKeyId && !key) return res.status(400).json({ error: 'api_key_not_found' });
+      const response = await fetch('https://openrouter.ai/api/v1' + path, {
+        headers: { Accept: 'application/json', ...(key && { Authorization: 'Bearer ' + key }) },
+        signal: AbortSignal.timeout(15000), redirect: 'error',
+      });
+      if (response.ok) {
+        const result = await response.json();
+        if (!modality) return res.json(result);
+        const needle = query.toLowerCase();
+        const models = Array.isArray(result.data) ? result.data : [];
+          const descriptions = modality === 'images' || modality === 'transcription';
+          return res.json({ ...result, data: models.filter(model =>
+            (dedicated || modality === 'transcription' || model.architecture?.output_modalities?.includes(modality))
+            && `${model.id} ${model.name || ''} ${descriptions ? model.description || '' : ''}`.toLowerCase().includes(needle)) });
+      }
+    } catch { /* Do not forward upstream error bodies or credentials. */ }
+    return res.status(502).json({ error: 'openrouter_catalog_failed' });
+  });
+  localPanel.use(panel);
+  app.use('/api/v1/admin/panel', localPanel);
+}
+
 app.use((err: any, _req: any, res: any, _next: any) => {
   console.error('API error:', formatSafeError(err));
   res.status(500).json({ error: 'internal_error' });
@@ -8168,10 +8287,6 @@ for (const issue of validateSubagentCatalogMetadata()) console.warn(`[subagents]
 
 // Flush the last unsaved tokens without swallowing a fatal exception.
 process.on('uncaughtExceptionMonitor', flushChatStreams);
-// Only the packaged child has an IPC channel. Never enable desktop bootstrap
-// on a regular HTTP server, even when it happens to be running on localhost.
-const localDesktop = process.env.CHATTER_LOCAL_DESKTOP === '1' && !!process.send;
-const owner = localDesktop ? desktopOwner() : null;
 const onListening = async () => {
   try {
     await recoverInterruptedChatStreams();

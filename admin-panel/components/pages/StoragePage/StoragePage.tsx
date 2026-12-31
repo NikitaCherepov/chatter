@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { usePanelDirty } from '../../../lib/hooks/usePanelDirty';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../lib/api';
 import { Card } from '../../ui/Card/Card';
@@ -146,7 +147,7 @@ function Overview({ data, busy, refresh }: { data: Snapshot; busy: boolean; refr
   );
 }
 
-export function StoragePage() {
+export function StoragePage({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useTranslation();
   const [data, setData] = useState<Snapshot | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
@@ -187,6 +188,7 @@ export function StoragePage() {
   const format = useSizeLabel();
   const dirty =
     config && data && (Object.keys(bounds) as (keyof Config)[]).some((k) => config[k] !== data.config[k]);
+  usePanelDirty(onDirtyChange, !!dirty);
   return (
     <div className={grid.stack}>
       {!data && (

@@ -6,6 +6,7 @@ import { Input } from '../../ui/Input/Input';
 import { Select } from '../../ui/Select/Select';
 import { IntegrationDetailPage } from './IntegrationDetailPage';
 import { IntegrationSecretField } from './IntegrationSecretField';
+import { usePanelDirty } from '../../../lib/hooks/usePanelDirty';
 import { useTranslation } from 'react-i18next';
 import styles from './IntegrationsPage.module.css';
 
@@ -35,6 +36,7 @@ type SpeechModel = CatalogItem & { voices: string[] };
 type ElevenLabsCatalog = { models: CatalogItem[]; voices: CatalogItem[]; errors?: { models?: string; voices?: string } };
 
 export function CloudTtsPage({
+  local, onDirtyChange,
   settings,
   onChange,
   saving,
@@ -42,6 +44,8 @@ export function CloudTtsPage({
   onBack,
   onSave,
 }: {
+  local: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   settings: CloudTtsSettings;
   onChange: (patch: Partial<CloudTtsSettings>) => void;
   saving: boolean;
@@ -50,7 +54,7 @@ export function CloudTtsPage({
   onSave: (event: FormEvent) => void;
 }) {
   const { t } = useTranslation();
-  const [provider, setProvider] = useState('cartesia');
+  const [provider, setProvider] = useState(local ? 'openrouter' : 'cartesia');
   const providerSelect = (
     <FormField label={t('integrations.cloudTts.provider')}>
       <Select
@@ -58,7 +62,7 @@ export function CloudTtsPage({
         onChange={setProvider}
         disabled={saving}
         options={[
-          { value: 'cartesia', label: 'Cartesia' },
+          ...(local ? [] : [{ value: 'cartesia', label: 'Cartesia' }]),
           { value: 'openrouter', label: 'OpenRouter' },
           { value: 'elevenlabs', label: 'ElevenLabs' },
         ]}
@@ -66,7 +70,7 @@ export function CloudTtsPage({
     </FormField>
   );
   if (provider === 'openrouter' || provider === 'elevenlabs') {
-    return <VaultTtsPage key={provider} provider={provider} providerSelect={providerSelect} onBack={onBack} />;
+    return <VaultTtsPage onDirtyChange={onDirtyChange} key={provider} provider={provider} providerSelect={providerSelect} onBack={onBack} />;
   }
 
   return (
@@ -105,7 +109,8 @@ export function CloudTtsPage({
   );
 }
 
-function VaultTtsPage({ provider, providerSelect, onBack }: {
+function VaultTtsPage({ provider, providerSelect, onBack, onDirtyChange }: {
+  onDirtyChange?: (dirty: boolean) => void;
   provider: keyof typeof PROVIDERS;
   providerSelect: ReactNode;
   onBack: () => void;
@@ -183,6 +188,7 @@ function VaultTtsPage({ provider, providerSelect, onBack }: {
   }, [audio]);
 
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  usePanelDirty(onDirtyChange, changed);
   const models = isElevenLabs ? elevenLabsCatalog?.models ?? [] : openRouterModels;
   const selectedModel = models.find(({ id }) => id === draft?.model);
   const openRouterVoices = openRouterModels.find(({ id }) => id === draft?.model)?.voices ?? [];
@@ -230,7 +236,7 @@ function VaultTtsPage({ provider, providerSelect, onBack }: {
     setAudio(null);
     setPreviewError('');
     try {
-      const response = await fetch(`${baseUrl}/preview`, {
+      const options: RequestInit = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -238,7 +244,12 @@ function VaultTtsPage({ provider, providerSelect, onBack }: {
           text: previewText.trim() || t('integrations.cloudTts.previewSample'),
         }),
         signal: controller.signal,
-      });
+      };
+      if (location.protocol === 'chatter-admin:') {
+        setAudio(await api<Blob>(baseUrl + '/preview', options));
+        return;
+      }
+      const response = await fetch(baseUrl + '/preview', options);
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || `HTTP ${response.status}`);

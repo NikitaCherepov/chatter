@@ -92,6 +92,7 @@ const RestrictionsSettings = lazyView(() => import('./RestrictionsSettings').the
 const SubagentModelSettings = lazyView(() => import('./SubagentModelSettings/SubagentModelSettings').then(m => m.SubagentModelSettings));
 const ModelGenerationSettings = lazyView(() => import('./ModelGenerationSettings').then(m => m.ModelGenerationSettings));
 const ChatGptSettings = lazyView(() => import('./ChatGptSettings').then(m => m.ChatGptSettings));
+const LocalAdminPanel = lazyView(() => import('./LocalAdminPanel').then(m => m.LocalAdminPanel));
 const LearningSettings = lazyView(() => import('./LearningSettings').then(m => m.LearningSettings));
 const AboutSettings = lazyView(() => import('./AboutSettings/AboutSettings').then(m => m.AboutSettings));
 const DictationSettings = lazyView(() => import('./DictationSettings').then(m => m.DictationSettings));
@@ -2888,7 +2889,9 @@ export function SettingsModal({
           {section === 'admin' && isAdmin && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.admin')}</div>
-              <ChatGptSettings />
+              {window.electronAPI?.localSession
+                ? <LocalAdminPanel key={appScope}><ChatGptSettings /></LocalAdminPanel>
+                : <ChatGptSettings />}
             </div>
           )}
 

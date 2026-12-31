@@ -53,6 +53,7 @@ const emptyStat = (provider: SearchStat['provider'], engine = ''): SearchStat =>
 });
 
 export function WebSearchPage({
+  local,
   settings,
   onChange,
   saving,
@@ -60,6 +61,7 @@ export function WebSearchPage({
   onBack,
   onSave,
 }: {
+  local: boolean;
   settings: WebSearchSettings;
   onChange: (patch: Partial<WebSearchSettings>) => void;
   saving: boolean;
@@ -122,7 +124,8 @@ export function WebSearchPage({
       saving={saving}
       saveState={saveState}
       onBack={onBack}
-      onSave={onSave}
+      showSave={!local}
+      onSave={local ? event => event.preventDefault() : onSave}
     >
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
@@ -166,7 +169,7 @@ export function WebSearchPage({
         </div>
       </section>
 
-      <section className={styles.fieldSection}>
+      {!local && <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
           <h3>Tavily</h3>
           <p>{t('integrations.webSearch.sectionIntro')}</p>
@@ -187,7 +190,7 @@ export function WebSearchPage({
             onChange={(apiKey) => onChange({ apiKey })}
           />
         </div>
-      </section>
+      </section>}
 
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>

@@ -11,6 +11,7 @@ import styles from './SecurityPage.module.css';
 import { SecretRotation } from './SecretRotation';
 
 type Props = {
+  local: boolean;
   username: string;
   currentPassword: string;
   newPassword: string;
@@ -22,6 +23,7 @@ type Props = {
 };
 
 export function SecurityPage({
+  local,
   username,
   currentPassword,
   newPassword,
@@ -88,7 +90,7 @@ export function SecurityPage({
 
   return (
     <div className={styles.stack}>
-      <form className={styles.form} onSubmit={onSubmit}>
+      {!local && <form className={styles.form} onSubmit={onSubmit}>
         <Card
           title={t('security.adminData')}
           description={t('security.reLoginHint')}
@@ -126,9 +128,9 @@ export function SecurityPage({
             </div>
           </div>
         </Card>
-      </form>
+      </form>}
 
-      <SecretRotation />
+      {!local && <SecretRotation />}
 
       <Card
         title={t('security.apiKeys')}

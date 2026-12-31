@@ -26,7 +26,7 @@ const connectLink = (server: string, key: string) =>
 
 const formatNumber = (value: number, locale: string) => new Intl.NumberFormat(locale).format(Number(value) || 0);
 
-export function AccessKeysPage() {
+export function AccessKeysPage({ apiBase, ownerKeyId }: { apiBase?: string; ownerKeyId?: number }) {
   const { t, i18n } = useTranslation();
   const [keys, setKeys] = useState<AccessKey[]>([]);
   const [name, setName] = useState('');
@@ -46,11 +46,11 @@ export function AccessKeysPage() {
 
   useEffect(() => {
     const directManager = Boolean(window.location.port && window.location.port !== '443');
-    setServerUrl(directManager
+    setServerUrl(apiBase ?? (directManager
       ? `${window.location.protocol}//${window.location.hostname}:3050`
-      : `${window.location.origin}/backend`);
+      : `${window.location.origin}/backend`));
     void load().catch(error => setState(t('accessKeys.error', { message: error instanceof Error ? error.message : String(error) })));
-  }, [load]);
+  }, [load, apiBase]);
 
   useEffect(() => {
     if (!visible || !encrypted) return;
@@ -160,7 +160,7 @@ export function AccessKeysPage() {
                   </button>}
                   {!!item.can_reveal && !shown && <button type="button" className="buttonSecondary"
                     disabled={busy || !serverUrl.trim()} onClick={() => handleKey(item.id, 'copyLink')}>{t('accessKeys.copyLink')}</button>}
-                  <button type="button" className="buttonSecondary" disabled={busy} onClick={() => revoke(item)}>{t('accessKeys.revoke')}</button>
+                  <button type="button" className="buttonSecondary" disabled={busy || item.id === ownerKeyId} onClick={() => revoke(item)}>{t('accessKeys.revoke')}</button>
                 </>}
               </div>
               {shown && <div className={styles.details}>

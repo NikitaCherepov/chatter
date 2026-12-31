@@ -48,6 +48,7 @@ const emptyStat = (provider: ReaderProvider): ReaderStat => ({
 });
 
 export function WebReaderPage({
+  local,
   settings,
   onChange,
   saving,
@@ -55,6 +56,7 @@ export function WebReaderPage({
   onBack,
   onSave,
 }: {
+  local: boolean;
   settings: WebReaderSettings;
   onChange: (patch: Partial<WebReaderSettings>) => void;
   saving: boolean;
@@ -117,7 +119,8 @@ export function WebReaderPage({
       saving={saving}
       saveState={saveState}
       onBack={onBack}
-      onSave={onSave}
+      showSave={!local}
+      onSave={local ? event => event.preventDefault() : onSave}
     >
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
@@ -162,21 +165,23 @@ export function WebReaderPage({
             label={t('integrations.webReader.browserlessEnabled')}
             disabled={runtimeSaving || !settings.enabled}
           />
-          <FormField label={t('integrations.webReader.apiUrlLabel')}>
-            <input
-              type="url"
-              value={settings.baseUrl}
-              onChange={(event) => onChange({ baseUrl: event.target.value })}
+          {!local && <>
+            <FormField label={t('integrations.webReader.apiUrlLabel')}>
+              <input
+                type="url"
+                value={settings.baseUrl}
+                onChange={(event) => onChange({ baseUrl: event.target.value })}
+                required={settings.browserlessEnabled}
+              />
+            </FormField>
+            <IntegrationSecretField
+              label={t('integrations.webReader.apiKeyLabel')}
+              value={settings.token}
+              configured={settings.hasToken}
+              onChange={(token) => onChange({ token })}
               required={settings.browserlessEnabled}
             />
-          </FormField>
-          <IntegrationSecretField
-            label={t('integrations.webReader.apiKeyLabel')}
-            value={settings.token}
-            configured={settings.hasToken}
-            onChange={(token) => onChange({ token })}
-            required={settings.browserlessEnabled}
-          />
+          </>}
         </div>
       </section>
 

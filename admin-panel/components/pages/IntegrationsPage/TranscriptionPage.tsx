@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { usePanelDirty } from '../../../lib/hooks/usePanelDirty';
 import { useTranslation } from 'react-i18next';
 import type { ApiKey } from '../../../lib/types';
 import { api } from '../../../lib/api';
@@ -33,7 +34,7 @@ type Status = {
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1';
 
-export function TranscriptionPage({ onBack }: { onBack: () => void }) {
+export function TranscriptionPage({ onBack, onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void; onBack: () => void }) {
   const { t } = useTranslation();
   const [saved, setSaved] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
@@ -66,6 +67,7 @@ export function TranscriptionPage({ onBack }: { onBack: () => void }) {
   }, [load]);
 
   const changed = Boolean(saved && draft && JSON.stringify(saved) !== JSON.stringify(draft));
+  usePanelDirty(onDirtyChange, changed);
   const keyOptions: SelectOption[] = useMemo(
     () => [
       ...apiKeys.map((key) => ({ value: `key:${key.id}`, label: key.name, hint: key.key_prefix })),

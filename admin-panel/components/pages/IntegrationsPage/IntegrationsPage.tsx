@@ -30,6 +30,7 @@ const INTEGRATION_IDS: Array<{ id: IntegrationId; icon: string }> = [
 ];
 
 export function IntegrationsPage({
+  local, onDirtyChange,
   settings,
   setSettings,
   saving,
@@ -37,6 +38,8 @@ export function IntegrationsPage({
   onSave,
   onNavigate,
 }: {
+  local: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   settings: Settings;
   setSettings: Dispatch<SetStateAction<Settings>>;
   saving: boolean;
@@ -45,6 +48,7 @@ export function IntegrationsPage({
   onNavigate: (section: AdminSection) => void;
 }) {
   const { t } = useTranslation();
+  const [embeddingConfigured, setEmbeddingConfigured] = useState(false);
   const [selected, setSelected] = useState<IntegrationId | null>(null);
   const [transcriptionConfigured, setTranscriptionConfigured] = useState(false);
   const [chatGptConfigured, setChatGptConfigured] = useState(false);
@@ -52,6 +56,10 @@ export function IntegrationsPage({
   const [vaultTtsConfigured, setVaultTtsConfigured] = useState(false);
 
   useEffect(() => {
+    if (local && selected === null) {
+      void api<{ hasApiKey: boolean }>('/api/vector-memory/settings')
+        .then(value => setEmbeddingConfigured(value.hasApiKey)).catch(() => setEmbeddingConfigured(false));
+    }
     void api<{ enabled: boolean; hasApiKey: boolean }>('/api/decision/settings')
       .then(value => setDecisionConfigured(value.enabled && value.hasApiKey)).catch(() => setDecisionConfigured(false));
     void api<{ connections: unknown[] }>('/api/chatgpt/connections').then(value => setChatGptConfigured(value.connections.length > 0)).catch(() => setChatGptConfigured(false));
@@ -66,13 +74,13 @@ export function IntegrationsPage({
         results.some(result => result.status === 'fulfilled' && Boolean(result.value.apiKeyId && result.value.model)),
       ));
     }
-  }, [selected]);
+  }, [selected, local]);
 
-  if (selected === 'decision') return <DecisionPage onBack={() => setSelected(null)} />;
+  if (selected === 'decision') return <DecisionPage onDirtyChange={onDirtyChange} onBack={() => setSelected(null)} />;
 
   if (selected === 'pinecone') {
     return (
-      <PineconePage
+      <PineconePage onDirtyChange={onDirtyChange}
         settings={settings.pinecone}
         onChange={(patch) =>
           setSettings((current) => ({ ...current, pinecone: { ...current.pinecone, ...patch } }))
@@ -88,6 +96,7 @@ export function IntegrationsPage({
   if (selected === 'web-search') {
     return (
       <WebSearchPage
+        local={local}
         settings={settings.webSearch}
         onChange={(patch) =>
           setSettings((current) => ({ ...current, webSearch: { ...current.webSearch, ...patch } }))
@@ -103,6 +112,7 @@ export function IntegrationsPage({
   if (selected === 'web-reader') {
     return (
       <WebReaderPage
+        local={local}
         settings={settings.webReader}
         onChange={(patch) =>
           setSettings((current) => ({ ...current, webReader: { ...current.webReader, ...patch } }))
@@ -117,7 +127,8 @@ export function IntegrationsPage({
 
   if (selected === 'cloud-tts') {
     return (
-      <CloudTtsPage
+      <CloudTtsPage onDirtyChange={onDirtyChange}
+        local={local}
         settings={settings.cloudTts}
         onChange={(patch) =>
           setSettings((current) => ({ ...current, cloudTts: { ...current.cloudTts, ...patch } }))
@@ -132,7 +143,8 @@ export function IntegrationsPage({
 
   if (selected === 'image-generation') {
     return (
-      <ImageGenerationPage
+      <ImageGenerationPage onDirtyChange={onDirtyChange}
+        local={local}
         settings={settings.imageGeneration}
         onChange={(patch) =>
           setSettings((current) => ({
@@ -149,14 +161,14 @@ export function IntegrationsPage({
   }
 
   if (selected === 'transcription') {
-    return <TranscriptionPage onBack={() => setSelected(null)} />;
+    return <TranscriptionPage onDirtyChange={onDirtyChange} onBack={() => setSelected(null)} />;
   }
 
   if (selected === 'chatgpt') return <ChatGptPage onBack={() => setSelected(null)} />;
   const configured: Record<IntegrationId, boolean> = {
     decision: decisionConfigured,
     chatgpt: chatGptConfigured,
-    pinecone: settings.pinecone.hasEmbeddingApiKey,
+    pinecone: local ? embeddingConfigured : settings.pinecone.hasEmbeddingApiKey,
     'web-search': settings.webSearch.enabled,
     'web-reader': settings.webReader.enabled
       && (settings.webReader.desktopEnabled || (settings.webReader.browserlessEnabled && settings.webReader.hasToken)),

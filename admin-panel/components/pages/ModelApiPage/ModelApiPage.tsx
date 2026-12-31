@@ -12,7 +12,7 @@ type User = {id:number;name:string;is_admin:number;role:string};
 type Model = {id:string;name:string};
 type Key = {id:number;name:string;owner_name:string;owner_user_id:number;key_prefix:string;models:string[];revoked_at:string|null;last_used_at:string|null;request_count:number;total_tokens:number;cost_usd:number;month_cost_usd:number;unknown_cost_count:number};
 
-export function ModelApiPage() {
+export function ModelApiPage({ apiBase }: { apiBase?: string }) {
   const {t,i18n}=useTranslation();
   const [keys,setKeys]=useState<Key[]>([]), [users,setUsers]=useState<User[]>([]), [models,setModels]=useState<Model[]>([]);
   const [owner,setOwner]=useState(''), [name,setName]=useState(''), [selected,setSelected]=useState<string[]>([]), [base,setBase]=useState('');
@@ -32,7 +32,7 @@ export function ModelApiPage() {
   },[]);
   useEffect(()=>{
     const direct=Boolean(window.location.port&&window.location.port!=='443');
-    setBase(direct?`${window.location.protocol}//${window.location.hostname}:3050/v1`:`${window.location.origin}/backend/v1`);
+    setBase(apiBase ? apiBase + '/v1' : direct?`${window.location.protocol}//${window.location.hostname}:3050/v1`:`${window.location.origin}/backend/v1`);
     void Promise.all([load(),api<{users:User[]}>('/api/model-access-users').then(result=>setUsers(result.users))]).catch(()=>setMessage(t('modelApi.failed')));
   },[load,t]);
   useEffect(()=>{

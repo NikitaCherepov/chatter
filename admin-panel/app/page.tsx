@@ -57,17 +57,30 @@ function sectionFromUrl(): AdminSection {
     : 'overview';
 }
 
+type PanelSession = { username: string; sections?: AdminSection[]; ownerId?: number; ownerKeyId?: number; apiBase?: string };
+
 export default function Home() {
+  const [sessionInfo, setSessionInfo] = useState<PanelSession>();
+  const sections = sessionInfo?.sections;
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [section, setSection] = useState<AdminSection>('overview');
   const [username, setUsername] = useState('admin');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [settings, setSettings] = useState<Settings>(emptySettings);
+  const [detailDirty, setDetailDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savedModels = useRef<Settings>(emptySettings);
+  useEffect(() => {
+    if (location.protocol !== 'chatter-admin:') return;
+    const saved = savedModels.current;
+    const dirty = saving || detailDirty || !!settings.billingDrafts?.length || settings.proModels !== saved.proModels || settings.liteModels !== saved.liteModels
+      || settings.manualModels !== saved.manualModels || settings.visionModel !== saved.visionModel;
+    window.parent.postMessage({ type: 'panel-dirty', dirty }, '*');
+  }, [settings, saving, detailDirty]);
   const [services, setServices] = useState<Service[]>([]);
   const [telegramToken, setTelegramToken] = useState('');
   const [voiceToken, setVoiceToken] = useState('');
-  const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -82,13 +95,15 @@ export default function Home() {
       const match = window.location.pathname.match(/^\/users\/(\d+)\/?$/);
       const userId = match ? Number.parseInt(match[1], 10) : null;
       setUsageSelection(undefined);
-      setSelectedUserId(userId && userId > 0 ? userId : null);
-      setSection(userId ? 'users' : sectionFromUrl());
+      const requested = userId ? 'users' : sectionFromUrl();
+      const next = sections && !sections.includes(requested) ? sections[0] : requested;
+      setSelectedUserId(next === 'users' && userId && userId > 0 ? userId : null);
+      setSection(next);
     };
     syncUserRoute();
     window.addEventListener('popstate', syncUserRoute);
     return () => window.removeEventListener('popstate', syncUserRoute);
-  }, []);
+  }, [sections]);
 
   const refreshServices = useCallback(async (signal?: AbortSignal) => {
     const result = await readServices(signal);
@@ -96,20 +111,31 @@ export default function Home() {
     return result;
   }, []);
 
-  const loadData = useCallback(async (signal?: AbortSignal) => {
-    const [loadedSettings, status, session] = await Promise.all([
-      api<Settings>('/api/settings', { signal }),
-      refreshServices(signal),
-      api<{ username: string }>('/api/session', { signal }),
+  const loadData = useCallback(async (signal?: AbortSignal, current?: PanelSession) => {
+    const session = current ?? await api<PanelSession>('/api/session', { signal });
+    const available = session.sections?.filter(id => ADMIN_SECTIONS.has(id));
+    if (available && !available.length) throw new Error('no_admin_sections');
+    const [loadedSettings, status, webSearch, webReader, imageGeneration] = await Promise.all([
+      api<Settings>(available ? '/api/model-settings' : '/api/settings', { signal }),
+      available ? [] : refreshServices(signal),
+      available && api<Settings['webSearch']>('/api/web-search/runtime', { signal }),
+      available && api<Settings['webReader']>('/api/web-reader/runtime', { signal }),
+      available && api<Settings['imageGeneration']>('/api/image-generation/settings', { signal }),
     ]);
+    setSessionInfo({ ...session, sections: available });
+    if (available) setSection(prev => available.includes(prev) ? prev : available[0]);
     const isRunning = (serviceName: string) =>
       status.some((service) => service.service === serviceName && service.state === 'running');
-    setSettings({
+    savedModels.current = {
       ...emptySettings,
       ...loadedSettings,
+      ...(webSearch && { webSearch: { ...emptySettings.webSearch, ...webSearch } }),
+      ...(webReader && { webReader: { ...emptySettings.webReader, ...webReader } }),
+      ...(imageGeneration && { imageGeneration }),
       telegramEnabled: isRunning('telegram-bot'),
       notesEnabled: isRunning('webapp-notes'),
-    });
+    };
+    setSettings(savedModels.current);
     setUsername(session.username);
   }, [refreshServices]);
 
@@ -147,12 +173,11 @@ export default function Home() {
     let cancelled = false;
     let retryTimer: number | undefined;
     const checkSession = (attempt = 0) => {
-      api<{ authenticated: boolean; username: string }>('/api/session')
+      api<PanelSession>('/api/session')
         .then(async (session) => {
           if (cancelled) return;
-          setAuthenticated(true);
-          setUsername(session.username);
-          await loadData();
+          await loadData(undefined, session);
+          if (!cancelled) setAuthenticated(true);
         })
         .catch(error => {
           if (cancelled) return;
@@ -206,6 +231,7 @@ export default function Home() {
           proModels: settings.proModels, liteModels: settings.liteModels,
           manualModels: settings.manualModels, visionModel: settings.visionModel, billingDrafts: settings.billingDrafts,
         }) });
+        savedModels.current = { ...settings, ...result, billingDrafts: undefined };
         setSettings(current => ({ ...current, ...result, billingDrafts: undefined }));
         if (settings.billingDrafts?.length) window.dispatchEvent(new Event('chatter:model-settings-changed'));
         setSaveState(t('common.settingsApplied'));
@@ -260,6 +286,7 @@ export default function Home() {
   const sharedSettingsProps = { settings, setSettings, saving, saveState, onSave: save };
 
   function navigateSection(nextSection: AdminSection) {
+    if (sections && !sections.includes(nextSection)) return;
     const url = new URL('/', window.location.origin);
     url.searchParams.set('tab', nextSection);
     window.history.pushState({}, '', `${url.pathname}${url.search}`);
@@ -283,6 +310,7 @@ export default function Home() {
   return (
     <>
     <AdminShell
+      sections={sections}
       section={section}
       selectedUserId={selectedUserId}
       selectedUsage={selectedUserId ? usageSelection : undefined}
@@ -310,7 +338,7 @@ export default function Home() {
       )}
       {section === 'models' && <ModelsPage {...sharedSettingsProps} />}
       {section === 'integrations' && (
-        <IntegrationsPage {...sharedSettingsProps} onNavigate={navigateSection} />
+        <IntegrationsPage onDirtyChange={sections ? setDetailDirty : undefined} local={!!sections} {...sharedSettingsProps} onNavigate={navigateSection} />
       )}
       {section === 'services' && (
         <ServicesPage
@@ -322,18 +350,18 @@ export default function Home() {
           onVoiceTokenChange={setVoiceToken}
         />
       )}
-      {section === 'users' && selectedUserId && <UserDetailPage key={selectedUserId} userId={selectedUserId} onBack={closeUser} selection={usageSelection} onSelect={setUsageSelection} />}
+      {section === 'users' && selectedUserId && <UserDetailPage isOwner={sessionInfo?.ownerId === selectedUserId} key={selectedUserId} userId={selectedUserId} onBack={closeUser} selection={usageSelection} onSelect={setUsageSelection} />}
       {section === 'users' && !selectedUserId && <UsersPage onSelectUser={openUser} />}
-      {section === 'accessKeys' && <AccessKeysPage />}
+      {section === 'accessKeys' && <AccessKeysPage apiBase={sessionInfo?.apiBase} ownerKeyId={sessionInfo?.ownerKeyId} />}
       {section === 'mcp' && <McpPage />}
-      {section === 'modelApi' && <ModelApiPage />}
+      {section === 'modelApi' && <ModelApiPage apiBase={sessionInfo?.apiBase} />}
       {section === 'limits' && <PlanLimitsPage />}
       {section === 'system' && <SystemPage />}
       {section === 'backups' && <BackupsPage />}
-      {section === 'storage' && <StoragePage />}
+      {section === 'storage' && <StoragePage onDirtyChange={sections ? setDetailDirty : undefined} />}
       {section === 'logs' && <LogsPage />}
       {section === 'security' && (
-        <SecurityPage
+        <SecurityPage local={!!sections}
           username={username}
           currentPassword={currentPassword}
           newPassword={newPassword}
@@ -344,7 +372,7 @@ export default function Home() {
           onSubmit={changeAccount}
         />
       )}
-      {section === 'settings' && <SettingsPage />}
+      {section === 'settings' && <SettingsPage onDirtyChange={sections ? setDetailDirty : undefined} />}
       {section === 'prompts' && <PromptsPage />}
       {section === 'themes' && <ThemesPage />}
     </AdminShell>

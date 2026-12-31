@@ -11,7 +11,7 @@ import { ContextSettings } from './ContextSettings';
 import { AboutPanel } from './AboutPanel/AboutPanel';
 import styles from './SettingsPage.module.css';
 
-export function SettingsPage() {
+export function SettingsPage({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const { t, i18n } = useTranslation();
 
   const languageOptions = useMemo<SelectOption[]>(() => {
@@ -48,7 +48,7 @@ export function SettingsPage() {
           </FormField>
         </div>
       </Card>
-      <ContextSettings />
+      <ContextSettings onDirtyChange={onDirtyChange} />
       <AboutPanel />
     </div>
   );

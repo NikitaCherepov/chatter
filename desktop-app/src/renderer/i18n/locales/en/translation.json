@@ -1101,6 +1101,14 @@
     "preparing": "Preparing files…"
   },
   "settings": {
+    "localPanel": {
+      "open": "Open admin panel",
+      "title": "Admin panel",
+      "back": "Back to settings",
+      "failed": "Could not load the admin panel.",
+      "discard": "Leave without saving changes?",
+      "leave": "Discard changes"
+    },
     "assistant": {
       "title": "Settings assistant",
       "short": "Assistant",

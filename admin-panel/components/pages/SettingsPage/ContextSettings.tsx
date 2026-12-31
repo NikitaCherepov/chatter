@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { usePanelDirty } from '../../../lib/hooks/usePanelDirty';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../lib/api';
 import { Card } from '../../ui/Card/Card';
@@ -13,7 +14,7 @@ type Settings = { tailPercent: number; summaryPercent: number };
 const queryKey = ['context-settings'];
 const endpoint = '/api/context/settings';
 
-export function ContextSettings() {
+export function ContextSettings({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [draft, setDraft] = useState<Partial<Record<keyof Settings, string>>>({});
@@ -36,6 +37,7 @@ export function ContextSettings() {
   const valid = [tailPercent, summaryPercent].every(v => Number.isInteger(v) && v > 0)
     && tailPercent + summaryPercent <= 80;
   const changed = tailPercent !== settings.data?.tailPercent || summaryPercent !== settings.data?.summaryPercent;
+  usePanelDirty(onDirtyChange, !!settings.data && changed);
   const disabled = save.isPending || settings.isFetching;
 
   return (

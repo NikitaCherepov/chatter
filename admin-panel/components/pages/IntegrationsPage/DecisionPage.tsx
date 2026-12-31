@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { usePanelDirty } from '../../../lib/hooks/usePanelDirty';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../lib/api';
 import type { ApiKey } from '../../../lib/types';
@@ -23,7 +24,7 @@ type Settings = {
   outputPricePerMillion: number;
   hasApiKey: boolean;
 };
-export function DecisionPage({ onBack }: { onBack: () => void }) {
+export function DecisionPage({ onBack, onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void; onBack: () => void }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<Settings | null>(null);
   const [saved, setSaved] = useState<Settings | null>(null);
@@ -48,6 +49,7 @@ export function DecisionPage({ onBack }: { onBack: () => void }) {
     };
   }, [t]);
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  usePanelDirty(onDirtyChange, changed);
   return (
     <IntegrationDetailPage
       title={t('decision.title')}

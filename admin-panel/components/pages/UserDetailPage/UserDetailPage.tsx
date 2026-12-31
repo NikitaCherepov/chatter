@@ -74,7 +74,7 @@ function identityValue(identity: Identity) {
   return [username, identity.provider_subject].filter(Boolean).join(' · ');
 }
 
-export function UserDetailPage({ userId, onBack, ...period }: UsagePeriodProps & { userId: number; onBack: () => void }) {
+export function UserDetailPage({ isOwner, userId, onBack, ...period }: UsagePeriodProps & { isOwner?: boolean; userId: number; onBack: () => void }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const [user, setUser] = useState<UserDetail | null>(null);
@@ -298,7 +298,7 @@ export function UserDetailPage({ userId, onBack, ...period }: UsagePeriodProps &
           <div>
             <span>{t('users.detail.roleLabel')}</span>
             <Select
-              value={user.role}
+              value={user.role} disabled={isOwner}
               onChange={(value) => void changeRole(value as 'user' | 'admin')}
               options={[
                 { value: 'user', label: t('users.detail.roleUser') },
@@ -310,7 +310,7 @@ export function UserDetailPage({ userId, onBack, ...period }: UsagePeriodProps &
             <span>{t('users.detail.statusLabel')}</span>
             <Select
               value={user.status}
-              disabled={user.status === 'banned'}
+              disabled={isOwner || user.status === 'banned'}
               onChange={(value) => void changeStatus(value as 'none' | 'approved' | 'disapproved')}
               options={[
                 { value: 'none', label: t('users.list.status.none') },
@@ -350,7 +350,7 @@ export function UserDetailPage({ userId, onBack, ...period }: UsagePeriodProps &
         </div>
         <div className={styles.banBar}>
           <div><strong>{t('users.detail.actions.deleteUser')}</strong><span>{t('users.detail.actions.deleteUserHint')}</span></div>
-          <button type="button" className={styles.dangerButton} onClick={() => void deleteUser()}>{t('users.detail.actions.deleteUser')}</button>
+          <button type="button" className={styles.dangerButton} disabled={isOwner} onClick={() => void deleteUser()}>{t('users.detail.actions.deleteUser')}</button>
         </div>
         {actionState && <p className={styles.actionState}>{actionState}</p>}
       </Card>

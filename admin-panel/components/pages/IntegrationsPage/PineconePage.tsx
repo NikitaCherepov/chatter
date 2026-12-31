@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { usePanelDirty } from '../../../lib/hooks/usePanelDirty';
 import { useTranslation } from 'react-i18next';
 import type { ApiKey, PineconeSettings } from '../../../lib/types';
 import { api } from '../../../lib/api';
@@ -62,7 +63,8 @@ type PendingAction =
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1';
 
-export function PineconePage({ onBack }: {
+export function PineconePage({ onBack, onDirtyChange }: {
+  onDirtyChange?: (dirty: boolean) => void;
   settings: PineconeSettings;
   onChange: (patch: Partial<PineconeSettings>) => void;
   saving: boolean;
@@ -118,6 +120,7 @@ export function PineconePage({ onBack }: {
     || runtime.apiKeyId !== draft.apiKeyId
     || JSON.stringify(runtime.reranking) !== JSON.stringify(draft.reranking)
   ));
+  usePanelDirty(onDirtyChange, modelChanged || settingsChanged);
 
   const saveSettings = async (event: FormEvent) => {
     event.preventDefault();
