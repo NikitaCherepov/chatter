@@ -171,6 +171,7 @@
     "access": "Access",
     "sharedLabel": "Allow other users to use this connection",
     "sharedHelp": "Their requests also use your plan allowance. Required for shared PRO/LITE and Vision models.",
+    "ownerModels": "Only the local Chatter owner can use this subscription. Pro, Lite and Vision work without sharing.",
     "privateModels": "This connection is for administrators only. Add a manual model; enable shared access in the integration first for PRO/LITE and Vision.",
     "requestLimitations": "This subscription route does not currently support temperature, top_p or the max_tokens output limit. It is not ordinary API billing. OAuth connections must be authorized separately on each server.",
     "title": "ChatGPT subscription",

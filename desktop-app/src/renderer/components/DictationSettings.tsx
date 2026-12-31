@@ -14,7 +14,7 @@ import {
   type SpeechRecognitionLanguage,
 } from '../lib/speechRecognition';
 import { Select } from './Select';
-import { ModelActionButton } from './ModelActionButton';
+import { DownloadableModelSelect } from './DownloadableModelSelect';
 import s from './SettingsModal.module.scss';
 import voiceStyles from './VoiceSettings.module.scss';
 import toggleStyles from './MemoryPopover.module.scss';
@@ -84,13 +84,6 @@ export function DictationSettings() {
   const selectedStatus = selectedModel ? status?.[selectedModel] : undefined;
   const unavailable = selectedStatus?.runtimeAvailable === false;
   const downloading = Boolean(selectedStatus?.downloading || (install.isPending && install.variables === selectedModel));
-  const percent = selectedStatus && selectedStatus.total > 0
-    ? Math.min(100, Math.floor(100 * selectedStatus.received / selectedStatus.total))
-    : null;
-  const size = selectedStatus && selectedStatus.total > 0
-    ? new Intl.NumberFormat(i18n.resolvedLanguage, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 0 })
-      .format(selectedStatus.total / 1_000_000)
-    : null;
   const details = options.find(option => option.value === selected)?.hint;
   const canChooseLanguage = preview === null && (selected === 'server'
     ? server?.available === true
@@ -134,33 +127,13 @@ export function DictationSettings() {
       <div className={voiceStyles.grid}>
         <div className={s.fieldGroup}>
           <label className={s.fieldLabel}>{t('settings.voice.recognitionSource')}</label>
-          <div className={voiceStyles.modelRow}>
-            <Select className={voiceStyles.modelSelect} options={options} value={selected} onChange={selectModel} ariaLabel={t('settings.voice.recognitionSource')} />
-            {selectedModel && !unavailable && (selectedStatus || downloading) && (
-              <div className={voiceStyles.modelActions}>
-                {downloading ? (
-                  <>
-                    <span className={voiceStyles.modelProgress} role="status" aria-label={t('settings.voice.dictationDownloading')}>
-                      {percent === null ? '…' : `${percent}%`}
-                    </span>
-                    <ModelActionButton icon="close" label={t('settings.voice.dictationCancelDownload')}
-                      disabled={!selectedStatus?.downloading || manage.isPending}
-                      onClick={() => manage.mutate({ id: selectedModel, action: 'cancel' })} />
-                  </>
-                ) : selectedStatus?.installed ? (
-                  <>
-                    {preview && <ModelActionButton icon="check" label={t('settings.voice.dictationUseModel')} onClick={() => selectModel(selectedModel)} />}
-                    <ModelActionButton icon="trash" label={t('settings.voice.dictationRemoveDownload')} disabled={manage.isPending}
-                      onClick={() => manage.mutate({ id: selectedModel, action: 'remove' })} />
-                  </>
-                ) : (
-                  <ModelActionButton icon="download" caption={size ?? undefined}
-                    label={size ? t('settings.voice.dictationDownloadWithSize', { size }) : t('settings.voice.dictationDownload')}
-                    disabled={pendingDownloads > 0 || manage.isPending} onClick={() => download(selectedModel)} />
-                )}
-              </div>
-            )}
-          </div>
+          <DownloadableModelSelect options={options} value={selected} onChange={selectModel}
+            ariaLabel={t('settings.voice.recognitionSource')} model={unavailable ? undefined : selectedStatus}
+            downloading={downloading && !unavailable} managing={manage.isPending} downloadDisabled={pendingDownloads > 0}
+            onDownload={() => selectedModel && download(selectedModel)}
+            onCancel={() => selectedModel && manage.mutate({ id: selectedModel, action: 'cancel' })}
+            onUse={preview && selectedModel ? () => selectModel(selectedModel) : undefined}
+            onRemove={selectedModel ? () => manage.mutate({ id: selectedModel, action: 'remove' }) : undefined} />
           <div className={voiceStyles.hint}>
             {preview && source !== preview ? t('settings.voice.dictationCurrentlyUsing', { model: t(modelLabels[source]) }) : details}
           </div>

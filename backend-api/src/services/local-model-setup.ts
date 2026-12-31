@@ -39,7 +39,7 @@ async function catalog(body: any) {
   if (source === 'chatgpt') {
     const connection = getChatGptConnection(Number(body.connectionId));
     const models: Model[] = (await listChatGptModels(connection.id)).map(({ slug, name }) => ({ id: slug, name }));
-    return { models, baseUrl, connection, manualOnly: !connection.shared, apiKey: '', saved };
+    return { models, baseUrl, connection, manualOnly: !connection.canAssignAuto, apiKey: '', saved };
   }
   // Only the stored address and proxy may receive a saved credential.
   // The runtime's OpenAI client requires a token even for unauthenticated local servers.

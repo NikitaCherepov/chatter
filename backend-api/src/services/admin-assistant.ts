@@ -1,7 +1,7 @@
 import { db } from '../db.js';
 import { adminAssistantModels, adminAssistantModel } from './ai.js';
 import { withChatGptActor } from './chatgpt-connections.js';
-import { withModelActor } from './model-access.js';
+import { currentModelActor, withModelActor } from './model-access.js';
 import { getOverrideMap } from './token-quota.js';
 import { runSubagent } from './subagents/runner.js';
 import { consultation, type AssistantRequest } from './settings-assistant.js';
@@ -31,7 +31,7 @@ export async function adminConsultation(body: AssistantRequest & { modelId: stri
   const tools = [...chat.tools, ...modelTools, ...adminStatisticsTools(body.timeZone, selected)];
   const systemPrompt = chat.systemPrompt + '\n' + loadPrompt('admin-assistant.md').body;
   // A manager session is not a desktop account. No user chats, quota or shared user tools.
-  const result = await withModelActor({ isAdmin: true }, () => withChatGptActor(true, () => runSubagent({
+  const result = await withModelActor(currentModelActor() ?? { isAdmin: true }, () => withChatGptActor(true, () => runSubagent({
     agent: { name: 'admin_assistant', description: 'Chatter admin assistant', systemPrompt, systemPromptText: systemPrompt,
       tools, maxLoops: 12, maxTokens: 4096 },
     task: chat.input,

@@ -90,29 +90,13 @@
       background-color: color-mix(in srgb, currentColor 10%, transparent);
     }
   }
-  &__packageHeading { display: grid; gap: 2px; }
-  &__activePackage { color: var(--accent); }
-  &__package {
-    display: flex;
-    align-items: center;
-    font-size: .94em;
-    font-variant-numeric: tabular-nums;
-    color: var(--text-secondary);
-    border-radius: var(--appearance-radius, 6px);
-    background-color: var(--bg-input);
-    border: 1px solid var(--border-input);
-    > span { padding-inline-start: 10px; }
-    button { min-height: 32px; }
-  }
-  &__progress {
-    flex: 1 0 100%;
+  &__service {
+    display: grid;
     min-width: 0;
-    height: 5px;
-    border: 0;
-    border-radius: 4px;
-    overflow: hidden;
-    &::-webkit-progress-bar { background-color: var(--border-light); }
-    &::-webkit-progress-value { background-color: var(--accent); }
+    gap: 6px;
+    margin-bottom: 12px;
+    strong { color: var(--text-secondary); font-size: calc(12px * var(--appearance-ui-scale, 1)); font-weight: 600; }
+    small { font-size: calc(11px * var(--appearance-ui-scale, 1)); color: var(--text-hint); }
   }
   &__assignment {
     display: grid;

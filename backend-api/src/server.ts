@@ -6108,6 +6108,7 @@ panel.post('/openrouter-monitor/test-notification', async (req, res) => {
 
 panel.get('/model-settings', (_req, res) => res.json(publicModelSettings()));
 const chatGptAdmin = (req: AuthedRequest, res: any, next: any) => {
+  if (owner && req.authUserId !== owner.id) return res.status(403).json({ error: 'desktop_owner_required' });
   const id = accountIdFromRequest(req);
   const actor = db.prepare('SELECT is_admin, role, status FROM users WHERE id = ?').get(id) as any;
   if (!actor || (actor.is_admin !== 1 && actor.role !== 'admin')) return res.status(403).json({ error: 'admin_required' });

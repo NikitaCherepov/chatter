@@ -1,14 +1,11 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { currentModelActor } from './model-actor.js';
+export { currentModelActor, withModelActor, type ModelActor } from './model-actor.js';
 import { allModels, getModelSettings } from './model-settings.js';
-import { getChatGptConnection } from './chatgpt-connections.js';
+import { canUseChatGptConnection } from './chatgpt-connections.js';
 
-export type ModelActor = { userId?: number; isAdmin: boolean };
-const actors = new AsyncLocalStorage<ModelActor>();
 const clients = new WeakMap<object, { cardId: string; route: string }>();
 export const registerModelAccessClient = (client: object, cardId: string, route: string) => clients.set(client, { cardId, route });
-export const withModelActor = <T>(actor: ModelActor, action: () => T): T => actors.run(actor, action);
-export const currentModelActor = () => actors.getStore();
-export function canUseModel(uniqueId: string | null | undefined, actor = actors.getStore(), client?: object): boolean {
+export function canUseModel(uniqueId: string | null | undefined, actor = currentModelActor(), client?: object): boolean {
   if (!uniqueId) return true;
   const settings = getModelSettings();
   const ref = client && clients.get(client);
@@ -21,7 +18,7 @@ export function canUseModel(uniqueId: string | null | undefined, actor = actors.
     if (mode === 'admins' && !actor?.isAdmin) return false;
     if (mode === 'selected' && (!actor?.userId || !model.allowedUserIds?.includes(actor.userId))) return false;
     if (model.auth === 'chatgpt') {
-      try { if (!getChatGptConnection(model.chatGptConnectionId!).shared && !actor?.isAdmin) return false; }
+      try { if (!canUseChatGptConnection(model.chatGptConnectionId!, actor)) return false; }
       catch { return false; }
     }
     return true;

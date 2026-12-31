@@ -1,115 +1,182 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ConfirmDialog } from './ConfirmDialog';
-import type { Integration } from './LocalAssignments';
-import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import type { LocalModelPackageId } from '../../main/local-model-packages';
 import type { ModelPackageAction } from '../../main/model-packages';
-import { ModelActionButton } from './ModelActionButton';
+import { apiFetch, API_BASE } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { useInvalidateMemory } from '../lib/memory-queries';
+import { ConfirmDialog } from './ConfirmDialog';
+import { DownloadableModelSelect } from './DownloadableModelSelect';
 import { Button } from './UiPrimitives';
+import type { SelectOption } from './Select';
 import s from './LocalAdmin.module.scss';
 
-const packages = [
-  { id: 'd3-edge', name: 'D3 Edge', role: 'decision' },
-  { id: 'e5-small', name: 'Multilingual E5 Small', role: 'embeddings' },
-] as const;
-type Action = { id: LocalModelPackageId; action: ModelPackageAction };
+const packages = {
+  decision: { id: 'd3-edge', name: 'D3 Edge', path: 'decision' },
+  embeddings: { id: 'e5-small', name: 'Multilingual E5 Small', path: 'vector-memory' },
+} as const;
+type Role = keyof typeof packages;
+type Props = { role: Role; compact?: boolean; disabled?: boolean; fallback?: ReactNode };
+type Service = { enabled?: boolean; source?: string; provider: string; model: string; hasApiKey: boolean };
+type Collection = { collectionName: string; status: string; provider: string; model: string; baseUrl: string; apiKeyId: number | null };
 const statusKey = ['local-model-packages', 'status'] as const;
 const actionKey = ['local-model-packages', 'action'] as const;
 
-export function LocalServicePackages({ integrations, busy, onUse }: {
-  integrations: Record<'decision' | 'embeddings', Integration | null>;
-  busy: boolean;
-  onUse: (id: LocalModelPackageId) => Promise<void>;
-}) {
-  const [dialog, setDialog] = useState<{ id: LocalModelPackageId; name: string; remove?: boolean }>();
-  const [switching, setSwitching] = useState<LocalModelPackageId>();
-  const { t, i18n } = useTranslation();
+export function LocalServiceSelect({ fallback, ...props }: Props) {
+  const { user } = useAuth();
+  if (!window.electronAPI?.localSession || !window.electronAPI.localModelPackageStatus ||
+      !(user?.is_admin === 1 || user?.role === 'admin')) return <>{fallback}</>;
+  return <ServiceField {...props} />;
+}
+
+function ServiceField({ role, compact, disabled }: Props) {
+  const { t } = useTranslation();
   const client = useQueryClient();
-  const pending = useMutationState({
-    filters: { mutationKey: actionKey, status: 'pending' },
-    select: mutation => mutation.state.variables as Action,
+  const invalidateMemory = useInvalidateMemory();
+  const { id, name, path } = packages[role];
+  const memory = role === 'embeddings';
+  const base = '/api/v1/admin/panel/' + path;
+  const serviceKey = ['local-service', API_BASE, role];
+  const [dialog, setDialog] = useState<string>();
+  const [preview, setPreview] = useState(false);
+  const settings = useQuery({
+    queryKey: serviceKey, staleTime: 0,
+    queryFn: ({ signal }) => apiFetch<Service>(base + '/settings', { signal }),
+    networkMode: 'always',
+  });
+  const info = settings.data;
+  const assigned = memory ? info?.provider === 'local' : info?.source === 'local';
+  const local = assigned && info?.enabled !== false;
+  const backups = useQuery({
+    queryKey: [...serviceKey, 'backups'],
+    enabled: memory && local,
+    queryFn: ({ signal }) => apiFetch<Collection[]>(base + '/collections', { signal }),
+    networkMode: 'always',
+  });
+  const jobs = useMutationState({
+    filters: { mutationKey: [...actionKey, id], status: 'pending' },
+    select: mutation => mutation.state.variables as ModelPackageAction,
   });
   const status = useQuery({
     queryKey: statusKey,
     queryFn: () => window.electronAPI.localModelPackageStatus(),
     networkMode: 'always',
-    refetchInterval: query => pending.length || Object.values(query.state.data ?? {}).some(item => item.downloading) ? 750 : false,
+    refetchInterval: query => jobs.length || Object.values(query.state.data ?? {}).some(item => item.downloading) ? 750 : false,
   });
   const change = useMutation({
-    mutationKey: actionKey,
+    mutationKey: [...actionKey, id],
     networkMode: 'always',
-    mutationFn: ({ id, action }: Action) => window.electronAPI.localModelPackageAction(id, action),
-    onError: (error: Error, { action, id }) => {
+    mutationFn: (action: ModelPackageAction) => window.electronAPI.localModelPackageAction(id, action),
+    onError: (error: Error, action) => {
       if (error.message.includes('speech_download_cancelled')) return;
-      const name = packages.find(item => item.id === id)?.name;
       const key = action === 'install' ? 'dictationInstallFailed' : action === 'remove' ? 'dictationRemoveFailed' : 'dictationCancelFailed';
-      toast.error(`${name} · ${t('settings.voice.' + key)}`, { description: error.message });
+      toast.error(name + ' · ' + t('settings.voice.' + key), { description: error.message });
     },
     onSettled: () => client.invalidateQueries({ queryKey: statusKey }),
   });
-  const mb = new Intl.NumberFormat(i18n.resolvedLanguage, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 0 });
-  return <>
-    <div className={s.manager__packageHeading}>
-      <strong>{t('modelManager.localPackages')}</strong>
-      <small>{t('modelManager.packageHint')}</small>
+  const switching = useIsMutating({ mutationKey: serviceKey }) > 0;
+  const apply = useMutation({
+    mutationKey: serviceKey,
+    networkMode: 'always',
+    mutationFn: async (target: string) => {
+      if (memory) {
+        if (target === id) await apiFetch(base + '/migrate-embedding', {
+          method: 'POST', body: JSON.stringify({ provider: 'local', model: id }),
+        });
+        else await apiFetch(base + '/collections/' + encodeURIComponent(target) + '/activate', { method: 'POST' });
+      } else {
+        await apiFetch(base + '/settings', { method: 'PUT', body: JSON.stringify({
+          source: target === id ? 'local' : 'external', enabled: target !== 'off',
+        }) });
+      }
+    },
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: serviceKey });
+      if (memory) void invalidateMemory();
+      else for (const key of ['intuition', 'auto-confirmation'])
+        void client.invalidateQueries({ queryKey: [key, API_BASE] });
+      toast.success(t('modelManager.saved'));
+    },
+    onError: () => toast.error(t('modelManager.saveFailed')),
+  });
+
+  const item = status.data?.[id];
+  const downloading = !!item?.downloading || jobs.includes('install');
+  const managing = jobs.some(job => job !== 'install');
+  const unavailable = item?.runtimeAvailable === false;
+  const active = local ? id : info?.enabled === false ? 'off' : info?.hasApiKey ? 'external' : '';
+  const label = t('modelManager.' + (compact ? role : memory ? 'memoryModel' : 'decisionModel'));
+  const options: SelectOption[] = [{
+    value: id, label: name, disabled: unavailable, hint: t('modelManager.onDevice'),
+    badge: item && {
+      text: t('settings.voice.' + (unavailable ? 'dictationUnavailable' : downloading ? 'dictationDownloading'
+        : item.installed ? 'dictationInstalled' : 'dictationDownloadRequired')),
+      color: unavailable ? 'warning' : item.installed ? 'success' : 'info',
+    },
+  }];
+  if (info?.hasApiKey && (!memory || !local)) {
+    options.push({ value: 'external', label: info.model, hint: t('modelManager.externalApi') });
+  }
+  if (memory && local) {
+    const seen = new Set<string>();
+    for (const row of backups.data ?? []) {
+      if (row.provider === 'local' || row.status !== 'backup' || !row.apiKeyId) continue;
+      const key = JSON.stringify([row.baseUrl, row.model, row.apiKeyId]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({ value: row.collectionName, label: row.model, hint: row.baseUrl });
+    }
+  }
+  if (!memory) options.push({ value: 'off', label: t('modelManager.disabled') });
+  if (!options.some(option => option.value !== id && option.value !== 'off')) {
+    options.push({ value: 'no-api', label: t('modelManager.externalApi'), disabled: true,
+      hint: t('modelManager.noServiceApi') });
+  }
+  const showLocal = preview || local || downloading;
+  const busy = switching || disabled;
+  const failed = settings.isError || status.isError || (local && memory && backups.isError);
+  const hint = failed ? t('modelManager.unavailable') : switching && memory ? t('modelManager.reindexing')
+    : !info || !item ? t('modelManager.packageChecking')
+    : local ? (item.installed ? t('modelManager.onDevice') : t('settings.voice.dictationDownloadRequired'))
+    : showLocal && active === 'external' ? t('settings.voice.dictationCurrentlyUsing', { model: info.model })
+    : showLocal ? t(item.installed ? 'modelManager.confirmService' : 'modelManager.downloadService')
+    : active === 'external' ? t('modelManager.externalApi') : t(memory ? 'modelManager.selectService' : 'modelManager.decisionHint');
+  function choose(target: string) {
+    setPreview(target === id && !local);
+    if (target === active || (target === id && !item?.installed)) return;
+    setDialog(target);
+  }
+
+  return <div className={compact ? s.manager__assignment : s.manager__service}>
+    <div className={s.manager__copy}><strong>{label}</strong>
+      <small role="status">{hint}</small>
     </div>
-    {status.isError && <div role="alert" className={s.manager__error}>
-      {t('settings.voice.dictationStatusFailed')}
-      <Button busy={status.isFetching} onClick={() => void status.refetch()}>{t('modelManager.reload')}</Button>
-    </div>}
-    {!status.isError && <div className={s.manager__group}>
-      {packages.map(({ id, name, role }) => {
-        const item = status.data?.[id];
-        const unavailable = item?.runtimeAvailable === false;
-        const info = integrations[role];
-        const selected = info?.source === 'local' || info?.provider === 'local';
-        const active = selected && info?.enabled !== false;
-        const working = pending.some(job => job.id === id && job.action !== 'install');
-        const installing = item?.downloading || pending.some(job => job.id === id && job.action === 'install');
-        const progress = item && item.total > 0 ? Math.min(100, Math.floor(100 * item.received / item.total)) : undefined;
-        const size = item && item.total > 0 ? mb.format(item.total / 1_000_000) : '';
-        const caption = installing ? t('settings.voice.dictationDownloading')
-          : item?.installed ? t('settings.voice.dictationInstalled') : t('settings.voice.dictationDownload');
-        return <div key={id} className={s.manager__row}>
-          <div className={s.manager__copy}>
-            <strong>{name}</strong>
-            <small>{t('modelManager.' + role)}{size && ' · ' + size}{item?.installed && !active && ' · ' + caption}</small>
-            {unavailable && <small>{t('settings.voice.dictationRuntimeUnavailable')}</small>}
-          </div>
-          {!item ? <small role="status">{t('modelManager.packageChecking')}</small>
-            : installing ? <div className={s.manager__package}>
-              <span>{progress === undefined ? caption : progress + '%'}</span>
-              <ModelActionButton icon="close" label={t('settings.voice.dictationCancelDownload') + ' · ' + name}
-                disabled={working || !item.downloading} onClick={() => change.mutate({ id, action: 'cancel' })} />
-            </div> : item.installed ? <div className={s.manager__row}>
-              {active ? <strong className={s.manager__activePackage}>{t('modelManager.packageActive')}</strong>
-                : <Button busy={switching === id} disabled={!info || unavailable || working || busy} onClick={() => setDialog({ id, name })}>
-                  {t(switching === id && role === 'embeddings' ? 'modelManager.reindexing' : 'modelManager.packageUse')}</Button>}
-              {!selected && <ModelActionButton icon="trash" label={t('settings.voice.dictationRemoveDownload') + ' · ' + name}
-                disabled={!info || working || busy} onClick={() => setDialog({ id, name, remove: true })} />}
-            </div> : !unavailable && <div className={s.manager__package}>
-              <ModelActionButton icon="download" caption={caption} label={caption + ' · ' + name}
-                disabled={working} onClick={() => change.mutate({ id, action: 'install' })} />
-            </div>}
-          {installing && <progress className={s.manager__progress} aria-label={name} max={100} value={progress} />}
-        </div>;
-      })}
-    </div>}
-    {dialog && createPortal(<ConfirmDialog open title={dialog.name}
-      text={dialog.remove ? t('modelManager.packageRemove', { name: dialog.name })
-        : t(dialog.id === 'd3-edge' ? 'modelManager.useDecision' : 'modelManager.useEmbeddings')}
-      confirmTone={dialog.remove ? 'danger' : 'primary'} confirmDisabled={busy}
-      confirmLabel={dialog.remove ? t('common.delete') : t('modelManager.packageUse')}
+    {failed ? <Button onClick={() => {
+      void settings.refetch(); void status.refetch();
+      if (memory && local) void backups.refetch();
+    }}>{t('modelManager.reload')}</Button> :
+      <DownloadableModelSelect floating ariaLabel={label} options={options} disabled={!info || !item || busy}
+        placeholder={t('localModelSetup.choose')} value={showLocal ? id : active} onChange={choose}
+        model={showLocal && !unavailable ? item : undefined} downloading={downloading} managing={managing}
+        onDownload={() => { setPreview(true); change.mutate('install'); }}
+        onCancel={() => change.mutate('cancel')}
+        onUse={!local ? () => setDialog(id) : undefined}
+        onRemove={!assigned ? () => setDialog('remove') : undefined} />}
+    {dialog && createPortal(<ConfirmDialog open
+      title={dialog === 'remove' ? name : dialog === 'off' ? t('modelManager.decisionModel') : options.find(o => o.value === dialog)?.label ?? label}
+      text={dialog === 'remove' ? t('modelManager.packageRemove', { name }) : dialog === 'off'
+        ? t('modelManager.disableDecision') : dialog !== id
+        ? t(memory ? 'modelManager.restoreEmbeddings' : 'modelManager.restoreDecision')
+        : t(memory ? 'modelManager.useEmbeddings' : 'modelManager.useDecision')}
+      confirmTone={dialog === 'remove' ? 'danger' : 'primary'} confirmDisabled={busy}
+      confirmLabel={dialog === 'remove' ? t('common.delete') : dialog === 'off' ? t('common.save') : t('modelManager.packageUse')}
       onCancel={() => setDialog(undefined)} onConfirm={() => {
         setDialog(undefined);
-        if (dialog.remove) change.mutate({ id: dialog.id, action: 'remove' });
-        else {
-          setSwitching(dialog.id);
-          void onUse(dialog.id).finally(() => setSwitching(undefined));
-        }
+        setPreview(false);
+        if (dialog === 'remove') change.mutate('remove');
+        else apply.mutate(dialog);
       }} />, document.body)}
-  </>;
+  </div>;
 }

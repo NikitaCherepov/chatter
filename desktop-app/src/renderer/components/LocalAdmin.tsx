@@ -5,7 +5,7 @@ import { ApiError, apiFetch } from '../lib/api';
 import { editLocalModel, groupLocalModels, type LocalModelSettings, type LocalModel } from '../lib/local-models';
 import type { ChatGptConnection } from './ChatGptSettings';
 import { Icon } from './Icon';
-import { LocalAssignments, primaryRoles, type Integration, type Provider } from './LocalAssignments';
+import { LocalAssignments, primaryRoles, type Provider } from './LocalAssignments';
 import LocalModelEditor, { loopback } from './LocalModelEditor';
 import LocalModelSetup, { setupErrorMessage } from './LocalModelSetup';
 import { LocalAdminPanel, type PanelTarget } from './LocalAdminPanel';
@@ -18,14 +18,12 @@ type View = { page: 'connections' | 'assignments' } | { page: 'add'; provider?: 
   | { page: 'edit'; provider: Provider; model?: LocalModel };
 type KeyInfo = { id: number; name: string; key_prefix: string };
 async function load(signal: AbortSignal) {
-  const integration = (path: string) => apiFetch<Integration>(panel + path + '/settings', { signal }).catch(() => null);
-  const [settings, { connections }, keys, decision, embeddings] = await Promise.all([
+  const [settings, { connections }, keys] = await Promise.all([
     apiFetch<LocalModelSettings>(panel + 'model-settings', { signal }),
     apiFetch<{ connections: ChatGptConnection[] }>(panel + 'chatgpt/connections', { signal }),
     apiFetch<KeyInfo[]>(panel + 'api-keys', { signal }),
-    integration('decision'), integration('vector-memory'),
   ]);
-  return { settings, connections, keys, decision, embeddings };
+  return { settings, connections, keys };
 }
 
 function providerName(baseUrl: string) {
@@ -87,7 +85,7 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
   }, [reload]);
   useEffect(() => { root.current?.scrollTo(0, 0); }, [view, error]);
 
-  async function update(action: () => Promise<LocalModelSettings | void>, service = false) {
+  async function update(action: () => Promise<LocalModelSettings | void>) {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -96,8 +94,7 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
       toast.success(t('modelManager.saved'), { id: 'local-models-saved' });
       if (saved && data && (view.page === 'connections' || view.page === 'assignments')) {
         setData({ ...data, settings: saved });
-      } else if (service) refresh(n => n + 1);
-      else reloadData();
+      } else reloadData();
     } catch (reason) {
       setError(reason instanceof ApiError && reason.code === 'model_settings_changed' ? 'changed' : 'saveFailed');
     } finally { setBusy(false); }
@@ -152,15 +149,8 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
             aria-pressed={page === view.page} onClick={() => { setError(''); setView({ page }); }}>{t('modelManager.' + page)}</button>)}
           <button type="button" disabled={busy} onClick={() => advanced('models')}>{t('modelManager.panel')}<Icon name="external" size={14} /></button>
         </div>
-        {assignments ? <LocalAssignments settings={settings} providers={providers} integrations={data}
-          onSave={save} busy={busy} onOpen={advanced} onModels={onModels}
-          onUse={id => update(async () => {
-            if (id === 'd3-edge') {
-              await apiFetch(panel + 'decision/settings', { method: 'PUT', body: JSON.stringify({ source: 'local', enabled: true }) });
-            } else {
-              await apiFetch(panel + 'vector-memory/migrate-embedding', { method: 'POST', body: JSON.stringify({ provider: 'local', model: id }) });
-            }
-          }, true)} /> : <>
+        {assignments ? <LocalAssignments settings={settings} providers={providers}
+          onSave={save} busy={busy} onModels={onModels} /> : <>
           {!providers.length && <div className={s.manager__empty}>
             <Icon name="server" size={28} /><strong>{t('modelManager.empty')}</strong><p>{t('modelManager.start')}</p>
           </div>}

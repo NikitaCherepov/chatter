@@ -170,7 +170,7 @@ export function updateModelSettings(input: any): ModelSettings {
         const connectionId = Number(item.chatGptConnectionId);
         if (!Number.isSafeInteger(connectionId) || connectionId < 1) throw new Error('chatgpt_connection_required');
         const connection = getChatGptConnection(connectionId);
-        if (!connection.shared && kind !== 'manual') throw new Error('chatgpt_enable_shared_access_for_auto_models');
+        if (!connection.canAssignAuto && kind !== 'manual') throw new Error('chatgpt_enable_shared_access_for_auto_models');
         return { id, uniqueId, baseUrl: 'https://api.openai.com/v1', model, apiKeyId: null, auth: 'chatgpt' as const, chatGptConnectionId: connectionId,
           name: String(item.name || model), description: String(item.description || ''), supportsVision: Boolean(item.supportsVision), supportsTools: item.supportsTools !== false, ...access, ...availability,
           accessMode: !connection.shared && accessMode === 'all' ? 'admins' : accessMode, adminOnly: !connection.shared || accessMode === 'admins' };

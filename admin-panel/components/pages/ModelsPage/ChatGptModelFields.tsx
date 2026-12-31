@@ -12,7 +12,7 @@ export function ChatGptModelFields({ model, onChange, providerOptions, onProvide
   providerOptions: SelectOption[]; onProviderChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
-  const [connections, setConnections] = useState<{ id: number; name: string; email: string; shared: boolean }[]>([]);
+  const [connections, setConnections] = useState<{ id: number; name: string; email: string; shared: boolean; canAssignAuto?: boolean }[]>([]);
   const [models, setModels] = useState<{ slug: string; name: string }[]>([]);
   const [error, setError] = useState('');
   useEffect(() => { void api<{ connections: typeof connections }>('/api/chatgpt/connections').then(value => setConnections(value.connections)).catch(() => setError(t('chatgpt.failed'))); }, [t]);
@@ -34,7 +34,7 @@ export function ChatGptModelFields({ model, onChange, providerOptions, onProvide
         options={models.map(value => ({ value: value.slug, label: value.name, hint: value.slug }))}
         valueFallbackLabel={model.model || undefined} />
     </FormField>
-    {!connection?.shared && <p>{t('chatgpt.privateModels')}</p>}
+    {connection && !connection.shared && <p>{t(connection.canAssignAuto ? 'chatgpt.ownerModels' : 'chatgpt.privateModels')}</p>}
     <p>{t('chatgpt.requestLimitations')}</p>
     <FormField label={t('models.providerFields.quotaId')}><Input value={model.uniqueId || ''} onChange={event => onChange({ uniqueId: event.target.value })} /></FormField>
     {error && <p role="alert">{error}</p>}

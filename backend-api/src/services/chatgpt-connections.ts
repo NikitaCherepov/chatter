@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { db } from '../db.js';
+import { currentModelActor, type ModelActor } from './model-actor.js';
 import { decryptJson, encryptJson as encrypt } from '../utils/encryption.js';
 
 const ISSUER = 'https://auth.openai.com';
@@ -18,8 +19,22 @@ db.exec(`CREATE TABLE IF NOT EXISTS chatgpt_connections (
 if (!(db.prepare('PRAGMA table_info(chatgpt_connections)').all() as { name: string }[]).some(column => column.name === 'shared')) db.exec('ALTER TABLE chatgpt_connections ADD COLUMN shared INTEGER NOT NULL DEFAULT 0 CHECK(shared IN (0, 1))');
 const actor = new AsyncLocalStorage<boolean>();
 export const withChatGptActor = <T>(isAdmin: boolean, action: () => T): T => actor.run(isAdmin, action);
-export const assertChatGptAccess = (id: number) => { if (!row(id).shared && actor.getStore() !== true) throw new Error('chatgpt_admin_only'); };
-export const getChatGptConnection = (id: number) => { const value = row(id); return { id: value.id, shared: value.shared === 1 }; };
+const desktop = process.env.CHATTER_LOCAL_DESKTOP === '1' && !!process.send;
+function isOwner(user?: ModelActor) {
+  return desktop && !!user?.isAdmin && !!user.userId && !!db.prepare('SELECT 1 FROM desktop_owner WHERE id = ?').get(user.userId);
+}
+function connectionAccess(value: Connection) {
+  const shared = value.shared === 1;
+  return { id: value.id, shared, canAssignAuto: shared || isOwner(currentModelActor()) };
+}
+export function canUseChatGptConnection(id: number, user?: ModelActor) {
+  return row(id).shared === 1 || (desktop ? isOwner(user) : !!user?.isAdmin);
+}
+export function assertChatGptAccess(id: number) {
+  const user = { userId: currentModelActor()?.userId, isAdmin: actor.getStore() === true };
+  if (!canUseChatGptConnection(id, user)) throw new Error('chatgpt_admin_only');
+}
+export const getChatGptConnection = (id: number) => connectionAccess(row(id));
 const decrypt = decryptJson<Credentials>;
 const row = (id: number) => {
   const result = db.prepare('SELECT * FROM chatgpt_connections WHERE id = ?').get(id) as Connection | undefined;
@@ -28,7 +43,7 @@ const row = (id: number) => {
 };
 export const listChatGptConnections = () => (db.prepare('SELECT * FROM chatgpt_connections ORDER BY id').all() as Connection[]).map(value => {
   const credentials = decrypt(value.credentials);
-  return { id: value.id, name: value.name, email: value.email, shared: value.shared === 1, expiresAt: credentials.expires_at, planUsageEnabled: credentials.scopes.includes('chatgpt.tokens.use.direct') };
+  return { ...connectionAccess(value), name: value.name, email: value.email, expiresAt: credentials.expires_at, planUsageEnabled: credentials.scopes.includes('chatgpt.tokens.use.direct') };
 });
 export const validateChatGptRedirect = (redirectUri: string) => {
   const url = new URL(redirectUri);

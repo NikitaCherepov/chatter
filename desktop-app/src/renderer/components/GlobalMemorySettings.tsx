@@ -2,6 +2,7 @@ import { Loader } from './Loader';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MemorySetupNotice } from './MemorySetupNotice';
+import { LocalServiceSelect } from './LocalServicePackages';
 import { toast } from 'sonner';
 import * as api from '../lib/api';
 import * as memory from '../lib/memory-settings-service';
@@ -165,7 +166,7 @@ export function GlobalMemorySettings() {
   return (
     <div className={settingsStyles.panel}>
       <div className={settingsStyles.panelTitle}>{t('chat.memory.globalSettings.title')}</div>
-      <MemorySetupNotice />
+      <LocalServiceSelect role="embeddings" fallback={<MemorySetupNotice />} />
       <div className={s.field}>
         <label>{t('chat.memory.globalSettings.spaceLabel')}</label>
         <div className={s.selectorRow}>

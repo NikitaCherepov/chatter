@@ -1,3 +1,4 @@
+import { LocalServiceSelect } from './LocalServicePackages';
 import { Loader } from './Loader';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -154,11 +155,9 @@ function IntuitionEditor({
               <p className={s.help}>{t('intuition.description')}</p>
             </header>
           )}
-          {!data.available && (
-            <p className={s.notice} role="note">
-              {t('intuition.notConfigured')}
-            </p>
-          )}
+          {chatId ? !data.available && <p className={s.notice} role="note">{t('intuition.notConfigured')}</p> :
+            <LocalServiceSelect role="decision" fallback={!data.available &&
+              <p className={s.notice} role="note">{t('intuition.notConfigured')}</p>} />}
           <div className={s.preferences}>
             {chatId ? (
               <label className={s.field}>

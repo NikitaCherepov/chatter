@@ -413,12 +413,12 @@ function assistantModelName(model: ManualModelEntry) {
 }
 
 export function adminAssistantModels() {
-  return [...assistantModels].filter(([, m]) => canUseModel(m.id, { isAdmin: true }, m.client))
+  return [...assistantModels].filter(([, m]) => canUseModel(m.id, currentModelActor() ?? { isAdmin: true }, m.client))
     .map(([id, m]) => ({ id, name: assistantModelName(m) + ' · ' + id.split(':')[0].toUpperCase() }));
 }
 export function adminAssistantModel(id: string) {
   const m = assistantModels.get(id);
-  return m && canUseModel(m.id, { isAdmin: true }, m.client) ? m : undefined;
+  return m && canUseModel(m.id, currentModelActor() ?? { isAdmin: true }, m.client) ? m : undefined;
 }
 
 // ── OpenRouter provider monitoring registration ────────────────────────────
