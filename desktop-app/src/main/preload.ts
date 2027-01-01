@@ -234,6 +234,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('window:capture-page-region', bounds),
 
   localAvailable: process.argv.includes('--chatter-local-available'),
+  prepareLocal: () => ipcRenderer.invoke('local:prepare'),
   switchLocal: (enabled: boolean) => ipcRenderer.invoke('local:switch', enabled),
   localSession: process.argv.includes('--chatter-local-available') && ipcRenderer.sendSync('local:active')
     ? () => ipcRenderer.invoke('local:session') : undefined,

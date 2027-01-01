@@ -3146,6 +3146,7 @@ function createWindow() {
   const recordingOwners = new Map<Electron.WebContents, () => void>();
   const dictations = new Map<number, { id: string; session: Pick<StreamingDictation, 'write' | 'finish' | 'cancel'>; close: () => void }>();
   let foregroundRecognition = 0;
+  speechBusy = () => recordingOwners.size > 0 || dictations.size > 0 || foregroundRecognition > 0 || !!conversationAudio;
   const incomingVoice = new IncomingVoice({
     busy: () => recordingOwners.size > 0 || dictations.size > 0 || foregroundRecognition > 0,
     available: model => speechModels.available(model) && (model !== 'local' || whisperRuntimeAvailable()),
@@ -4460,6 +4461,7 @@ let trustedServerOrigin: string | null = null;
 let localActive = restoreLocal;
 let localBackend: ReturnType<typeof startLocalBackend> | undefined;
 let switchingLocal = false;
+let speechBusy = () => false;
 const fetchModel = (url: string, options: { signal: AbortSignal }) =>
   session.defaultSession.fetch(url, { ...options, credentials: 'omit', cache: 'no-store' });
 let localServices: LocalServices;
@@ -4505,15 +4507,23 @@ function registerLocalSession() {
       await runtime.unload(id);
     });
   });
+  ipcMain.handle('local:prepare', async event => {
+    assertLocalSender(event);
+    await ensureLocalBackend();
+  });
   ipcMain.handle('local:switch', async (event, enabled: boolean) => {
     assertLocalSender(event);
     if (switchingLocal || typeof enabled !== 'boolean') throw Error('invalid_local_switch');
     switchingLocal = true;
     try {
-      const origin = enabled ? (await ensureLocalBackend()).apiBase : null;
+      const backend = enabled ? await localBackend : undefined;
+      if (enabled && !backend) throw Error('local_backend_unavailable');
+      if (detachedToolWindows.size || terminals.active) throw Error('storage_windows');
+      if (voiceTray || speechBusy()) throw Error('storage_voice');
       rememberLocal(enabled);
       localActive = enabled;
-      trustedServerOrigin = origin;
+      if (backend) trustedServerOrigin = backend.apiBase;
+      else loadTrustedServerOrigin();
     } finally { switchingLocal = false; }
   });
   ipcMain.handle('local:session', async event => {
@@ -4645,6 +4655,7 @@ ipcMain.handle('security:authorize-server', async (event, rawServer: unknown, ra
   });
   if (!response.ok) throw new Error('invalid_server_access_key');
 
+  if (localActive || switchingLocal) throw Error('local_session_active');
   const reloadRequired = origin !== trustedServerOrigin;
   trustedServerOrigin = origin;
   saveTrustedServerOrigin(origin);

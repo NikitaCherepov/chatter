@@ -3787,6 +3787,18 @@
     "browser": "Współdzielona przeglądarka",
     "interrupted": "Praca przerwana"
   },
+  "storageSwitch": {
+    "title": "Miejsce zapisu",
+    "local": "Ten komputer",
+    "server": "Serwer",
+    "hint": "Każda lokalizacja ma własne czaty. Po przełączeniu dane pozostają na miejscu.",
+    "busy": "W tym oknie trwa operacja. Poczekaj na jej zakończenie lub anuluj ją ręcznie i spróbuj ponownie.",
+    "voice": "Zakończ nagrywanie lub rozmowę i ponownie wybierz miejsce zapisu.",
+    "room": "Przed zmianą miejsca zapisu opuść aktywny pokój.",
+    "tool": "Poczekaj na zakończenie działania polecenia lub narzędzia i wysłanie wyniku, a następnie spróbuj ponownie.",
+    "windows": "Przed zmianą miejsca zapisu zamknij osobne okna narzędzi i otwarte terminale.",
+    "failed": "Nie udało się zmienić miejsca zapisu. Spróbuj ponownie."
+  },
   "workspace": {
     "layouts": "Układy",
     "title": "Obszary robocze",

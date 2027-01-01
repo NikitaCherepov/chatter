@@ -4,7 +4,7 @@ import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../lib/auth';
 import { Icon } from '../components/Icon';
-import { clearServerConnection, configureServerConnection, loadServerConnection, switchLocal } from '../lib/api';
+import { clearServerConnection, configureServerConnection, loadServerConnection, openServerSetup, switchLocal } from '../lib/api';
 import { lazyView, preloadOnIntent } from '../components/LazyView';
 import s from './AuthPage.module.scss';
 
@@ -23,7 +23,7 @@ export function AuthPage() {
   const [loading, setLoading] = useState(false);
   const { localAvailable, localSession } = window.electronAPI;
   const [step, setStep] = useState<'home' | 'help' | 'server' | 'account' | 'recovery'>(() =>
-    localSession ? 'recovery' : loadServerConnection() ? 'account' : localAvailable ? 'home' : 'server'
+    localSession ? 'recovery' : loadServerConnection() ? 'account' : localAvailable && !openServerSetup ? 'home' : 'server'
   );
   const [connectionLink, setConnectionLink] = useState('');
   const [showForgotPassword, setShowForgotPassword] = useState(false);

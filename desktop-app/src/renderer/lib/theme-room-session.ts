@@ -73,7 +73,7 @@ export function attachRoomSessions(
       reply(sub.join, notice);
       break;
     }
-  });
+  }, () => subscriptions.size > 0 && current());
   let connected = isWsConnected();
   const status = onWebSocketConnectionState(() => {
     const next = getWebSocketConnectionState().status === 'connected';

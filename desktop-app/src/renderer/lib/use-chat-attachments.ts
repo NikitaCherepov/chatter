@@ -7,7 +7,7 @@ import type {
   AppearanceShellState,
 } from '../../main/appearance-shell-types';
 import { attachmentLimits, uploadDocuments, storageAttachmentErrorCodes, type AttachmentLimits } from './attachment-upload';
-import { captureDesktopRequestScope, type AuthResponse } from './api';
+import { captureDesktopRequestScope, trackDesktopOperation, type AuthResponse } from './api';
 import {
   ALLOWED_DOC_EXTENSIONS,
   ALLOWED_IMAGE_FORMATS,
@@ -128,7 +128,7 @@ export function useChatAttachments({
     setAttachmentError(null);
     const report = (item: DocumentItem, percent: number) => work.progress.set({ item, percent });
     report(attachedDocuments[0], 0);
-    return uploadDocuments(attachedDocuments, ttlDays, controller.signal, report)
+    return trackDesktopOperation(uploadDocuments(attachedDocuments, ttlDays, controller.signal, report))
       .then(documents => {
         work.progress.set(null);
         return { images, documents };

@@ -3778,6 +3778,18 @@
     "browser": "Navegador compartilhado",
     "interrupted": "Trabalho interrompido"
   },
+  "storageSwitch": {
+    "title": "Armazenamento",
+    "local": "Este PC",
+    "server": "Servidor",
+    "hint": "Cada local tem suas próprias conversas. Ao alternar, os dados permanecem onde estão.",
+    "busy": "Há uma operação em andamento nesta janela. Aguarde a conclusão ou cancele a operação manualmente e tente novamente.",
+    "voice": "Encerre a gravação ou a chamada e selecione o armazenamento novamente.",
+    "room": "Saia da sala ativa antes de trocar o armazenamento.",
+    "tool": "Aguarde a conclusão do comando ou da ferramenta e o envio do resultado. Depois, tente novamente.",
+    "windows": "Feche as janelas de ferramentas separadas e os terminais abertos antes de trocar o armazenamento.",
+    "failed": "Não foi possível trocar o armazenamento. Tente novamente."
+  },
   "workspace": {
     "layouts": "Layouts",
     "title": "Espaços de trabalho",

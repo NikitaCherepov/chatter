@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { storageSwitchError, switchLocal } from '../lib/api';
 import { isTerminal, panes, windowAreas, type WindowLayout } from '../lib/chat-windows';
 import { persistentWindows, widgetGeometry, type useChatWorkspace, type WorkspacePreset } from '../lib/chat-workspace';
 import type { useWidgets } from '../lib/widgets';
@@ -21,6 +22,35 @@ function Miniature({ tree }: { tree: WindowLayout }) {
 
 type Edit = { action: 'save' } | { action: 'rename' | 'replace' | 'delete' | 'switch'; preset: WorkspacePreset };
 
+function StorageSwitcher({ open, disabled, toggle, select }: {
+  open: boolean; disabled: boolean; toggle: () => void; select: (local: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const current = window.electronAPI.localSession ? 'local' : 'server';
+  const title = t('storageSwitch.title');
+  return <div className={s.storage}>
+    <button className={s.trigger} type="button" aria-expanded={open} aria-haspopup="dialog"
+      title={title} disabled={disabled} onClick={toggle}>
+      <Icon name={current === 'local' ? 'monitor' : 'server'} size={15} />
+      <span>{t('storageSwitch.' + current)}</span><Icon name="next" size={12} />
+    </button>
+    <AnimatePresence>{open && <PopoverSurface role="dialog" aria-label={title} className={s.popup}>
+      <strong>{title}</strong>
+      <div className={s.list}>
+        {['local', 'server'].map(id => <div key={id} className={s.row} data-current={id === current}>
+          <button type="button" className={s.choose} aria-pressed={id === current} disabled={disabled}
+            onClick={() => id === current ? toggle() : select(id === 'local')}>
+            <Icon name={id === 'local' ? 'monitor' : 'server'} size={16} />
+            <span>{t('storageSwitch.' + id)}</span>
+            {id === current && <Icon name="check" size={15} />}
+          </button>
+        </div>)}
+      </div>
+      <p>{t('storageSwitch.hint')}</p>
+    </PopoverSurface>}</AnimatePresence>
+  </div>;
+}
+
 export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
   workspace: ReturnType<typeof useChatWorkspace>;
   mainId: number | null;
@@ -30,7 +60,7 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
   const { t } = useTranslation();
   const slot = document.getElementById('workspace-menu');
   const root = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState<'storage' | 'layouts' | null>(null);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<Edit>();
   const [name, setName] = useState('');
@@ -45,14 +75,14 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
   }, [presets, snapshot]);
 
   useEffect(() => {
-    if (!open && !edit) return;
-    const dismiss = (event: Event) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    if (!menu && !edit) return;
+    const dismiss = (event: Event) => { if (!root.current?.contains(event.target as Node)) setMenu(null); };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
-      setOpen(false);
+      setMenu(null);
       setEdit(undefined);
-      root.current?.querySelector('button')?.focus();
+      root.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
     };
     document.addEventListener('pointerdown', dismiss, true);
     document.addEventListener('focusin', dismiss);
@@ -62,18 +92,25 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
       document.removeEventListener('focusin', dismiss);
       document.removeEventListener('keydown', escape, true);
     };
-  }, [open, edit]);
+  }, [menu, edit]);
 
   if (!slot) return null;
+  const selectStorage = async (local: boolean) => {
+    setMenu(null);
+    setBusy(true);
+    try { await switchLocal(local, true); }
+    catch (error) { toast.error(t(storageSwitchError(error)), { duration: 8000 }); }
+    finally { setBusy(false); }
+  };
   const apply = async (item: WorkspacePreset) => {
-    setOpen(false);
+    setMenu(null);
     setBusy(true);
     try { await restore(item); }
     catch (error) { toast.error(error instanceof Error ? error.message : t('common.error')); }
     finally { setBusy(false); }
   };
   const ask = (next: Edit) => {
-    setOpen(false);
+    setMenu(null);
     setName(next.action === 'save' ? '' : next.preset.name);
     setEdit(next);
   };
@@ -99,11 +136,13 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
 
   return <>
     {createPortal(<div className={s.root} ref={root}>
-      <button className={s.trigger} type="button" aria-expanded={open} aria-haspopup="dialog"
-        title={t('workspace.title')} disabled={busy || !!edit} onClick={() => setOpen(!open)}>
+      {window.electronAPI?.localAvailable && <StorageSwitcher open={menu === 'storage'} disabled={busy || !!edit}
+        toggle={() => setMenu(menu === 'storage' ? null : 'storage')} select={selectStorage} />}
+      <button className={s.trigger} type="button" aria-expanded={menu === 'layouts'} aria-haspopup="dialog"
+        title={t('workspace.title')} disabled={busy || !!edit} onClick={() => setMenu(menu === 'layouts' ? null : 'layouts')}>
         <Icon name="workspace" size={15} /><span>{active?.name ?? t('workspace.layouts')}</span><Icon name="next" size={12} />
       </button>
-      <AnimatePresence>{open && <PopoverSurface role="dialog" aria-label={t('workspace.title')} className={s.popup}>
+      <AnimatePresence>{menu === 'layouts' && <PopoverSurface role="dialog" aria-label={t('workspace.title')} className={s.popup}>
         <strong>{t('workspace.title')}</strong>
         {!!presets.length && <div className={s.list}>
           {presets.map(item => <div key={item.name} className={s.row} data-current={item === active}>

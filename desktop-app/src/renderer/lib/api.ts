@@ -5,6 +5,8 @@ import { MAX_INCOMING_VOICE_BASE64 } from '../../main/voice-transcription-contra
 import type { SpeechRecognitionSource } from './speechRecognition';
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3050';
 const CONNECTION_KEY = 'chatter_server_connection';
+const TOKEN_KEY = 'chatter_tokens';
+const SERVER_SESSION = 'chatter_saved_server_session';
 
 export type ServerConnection = { apiBase: string; key: string; local?: boolean };
 
@@ -15,6 +17,40 @@ export function loadServerConnection(): ServerConnection | null {
   } catch { return null; }
 }
 
+// Tool windows read the same active credentials as the workspace. Only the main
+// renderer changes them, on startup, after the previous renderer has gone away.
+function selectWorkspaceSession() {
+  if (typeof window === 'undefined' || !window.electronAPI?.localAvailable) return;
+  const keys = [CONNECTION_KEY, TOKEN_KEY, 'chatter_user'];
+  const saved = localStorage.getItem(SERVER_SESSION);
+  if (window.electronAPI.localSession) {
+    const connection = loadServerConnection();
+    if (!saved && connection && !connection.local) {
+      localStorage.setItem(SERVER_SESSION, JSON.stringify(keys.map(key => localStorage.getItem(key))));
+    }
+    // The local worker supplies a fresh port and credentials on each launch.
+    for (const key of keys) localStorage.removeItem(key);
+  } else if (saved) {
+    let values: unknown;
+    try { values = JSON.parse(saved); } catch { /* Corrupt cached session. */ }
+    if (!Array.isArray(values) || values.length !== keys.length ||
+        !values.every(value => value === null || typeof value === 'string')) {
+      localStorage.removeItem(SERVER_SESSION);
+      return;
+    }
+    keys.forEach((key, index) => {
+      const value = values[index];
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    });
+    localStorage.removeItem(SERVER_SESSION);
+  }
+}
+
+selectWorkspaceSession();
+export const openServerSetup = typeof window !== 'undefined' && window.electronAPI?.localAvailable &&
+  sessionStorage.getItem('chatter_open_server') === '1';
+if (openServerSetup) sessionStorage.removeItem('chatter_open_server');
 export let API_BASE: string = loadServerConnection()?.apiBase || DEFAULT_API_BASE;
 
 export async function configureServerConnection(connectionLink: string) {
@@ -59,9 +95,25 @@ export async function ensureServerSecurityPolicy(): Promise<boolean> {
   return authorization.reloadRequired;
 }
 
-export async function switchLocal(enabled: boolean) {
+export function storageSwitchError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes('storage_windows')) return 'storageSwitch.windows';
+  if (message.includes('storage_room')) return 'storageSwitch.room';
+  if (message.includes('storage_voice')) return 'storageSwitch.voice';
+  if (message.includes('storage_tool')) return 'storageSwitch.tool';
+  if (message.includes('storage_busy')) return 'storageSwitch.busy';
+  return 'storageSwitch.failed';
+}
+
+export async function switchLocal(enabled: boolean, openSetup = false) {
+  checkStorageSwitch();
+  if (enabled) {
+    // A cold worker can take seconds to start. Recheck before committing the choice.
+    await window.electronAPI.prepareLocal();
+    checkStorageSwitch();
+  }
   await window.electronAPI.switchLocal(enabled);
-  resetConnection();
+  if (!enabled && openSetup) sessionStorage.setItem('chatter_open_server', '1');
   window.location.reload();
 }
 
@@ -129,7 +181,6 @@ type User = {
 
 // ---------- Token storage ----------
 
-const TOKEN_KEY = 'chatter_tokens';
 let desktopSessionEpoch=0;
 export function captureDesktopRequestScope(){
  const identity=()=>{try{const value=loadTokens()?.access_token?.split('.')[1];if(!value)return null;const claims=JSON.parse(atob(value.replace(/-/g,'+').replace(/_/g,'/')));return JSON.stringify([claims.sub,claims.ver]);}catch{return null;}};
@@ -247,6 +298,22 @@ function startBackendRecovery(confirmed = false) {
 type UploadProgress = (sent: number, total: number) => void;
 type ApiRequestInit = RequestInit & { onUploadProgress?: UploadProgress };
 
+// Only work that depends on this renderer or its socket. Chat runs live on the backend.
+let desktopOperations = 0;
+export function trackDesktopOperation<T>(operation: Promise<T>): Promise<T> {
+  desktopOperations++;
+  return operation.finally(() => { desktopOperations--; });
+}
+
+function checkStorageSwitch() {
+  if (sshTerminalListeners.size) throw Error('storage_windows');
+  if (activeTtsStreams || incomingVoiceRequests.size) throw Error('storage_voice');
+  for (const joined of roomSessionListeners.values()) if (joined()) throw Error('storage_room');
+  if (commandRequests.size || pendingBrowserDownloadEvents.size) throw Error('storage_tool');
+  for (const { current } of ipcResultOutbox.values()) if (current()) throw Error('storage_tool');
+  if (desktopOperations || ws?.bufferedAmount || pendingVariantActivations.size) throw Error('storage_busy');
+}
+
 // Fetch has no upload events. Keep authentication, retries and errors in apiFetchResponse.
 function uploadBlob(url: string, init: RequestInit, body: Blob, progress: UploadProgress) {
   return new Promise<Response>((resolve, reject) => {
@@ -349,7 +416,10 @@ export async function apiFetchResponse(path: string, options: ApiRequestInit = {
   return res;
 }
 
-export async function apiFetch<T>(path:string,options:ApiRequestInit={},scopeCurrent?:()=>boolean):Promise<T>{return (await apiFetchResponse(path,options,scopeCurrent)).json();}
+export async function apiFetch<T>(path: string, options: ApiRequestInit = {}, scopeCurrent?: () => boolean): Promise<T> {
+  const request = apiFetchResponse(path, options, scopeCurrent).then(response => response.json());
+  return options.body != null ? trackDesktopOperation(request) : request;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -1600,7 +1670,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
 
       switch (msg.type) {
         case 'room_session':
-          roomSessionListeners.forEach(listener => listener(msg));
+          roomSessionListeners.forEach((_, listener) => listener(msg));
           break;
         case 'terminal':
           sshTerminalListeners.forEach(listener => listener(msg));
@@ -1709,7 +1779,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
           });
           break;
         case 'execute_ipc':
-          handleExecuteIpc(msg);
+          void trackDesktopOperation(handleExecuteIpc(msg));
           break;
         case 'cancel_ipc':
           if (msg.ipc_type === 'transcribe_voice' && typeof msg.request_id === 'string') {
@@ -1829,9 +1899,9 @@ function reconnectAuthenticatedWebSocket() {
 }
 
 type SessionListener = (message: import('../../main/room-session-types').RoomSessionNotice & { id: string }) => void;
-const roomSessionListeners = new Set<SessionListener>();
-export function onRoomSession(listener: SessionListener) {
-  roomSessionListeners.add(listener);
+const roomSessionListeners = new Map<SessionListener, () => boolean>();
+export function onRoomSession(listener: SessionListener, joined: () => boolean) {
+  roomSessionListeners.set(listener, joined);
   return () => { roomSessionListeners.delete(listener); };
 }
 export function sendRoomSession(message: Record<string, unknown>) {
@@ -1944,7 +2014,7 @@ export async function sendChatTrigger(input: ChatTriggerInput) {
   }
 
   // Fallback: SSE (same unified event stream).
-  return sendChatTriggerSSE(payload,scopeCurrent);
+  return trackDesktopOperation(sendChatTriggerSSE(payload, scopeCurrent));
 }
 
 // ── Stop chat generation ──
@@ -3323,12 +3393,12 @@ export async function listExtractionFiles(): Promise<{ files: ExtractionFile[] }
 }
 
 export async function uploadExtractionFile(file: File): Promise<{ file: ExtractionFile }> {
-  const dataBase64 = await new Promise<string>((resolve, reject) => {
+  const dataBase64 = await trackDesktopOperation(new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error || new Error('file_read_failed'));
     reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
     reader.readAsDataURL(file);
-  });
+  }));
   return apiFetch('/api/v1/document-extractor/files', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -3478,21 +3548,24 @@ export interface ServerTtsStreamRequest {
   recover_phrase?: boolean;
 }
 
+let activeTtsStreams = 0;
 export async function* streamServerTts(request: ServerTtsStreamRequest, scopeCurrent?: () => boolean,
   options?: { onOpen?: () => void; signal?: AbortSignal }): AsyncGenerator<
   { bytes: Uint8Array; sampleRate: number }, MessageAudio | undefined
 > {
-  const response = await apiFetchResponse('/api/v1/tts/stream', {
-    method: 'POST',
-    body: JSON.stringify(request),
-    signal: options?.signal,
-  }, scopeCurrent);
-  if (!response.body) throw new Error('tts_stream_missing_body');
-  options?.onOpen?.();
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let pending = '';
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  activeTtsStreams++;
   try {
+    const response = await apiFetchResponse('/api/v1/tts/stream', {
+      method: 'POST',
+      body: JSON.stringify(request),
+      signal: options?.signal,
+    }, scopeCurrent);
+    if (!response.body) throw new Error('tts_stream_missing_body');
+    options?.onOpen?.();
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
     while (true) {
       const { value, done } = await reader.read();
       pending += decoder.decode(value, { stream: !done });
@@ -3516,8 +3589,9 @@ export async function* streamServerTts(request: ServerTtsStreamRequest, scopeCur
       if (done) throw new Error('tts_stream_incomplete');
     }
   } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
+    activeTtsStreams--;
+    await reader?.cancel().catch(() => {});
+    reader?.releaseLock();
   }
 }
 

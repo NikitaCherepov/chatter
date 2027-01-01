@@ -601,7 +601,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
 
   const performLogout = () => {
     logout();
-    navigate('/login', { replace: true });
+    if (!window.electronAPI.localSession) navigate('/login', { replace: true });
   };
   function onSidebarChatRemoved(chatId: number) {
     detached.close(chatId);

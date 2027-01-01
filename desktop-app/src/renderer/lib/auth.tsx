@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import * as api from './api';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 type UserInfo = api.AuthResponse['user'];
 
@@ -16,6 +18,7 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation();
   const [user, setUser] = useState<UserInfo | null>(null);
   const [initialized, setInitialized] = useState(false);
 
@@ -30,12 +33,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logoutFn = useCallback(() => {
-    clearSession();
     if (window.electronAPI.localSession) {
-      setInitialized(false);
-      void api.switchLocal(false).catch(() => setInitialized(true));
+      void api.switchLocal(false).catch(error => toast.error(t(api.storageSwitchError(error))));
+      return;
     }
-  }, [clearSession]);
+    clearSession();
+  }, [clearSession, t]);
 
   useEffect(() => {
     let disposed = false;

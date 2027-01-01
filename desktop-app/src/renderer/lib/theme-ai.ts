@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchResponse } from './api';
+import { apiFetch, apiFetchResponse, trackDesktopOperation } from './api';
 import { readThemeAgentStream } from './theme-ai-stream';
 import type {
   ThemeAiRequest,
@@ -22,6 +22,10 @@ export async function executeThemeAi(request: ThemeAiRequest, context: ThemeRequ
     context.signal.throwIfAborted();
     return image;
   }
+  return trackDesktopOperation(runAgent(options, context, persistent));
+}
+
+async function runAgent(options: RequestInit, context: ThemeRequestContext, persistent: boolean) {
   const response = await apiFetchResponse('/api/v1/ai/run-agent', options);
   if (!response.body) throw new Error('ai_stream_unavailable');
   const result = await readThemeAgentStream(response.body, context.onProgress, context.signal);

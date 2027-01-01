@@ -88,6 +88,18 @@
     "browser": "Shared browser",
     "interrupted": "Work interrupted"
   },
+  "storageSwitch": {
+    "title": "Storage",
+    "local": "This PC",
+    "server": "Server",
+    "hint": "Each location has its own chats. Switching keeps your data where it is.",
+    "busy": "An operation is running in this window. Wait for it to finish or cancel it manually, then try again.",
+    "voice": "End the recording or call, then select the storage location again.",
+    "room": "Leave the active room before switching storage.",
+    "tool": "Wait for the command or tool to finish and send its result, then try again.",
+    "windows": "Close separate tool windows and open terminals before switching storage.",
+    "failed": "Could not switch storage. Please try again."
+  },
   "workspace": {
     "layouts": "Layouts",
     "title": "Workspaces",

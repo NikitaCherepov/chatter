@@ -3778,6 +3778,18 @@
     "browser": "Navegador compartido",
     "interrupted": "Trabajo interrumpido"
   },
+  "storageSwitch": {
+    "title": "Almacenamiento",
+    "local": "Este PC",
+    "server": "Servidor",
+    "hint": "Cada ubicación tiene sus propios chats. Al cambiar, los datos se quedan donde están.",
+    "busy": "Hay una operación en curso en esta ventana. Espera a que termine o cancélala manualmente y vuelve a intentarlo.",
+    "voice": "Termina la grabación o la llamada y vuelve a elegir el almacenamiento.",
+    "room": "Sal de la sala activa antes de cambiar de almacenamiento.",
+    "tool": "Espera a que el comando o la herramienta termine y envíe el resultado y vuelve a intentarlo.",
+    "windows": "Cierra las ventanas de herramientas independientes y los terminales abiertos antes de cambiar de almacenamiento.",
+    "failed": "No se pudo cambiar de almacenamiento. Inténtalo de nuevo."
+  },
   "workspace": {
     "layouts": "Diseños",
     "title": "Espacios de trabajo",

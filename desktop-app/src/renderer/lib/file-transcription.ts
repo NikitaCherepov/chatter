@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { API_BASE, ApiError, captureDesktopRequestScope, type ReasoningLevel } from './api';
+import { API_BASE, ApiError, captureDesktopRequestScope, trackDesktopOperation, type ReasoningLevel } from './api';
 import { generateUtility } from './utility-ai';
 import { getSpeechRecognitionLanguage, getSpeechRecognitionSource } from './speechRecognition';
 import { transcribeWavOnServer } from './transcription';
@@ -232,7 +232,11 @@ function createSession() {
     if (localReady && state.engine !== 'server') await start();
   }
   return {
-    current, start, stop, update, save, translate, scope, select,
+    current, stop, update, scope,
+    start: (...args: Parameters<typeof start>) => trackDesktopOperation(start(...args)),
+    translate: (...args: Parameters<typeof translate>) => trackDesktopOperation(translate(...args)),
+    save: () => trackDesktopOperation(save()),
+    select: (...args: Parameters<typeof select>) => trackDesktopOperation(select(...args)),
     dispose() { stop(); releaseVideo(); },
     restore({ cues, translations = {}, ...saved }: SavedTranscript) {
       if (!current() || active || state.saving || state.file) return;

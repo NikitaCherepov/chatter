@@ -3778,6 +3778,18 @@
     "browser": "Geteilter Browser",
     "interrupted": "Arbeit unterbrochen"
   },
+  "storageSwitch": {
+    "title": "Speicherort",
+    "local": "Dieser PC",
+    "server": "Server",
+    "hint": "Jeder Speicherort hat eigene Chats. Beim Wechsel bleiben die Daten an ihrem bisherigen Ort.",
+    "busy": "In diesem Fenster läuft ein Vorgang. Warten Sie auf den Abschluss oder brechen Sie ihn manuell ab und versuchen Sie es erneut.",
+    "voice": "Beenden Sie die Aufnahme oder den Anruf und wählen Sie den Speicherort erneut aus.",
+    "room": "Verlassen Sie den aktiven Raum, bevor Sie den Speicherort wechseln.",
+    "tool": "Warten Sie, bis der Befehl oder das Tool abgeschlossen und das Ergebnis gesendet wurde. Versuchen Sie es dann erneut.",
+    "windows": "Schließen Sie vor dem Wechsel separate Werkzeugfenster und offene Terminals.",
+    "failed": "Der Speicherort konnte nicht gewechselt werden. Bitte erneut versuchen."
+  },
   "workspace": {
     "layouts": "Layouts",
     "title": "Arbeitsbereiche",

@@ -6,6 +6,8 @@ import type { TerminalEvent, TerminalRequest } from './terminal-types';
 export class LocalTerminals {
   private sessions = new Map<string, IPty>();
 
+  get active() { return this.sessions.size > 0; }
+
   constructor(private send: (event: TerminalEvent) => void) {}
 
   handle(message: TerminalRequest) {

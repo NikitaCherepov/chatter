@@ -3787,6 +3787,18 @@
     "browser": "Sdílený prohlížeč",
     "interrupted": "Práce přerušena"
   },
+  "storageSwitch": {
+    "title": "Úložiště",
+    "local": "Tento počítač",
+    "server": "Server",
+    "hint": "Každé úložiště má vlastní chaty. Při přepnutí zůstanou data na místě.",
+    "busy": "V tomto okně probíhá operace. Počkejte na její dokončení nebo ji ručně zrušte a zkuste to znovu.",
+    "voice": "Ukončete nahrávání nebo hovor a znovu vyberte úložiště.",
+    "room": "Před přepnutím úložiště opusťte aktivní místnost.",
+    "tool": "Počkejte, až příkaz nebo nástroj dokončí práci a odešle výsledek, a zkuste to znovu.",
+    "windows": "Před přepnutím úložiště zavřete samostatná okna nástrojů a otevřené terminály.",
+    "failed": "Úložiště se nepodařilo přepnout. Zkuste to znovu."
+  },
   "workspace": {
     "layouts": "Rozvržení",
     "title": "Pracovní prostory",

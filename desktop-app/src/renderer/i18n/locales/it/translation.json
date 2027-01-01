@@ -3787,6 +3787,18 @@
     "browser": "Browser condiviso",
     "interrupted": "Lavoro interrotto"
   },
+  "storageSwitch": {
+    "title": "Archiviazione",
+    "local": "Questo PC",
+    "server": "Server",
+    "hint": "Ogni spazio ha le sue chat. Se cambi spazio, i dati restano dove sono.",
+    "busy": "In questa finestra è in corso un’operazione. Attendi che finisca o annullala manualmente e riprova.",
+    "voice": "Termina la registrazione o la chiamata e seleziona di nuovo lo spazio di archiviazione.",
+    "room": "Esci dalla stanza attiva prima di cambiare spazio di archiviazione.",
+    "tool": "Attendi che il comando o lo strumento finisca e invii il risultato, poi riprova.",
+    "windows": "Chiudi le finestre separate degli strumenti e i terminali aperti prima di cambiare spazio di archiviazione.",
+    "failed": "Impossibile cambiare spazio di archiviazione. Riprova."
+  },
   "workspace": {
     "layouts": "Layout",
     "title": "Aree di lavoro",

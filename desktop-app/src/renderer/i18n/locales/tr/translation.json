@@ -3787,6 +3787,18 @@
     "browser": "Paylaşılan tarayıcı",
     "interrupted": "Çalışma kesintiye uğradı"
   },
+  "storageSwitch": {
+    "title": "Depolama",
+    "local": "Bu bilgisayar",
+    "server": "Sunucu",
+    "hint": "Her konumun kendi sohbetleri vardır. Geçiş yaptığınızda verileriniz yerinde kalır.",
+    "busy": "Bu pencerede bir işlem sürüyor. Bitmesini bekleyin veya elle iptal edip yeniden deneyin.",
+    "voice": "Kaydı veya görüşmeyi bitirin ve depolama konumunu yeniden seçin.",
+    "room": "Depolama konumunu değiştirmeden önce etkin odadan ayrılın.",
+    "tool": "Komutun veya aracın işlemi bitirip sonucu göndermesini bekleyin ve yeniden deneyin.",
+    "windows": "Depolama konumunu değiştirmeden önce ayrı araç pencerelerini ve açık terminalleri kapatın.",
+    "failed": "Depolama konumu değiştirilemedi. Yeniden deneyin."
+  },
   "workspace": {
     "layouts": "Düzenler",
     "title": "Çalışma alanları",

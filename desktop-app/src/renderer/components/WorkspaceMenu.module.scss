@@ -2,6 +2,8 @@
 
 .root {
   position: relative;
+  display: flex;
+  gap: 4px;
   app-region: no-drag;
   margin-left: 5px;
   font-size: calc(13px * var(--appearance-ui-scale, 1));
@@ -39,5 +41,10 @@
     span { flex: 1; }
   }
   &[data-current='true'] { background: var(--bg-secondary); font-weight: 500; }
-  > button:last-child:hover { color: var(--color-error); }
+  > button:last-child:not(:only-child):hover { color: var(--color-error); }
+}
+
+.storage {
+  flex: none;
+  .trigger { max-width: min(158px, 24vw); }
 }

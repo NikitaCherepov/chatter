@@ -3778,6 +3778,18 @@
     "browser": "Navigateur partagé",
     "interrupted": "Travail interrompu"
   },
+  "storageSwitch": {
+    "title": "Stockage",
+    "local": "Ce PC",
+    "server": "Serveur",
+    "hint": "Chaque espace a ses propres discussions. Vos données restent en place lors du changement.",
+    "busy": "Une opération est en cours dans cette fenêtre. Attendez la fin ou annulez-la manuellement, puis réessayez.",
+    "voice": "Terminez l’enregistrement ou l’appel, puis sélectionnez à nouveau l’espace de stockage.",
+    "room": "Quittez le salon actif avant de changer de stockage.",
+    "tool": "Attendez la fin de la commande ou de l’outil et l’envoi du résultat, puis réessayez.",
+    "windows": "Fermez les fenêtres d’outils séparées et les terminaux ouverts avant de changer de stockage.",
+    "failed": "Impossible de changer de stockage. Réessayez."
+  },
   "workspace": {
     "layouts": "Dispositions",
     "title": "Espaces de travail",
