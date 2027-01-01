@@ -3800,6 +3800,15 @@
     "claimed": "Bu kaynak zaten başka bir hesaba bağlı"
   },
   "storageSwitch": {
+    "stay": "Bu sohbet bu bilgisayarda kalır.",
+    "signedIn": "Oturum açıldı. Yerel sohbet açık kaldı.",
+    "invalidLogin": "Kullanıcı adını ve parolayı kontrol edin.",
+    "taken": "Kullanıcı adı alınmış.",
+    "pending": "Erişim onay bekliyor.",
+    "badLogin": "3–64 harf (A–Z), rakam veya - _ . kullanın.",
+    "passwordRequired": "Parolayı değiştirmek için depolama menüsünden Sunucu’yu açın.",
+    "shareModels": "Sunucunun bu bilgisayardaki modelleri kullanmasına izin ver",
+    "shareHelp": "{{server}} sunucusundaki {{account}} hesabı için. Chatter çalışırken sunucu modelleri görebilir ve sohbet bağlamını onlara gönderebilir. Anahtarlar bu bilgisayarda kalır.",
     "title": "Depolama",
     "local": "Bu bilgisayar",
     "server": "Sunucu",

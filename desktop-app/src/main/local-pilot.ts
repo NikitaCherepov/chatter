@@ -1,3 +1,4 @@
+import { DesktopModelLink } from './model-link';
 import { app, safeStorage } from 'electron';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -49,7 +50,7 @@ export function registerLocalShutdown(services: LocalServices) {
   app.on('will-quit', onQuit);
 }
 
-export async function startLocalBackend(onStopped: () => void, models: LocalServices) {
+export async function startLocalBackend(onStopped: () => void, models: LocalServices, renewModelLink: () => void = () => {}) {
   const node = path.join(runtime, 'node.exe');
   const data = path.join(app.getPath('userData'), 'backend');
   fs.mkdirSync(data, { recursive: true });
@@ -79,9 +80,14 @@ export async function startLocalBackend(onStopped: () => void, models: LocalServ
   });
   worker.stdout?.resume();
   worker.stderr?.resume();
+  const link = new DesktopModelLink(message => new Promise<void>((resolve, reject) => {
+    if (!worker.connected) return reject(Error('local_backend_unavailable'));
+    worker.send({ type: 'model-link', ...message }, error => error ? reject(error) : resolve());
+  }), renewModelLink);
   const running = new Map<string, AbortController>();
   worker.once('disconnect', () => { for (const task of running.values()) task.abort(); });
   worker.on('message', async (message: any) => {
+    if (message?.type === 'model-link-expired') return link.expired(message.token);
     if (typeof message?.request !== 'string') return;
     const { type, request, id, payload } = message;
     if (type === 'model-cancel') return running.get(request)?.abort();
@@ -166,7 +172,7 @@ export async function startLocalBackend(onStopped: () => void, models: LocalServ
       });
       return { apiBase, key: ready.key, tokens };
     }
-    return { apiBase, session, modelInUse };
+    return { apiBase, session, modelInUse, link };
   } catch (error) {
     await stop();
     throw error;

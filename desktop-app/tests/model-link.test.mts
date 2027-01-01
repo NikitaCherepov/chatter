@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { DesktopModelLink, type ModelLink } from '../src/main/model-link.ts';
+
+test('background ticket survives switching, is account checked and never forwards login credentials', async t => {
+  let requests = 0;
+  let delay: Promise<void> | undefined;
+  const server = createServer(async (req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/v1/auth/refresh') return res.end(JSON.stringify({ access_token: 'fresh' }));
+    if (req.headers.authorization === 'Bearer stale') { res.writeHead(401); return res.end(); }
+    assert.equal(req.method, 'POST');
+    assert.equal(req.url, '/api/v1/models/link');
+    assert.equal(req.headers['x-chatter-server-key'], 'fixture');
+    requests++;
+    await delay;
+    res.end(JSON.stringify({ token: 'ticket-' + requests, user_id: 1, instance_id: 'a' }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const url = 'http://127.0.0.1:' + address.port;
+  const session = { url, user: 1, instance: 'a', key: 'fixture', access: 'stale', refresh: 'renew', share: false };
+  const sent: ModelLink[] = [];
+  let renew = 0;
+  const client = new DesktopModelLink(async message => { sent.push(message); }, () => { renew++; });
+  await Promise.all([client.connect(session), client.connect(session)]);
+  await client.connect({ ...session, access: 'fresh' });
+  assert.equal(requests, 1);
+  assert.deepEqual(sent, [{ url, token: 'ticket-1', share: false }]);
+  await client.connect({ ...session, share: true });
+  assert.deepEqual(sent.at(-1), { url, token: 'ticket-1', share: true });
+  client.expired('outdated');
+  assert.equal(renew, 0);
+  client.expired('ticket-1');
+  assert.equal(renew, 1);
+  await client.connect(session);
+  await assert.rejects(client.connect({ ...session, user: 2 }), /unavailable/);
+  assert.deepEqual(sent.at(-1), { url: null });
+  await assert.rejects(client.connect({ ...session, instance: 'b' }), /unavailable/);
+  let unblock!: () => void;
+  delay = new Promise<void>(resolve => { unblock = resolve; });
+  const pending = client.connect(session);
+  await client.connect(null);
+  unblock();
+  await pending;
+  assert.deepEqual(sent.at(-1), { url: null });
+});

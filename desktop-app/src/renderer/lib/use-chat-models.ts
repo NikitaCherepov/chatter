@@ -37,8 +37,12 @@ export function useModelCatalog(scope: string, isPro: boolean, mounted: RefObjec
     setLoading(true);
     try {
       const [catalog, context] = await Promise.all([
-        api.getModels(), api.getContextTokenLimit().catch(() => undefined),
+        api.getModels(true), api.getContextTokenLimit().catch(() => undefined),
       ]);
+      // Keep native and linked choices in a stable order in both the selector and shells.
+      if (catalog.models.some(model => model.source)) {
+        catalog.models = [...catalog.models].sort((a, b) => Number(a.source === 'server') - Number(b.source === 'server'));
+      }
       if (catalog.reasoning_level === undefined)
         catalog.reasoning_level = (await api.getReasoningLevel()).reasoning_level;
       if (!current()) return;

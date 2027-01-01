@@ -3800,6 +3800,15 @@
     "claimed": "Tento zdroj je již propojen s jiným účtem"
   },
   "storageSwitch": {
+    "stay": "Chat zůstane na tomto počítači.",
+    "signedIn": "Přihlášeno. Místní chat zůstává otevřený.",
+    "invalidLogin": "Zkontrolujte jméno a heslo.",
+    "taken": "Jméno je obsazené.",
+    "pending": "Přístup čeká na schválení.",
+    "badLogin": "Použijte 3–64 znaků A–Z, číslic nebo - _ .",
+    "passwordRequired": "Pro změnu hesla otevřete Server v nabídce úložiště.",
+    "shareModels": "Povolit serveru používat modely tohoto počítače",
+    "shareHelp": "Pro účet {{account}} na {{server}}. Server uvidí seznam modelů a může jim posílat kontext chatu, když Chatter běží. Klíče zůstanou v počítači.",
     "title": "Úložiště",
     "local": "Tento počítač",
     "server": "Server",

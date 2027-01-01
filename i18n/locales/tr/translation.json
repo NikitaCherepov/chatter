@@ -176,6 +176,8 @@
     "buttons": {
       "cancel": "❌ İptal"
     },
+    "sourcePc": "PC",
+    "sourceServer": "Sunucu",
     "freeBadge": "[ücretsiz]"
   },
   "context": {

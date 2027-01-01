@@ -2,6 +2,9 @@ import { db } from '../db.js';
 import { getChatMemorySettings } from './memory-foundation.js';
 import { getModelSettings, isManualModelPaused } from './model-settings.js';
 
+// An absent peer is temporary. Keep the saved choice until the account reconnects.
+export const isLinkedModelId = (id: string) => /^link_[a-f0-9]{40}$/.test(id);
+
 // Missing field = inherit, explicit null = Auto, string = pinned value.
 export type ChatModelPreferences = { model_id?: string | null; reasoning_level?: string | null };
 type Row = { chat_id: number; model_override: string | null; reasoning_override: string | null };
@@ -32,7 +35,7 @@ export function listChatModels(userId: number, available: Set<string>) {
   let reset = false;
   for (const row of rows) {
     if (row.model_override && !available.has(row.model_override)) {
-      if (paused.has(row.model_override)) row.model_override = '';
+      if (paused.has(row.model_override) || isLinkedModelId(row.model_override)) row.model_override = '';
       else {
         clearUnavailableChatModel(userId, row.chat_id, row.model_override);
         row.model_override = null;

@@ -9,12 +9,17 @@ import s from './ForgotPasswordModal.module.scss';
 type Step = 'login' | 'code' | 'newPassword' | 'done';
 
 type Props = {
+  server?: api.ServerConnection;
   onClose: () => void;
 };
 
 const MAX_CODE_ATTEMPTS = 3;
 
-export function ForgotPasswordModal({ onClose }: Props) {
+export function ForgotPasswordModal({ onClose, server }: Props) {
+  function request<T>(action: string, options: { method: string; body: string }) {
+    return server ? api.serverAuthRequest<T>(server, action, options.body)
+      : api.apiFetch<T>('/api/v1/auth/' + action, options);
+  }
   const { t } = useTranslation();
   const [step, setStep] = useState<Step>('login');
   const [login, setLogin] = useState('');
@@ -31,7 +36,7 @@ export function ForgotPasswordModal({ onClose }: Props) {
     setLoading(true);
     setError('');
     try {
-      await api.apiFetch<{ ok: boolean; method?: string }>('/api/v1/auth/forgot-password', {
+      await request<{ ok: boolean; method?: string }>('forgot-password', {
         method: 'POST',
         body: JSON.stringify({ login: trimmed }),
       });
@@ -60,7 +65,7 @@ export function ForgotPasswordModal({ onClose }: Props) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.apiFetch<{ ok: boolean; reset_token: string }>('/api/v1/auth/verify-reset-code', {
+      const res = await request<{ ok: boolean; reset_token: string }>('verify-reset-code', {
         method: 'POST',
         body: JSON.stringify({ login: login.trim().toLowerCase(), code: trimmed }),
       });
@@ -98,11 +103,11 @@ export function ForgotPasswordModal({ onClose }: Props) {
     setLoading(true);
     setError('');
     try {
-      await api.apiFetch<{ ok: boolean }>('/api/v1/auth/reset-password', {
+      await request<{ ok: boolean }>('reset-password', {
         method: 'POST',
         body: JSON.stringify({ reset_token: resetToken, new_password: newPassword }),
       });
-      api.clearTokens();
+      if (!server) api.clearTokens();
       setStep('done');
     } catch (err: any) {
       setError(err?.code === 'bad_password_length'

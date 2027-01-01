@@ -41,7 +41,8 @@ import { runCoreMemoryMerge } from './memory.js';
 import { VectorMemoryService } from './vector-memory.js';
 import { AUTOMATIC_MEMORY_HINT, retrieveAutomaticMemory } from './automatic-memory.js';
 import { resolveMemoryPreferences } from './memory-preferences.js';
-import { clearUnavailableChatModel, getChatModels } from './chat-models.js';
+import { callLinked, linkedCatalog } from './model-link.js';
+import { isLinkedModelId, clearUnavailableChatModel, getChatModels } from './chat-models.js';
 import { getChatMemorySettings, resolvePersonaForChat } from './memory-foundation.js';
 import { applyRoleplayRestrictions, isRoleplayToolAllowed, parseFeatureFlags } from './chat-roleplay.js';
 import { wrapUntrustedContent } from './web-reader.js';
@@ -499,7 +500,33 @@ export const getModelsCatalog = (isAdmin = false, userId?: number) => MANUAL_MOD
   // Locally measured generation speed (EMA, tokens/sec); null = no stats yet.
   avg_tokens_per_second: getModelOverride(m.id)?.tps_samples ? getModelOverride(m.id)!.avg_tps : null,
   context_length: getModelOverride(m.id)?.context_length ?? null,
+  max_output_tokens: getModelOutputTokenLimit(m.baseURL, m.apiModelName),
 }));
+
+export const onPc = process.env.CHATTER_LOCAL_DESKTOP === '1' && !!process.send;
+
+function linkedChoices(userId: number) {
+  const peer = linkedCatalog(userId);
+  if (!peer) return [];
+  return peer.models.map((model: ReturnType<typeof getModelsCatalog>[number]) => {
+    const id = 'link_' + createHash('sha256').update(JSON.stringify([peer.instance, peer.account, model.id])).digest('hex').slice(0,40);
+    return {
+      id, userId, instance: peer.instance, account: peer.account, nativeId: model.id, name: model.name,
+      supportsVision: model.supports_vision, supportsTools: model.supports_tools, model,
+    };
+  });
+}
+type LinkedChoice = ReturnType<typeof linkedChoices>[number];
+
+export function getChatCatalog(isAdmin: boolean, userId?: number) {
+  const own = getModelsCatalog(isAdmin, userId);
+  if (!userId || !linkedCatalog(userId)) return own;
+  const here = own.map(model => ({ ...model, source: onPc ? 'pc' : 'server' }));
+  const there = linkedChoices(userId).map(({ id, model }) => ({
+    ...model, id, source: onPc ? 'server' : 'pc', is_free: onPc ? model.is_free : true,
+  }));
+  return onPc ? [...here, ...there] : [...there, ...here];
+}
 
 export const resolveManualModel = (modelId: string, isAdmin = false, userId?: number): ManualModelEntry | undefined => {
   const model = MANUAL_MODELS_MAP.get(modelId);
@@ -541,7 +568,7 @@ export const getAutoVisionSupport = () => ({
 });
 
 const ALL_REASONING_LEVELS: ReasoningLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
-const MAIN_CHAT_MAX_OUTPUT_TOKENS = 65_536;
+export const MAIN_CHAT_MAX_OUTPUT_TOKENS = 65_536;
 
 function getModelOutputTokenLimit(baseURL: string, model: string): number | null {
   if (model.toLowerCase() !== 'celeris-1-magnus' || !URL.canParse(baseURL)) return null;
@@ -693,7 +720,7 @@ export function refreshConfiguredModels() {
 }
 refreshConfiguredModels();
 
-export const modelSupportsVision = (manualModel: ManualModelEntry | undefined, mode: 'pro' | 'lite'): boolean =>
+export const modelSupportsVision = (manualModel: ModelCapabilities | undefined, mode: 'pro' | 'lite'): boolean =>
   manualModel?.supportsVision ?? Boolean((mode === 'pro' ? PRO_PROVIDERS : LITE_PROVIDERS)
     .find(provider => canUseModel(provider.uniqueIds[0], undefined, provider.client))?.supportsVision);
 
@@ -4056,7 +4083,7 @@ const formatTaskAllowedToolsText = (tools: string[] | null): string => {
   if (tools.length === 0) return 'none (no tools)';
   return tools.length <= 6 ? tools.join(', ') : `${tools.slice(0, 6).join(', ')} (+${tools.length - 6} more)`;
 };
-export const runCompletion = async (mode: 'pro' | 'lite' | 'vision-pro', requestPayload: Record<string, unknown>, manualModel?: ManualModelEntry, signal?: AbortSignal, reasoningLevel?: ReasoningLevel | null, modelSettings?: ModelSettings | null, streamCallbacks?: StreamCallbacks,
+export const runCompletion = async (mode: 'pro' | 'lite' | 'vision-pro', requestPayload: Record<string, unknown>, manualModel?: ManualModelEntry | LinkedChoice, signal?: AbortSignal, reasoningLevel?: ReasoningLevel | null, modelSettings?: ModelSettings | null, streamCallbacks?: StreamCallbacks,
   prepareChat?: (model: ModelCapabilities) => Promise<Record<string, unknown>> | Record<string, unknown>,
 ): Promise<CompletionMeta & { manualFallback?: boolean }> => {
   // The model is only known here, after checking access and choosing a fallback.
@@ -4082,7 +4109,30 @@ export const runCompletion = async (mode: 'pro' | 'lite' | 'vision-pro', request
     return body;
   };
   // If the user selected a specific model — send directly, ignoring mode
-  if (manualModel) {
+  if (manualModel && 'nativeId' in manualModel) {
+    const choice = manualModel;
+    const body = await request(choice);
+    let streamed = false;
+    try {
+      const response = await callLinked(choice.userId, choice.instance, choice.account, choice.nativeId,
+        { body, settings: modelSettings, level: reasoningLevel, stream: !!streamCallbacks, session: streamCallbacks?.chatSession },
+        signal, chunk => {
+          if (signal?.aborted) return;
+          streamed = true;
+          if (typeof chunk?.text === 'string') streamCallbacks?.onToken?.(chunk.text);
+          if (typeof chunk?.reasoning === 'string') streamCallbacks?.onReasoningToken?.(chunk.reasoning);
+        });
+      signal?.throwIfAborted();
+      if (!response?.choices?.[0]?.message) throw Error('model_link_disconnected');
+      return { response, usedModel: choice.name, usedUniqueId: choice.id, usedProvider: 'manual', manualFallback: false };
+    } catch (error: any) {
+      // Only a definitive failure can fall back. A lost acknowledgement is not proof of failure.
+      signal?.throwIfAborted();
+      if (streamed || !['model_link_unavailable','model_link_failed'].includes(error?.message)) throw error;
+      ensureUtilityAiQuota(choice.userId, null, mode === 'lite' ? 'lite' : 'pro');
+      modelSettings = null;
+    }
+  } else if (manualModel && 'client' in manualModel) {
     assertModelAccess(manualModel.id, manualModel.client);
     try {
       const completion = await createCompletionWithModelFallback(manualModel.client, [manualModel.apiModelName], await request(manualModel), 'manual', manualModel.baseURL, signal, reasoningLevel, modelSettings, streamCallbacks, [manualModel.id]);
@@ -7616,7 +7666,7 @@ const sendMessageThroughAiInternal = async (
   const chatModels = targetChatId ? getChatModels(user.id, targetChatId) : {};
   const isAdmin = user.is_admin === 1 || user.role === 'admin';
   let modelSelectionReset = false;
-  if (targetChatId && chatModels.model_id && !resolveManualModel(chatModels.model_id, isAdmin, user.id)) {
+  if (targetChatId && chatModels.model_id && !isLinkedModelId(chatModels.model_id) && !resolveManualModel(chatModels.model_id, isAdmin, user.id)) {
     clearUnavailableChatModel(user.id, targetChatId, chatModels.model_id);
     delete chatModels.model_id;
     modelSelectionReset = true;
@@ -7624,8 +7674,11 @@ const sendMessageThroughAiInternal = async (
   // An explicit Auto is different from an absent (inherited) preference.
   const requestedModelId = chatModels.model_id !== undefined
     ? chatModels.model_id : options?.preferredModel || user.preferred_model || null;
-  const preferredModelId = requestedModelId && isManualModelPaused(requestedModelId) ? null : requestedModelId;
-  const selectedMainModelIsFree = preferredModelId
+  const external = requestedModelId && isLinkedModelId(requestedModelId);
+  const peerChoice = external ? linkedChoices(user.id).find(choice => choice.id === requestedModelId) : undefined;
+  const preferredModelId = external ? peerChoice?.id ?? null
+    : requestedModelId && isManualModelPaused(requestedModelId) ? null : requestedModelId;
+  const selectedMainModelIsFree = peerChoice ? true : preferredModelId
     ? calculateChargedTokens(0, preferredModelId).isFree
     : false;
 
@@ -7664,7 +7717,7 @@ const sendMessageThroughAiInternal = async (
     ? null : messageLocalTime(user);
 
   if (preferredModelId && MANUAL_MODELS_MAP.has(preferredModelId)) assertModelAccess(preferredModelId, MANUAL_MODELS_MAP.get(preferredModelId)!.client);
-  let manualModel = preferredModelId ? resolveManualModel(preferredModelId, isAdmin) : undefined;
+  let manualModel = peerChoice ?? (preferredModelId ? resolveManualModel(preferredModelId, isAdmin) : undefined);
   if (preferredModelId && !manualModel) {
     modelSelectionReset = true;
     // Do not overwrite a newer choice made concurrently from another client.
@@ -7683,7 +7736,8 @@ const sendMessageThroughAiInternal = async (
 
   const requestedLevel = (chatModels.reasoning_level !== undefined
     ? chatModels.reasoning_level : options?.reasoningLevel ?? user.reasoning_level ?? null) as ReasoningLevel | null;
-  const levels = manualModel ? modelReasoningLevels(manualModel) : getAutoReasoningLevels();
+  const levels = !manualModel ? getAutoReasoningLevels() : 'nativeId' in manualModel
+    ? manualModel.model.reasoning_levels : modelReasoningLevels(manualModel);
   const reasoningLevel = requestedLevel && levels?.includes(requestedLevel) ? requestedLevel : null;
 
   // Resolve model settings: per-model generation settings (temperature, penalties, etc.).
@@ -7932,6 +7986,7 @@ const sendMessageThroughAiInternal = async (
   };
   const shouldStopForQuota = (latestUsage: TokenUsageCall): boolean => {
     if (isAdmin) return false;
+    if (latestUsage.uniqueId && isLinkedModelId(latestUsage.uniqueId)) return false;
     if (quotaCheck.quota <= 0) return true;
     // A free model must remain usable even when paid quota is exhausted.
     const latestCharge = calculateChargedTokens(
@@ -7940,7 +7995,7 @@ const sendMessageThroughAiInternal = async (
     );
     if (latestCharge.isFree) return false;
 
-    const allCalls = [...usageCalls, ...subagentUsageCalls, ...visionUsageCalls];
+    const allCalls = [...usageCalls, ...subagentUsageCalls, ...visionUsageCalls].filter(call => !call.uniqueId || !isLinkedModelId(call.uniqueId));
     if (quotaCheck.billingMode === 'budget') {
       // Compare accumulated USD cost (this request so far) vs remaining budget.
       const requestCostUsd = sumCallsCostUsd(allCalls);
@@ -7965,6 +8020,8 @@ const sendMessageThroughAiInternal = async (
     // Group main agent calls by uniqueId+model+provider for accurate accounting.
     const mainGrouped = new Map<string, TokenUsageCall[]>();
     for (const call of usageCalls) {
+      // Peer usage was accounted for by the provider owner.
+      if (call.uniqueId && isLinkedModelId(call.uniqueId)) continue;
       const key = JSON.stringify([call.uniqueId || call.model, call.provider]);
       const group = mainGrouped.get(key) || [];
       group.push(call);
@@ -8158,13 +8215,14 @@ const sendMessageThroughAiInternal = async (
   if (chatId && !options?.scheduledTask) {
     streamCallbacks.chatSession = `${generationKey(toolUser.id, chatId)}:${responseAgentId ?? 0}`;
   }
-  const modelContextLimit = manualModel
+  const modelContextLimit = peerChoice ? peerChoice.model.context_length : manualModel
     ? resolveConfiguredModelContextLimit([manualModel.id])
     : resolveConfiguredModelContextLimit(PRO_PROVIDERS.flatMap(provider => provider.uniqueIds));
   const effectiveContextTokens = resolveMaxContextTokens(user, modelContextLimit);
   // Keep room for the completion itself. The rest is the maximum request-side
   // context used by archiving, room truncation and attachment reads.
-  const modelOutputTokenLimit = manualModel ? getModelOutputTokenLimit(manualModel.baseURL, manualModel.apiModelName) : null;
+  const modelOutputTokenLimit = !manualModel ? null : 'nativeId' in manualModel
+    ? manualModel.model.max_output_tokens : getModelOutputTokenLimit(manualModel.baseURL, manualModel.apiModelName);
   const maxResponseTokens = Math.min(
     MAIN_CHAT_MAX_OUTPUT_TOKENS,
     modelOutputTokenLimit ?? Infinity,

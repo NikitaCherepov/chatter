@@ -122,10 +122,13 @@ declare global {
       setTitleBarOverlay: (colors: { color: string; symbolColor: string }) => Promise<void>;
       capturePageRegion: (bounds: BrowserBounds) => Promise<{ dataUrl: string }>;
       localAvailable: boolean;
+      connectModels: (session: import('../../main/model-link').LinkSession | null) => Promise<void>;
+      onModelLinkExpired: (callback: () => void) => () => void;
       prepareLocal: () => Promise<void>;
       recoverStorage: (base: string, target: string, mcp: boolean) => Promise<number>;
       switchLocal: (enabled: boolean) => Promise<void>;
       localSession?: () => Promise<import('./api').ServerConnection & { tokens: Parameters<typeof import('./api').saveTokens>[0] }>;
+      serverAuth: (server: string, key: string, action: string, body?: string) => Promise<{ status: number; data: Record<string, unknown> }>;
       authorizeServer: (server: string, key: string, forceValidation?: boolean) => Promise<{ apiBase: string; reloadRequired: boolean }>;
       clearTrustedServer: () => Promise<{ reloadRequired: boolean }>;
       browserGetState: () => Promise<BrowserTabsState>;

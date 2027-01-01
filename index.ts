@@ -1394,7 +1394,7 @@ const runBackendUpdateCustomPrompt = async (userId: number, content: string) => 
     return response.data as { ok: boolean };
 };
 
-type ModelsCatalogEntry = { id: string; name: string; is_free?: boolean; reasoning_levels?: string[] | null };
+type ModelsCatalogEntry = { id: string; name: string; source?: 'pc' | 'server'; is_free?: boolean; reasoning_levels?: string[] | null };
 type ModelMenu = {
     models: ModelsCatalogEntry[]; preferred_model: string | null; reasoning_level: string | null;
     chat_id: number; preferences: { model_id?: string | null; reasoning_level?: string | null };
@@ -2282,7 +2282,12 @@ const showMenu = async (ctx: any) => {
         : ctx.t('menu.notesCommands');
     const chatsData = userId ? await runBackendGetChats(userId, 100) : null;
     const model = chatsData?.preferences?.model_id === undefined ? userRecord?.preferred_model : chatsData.preferences.model_id;
-    const modelLine = ctx.t('menu.model', { model: model || ctx.t('menu.modelAuto') });
+    let modelName = model;
+    if (userId && /^link_[a-f0-9]{40}$/.test(model || '')) {
+        const catalog = await runBackendGetModels(userId, chatsData?.active_chat_id || 'active').catch(() => null);
+        modelName = catalog?.models.find(entry => entry.id === model)?.name;
+    }
+    const modelLine = ctx.t('menu.model', { model: modelName || ctx.t('menu.modelAuto') });
     const activeChat = chatsData?.chats.find(chat => chat.id === chatsData.active_chat_id) || null;
     const chatLine = activeChat
         ? ctx.t('menu.activeChat', { id: activeChat.id, title: activeChat.title })
@@ -2622,6 +2627,11 @@ function modelMenuSelection(data: ModelMenu, global: boolean) {
     return { model, levels };
 }
 
+function modelEntryLabel(entry: ModelsCatalogEntry, models: ModelsCatalogEntry[], t: BotTranslate) {
+    if (!models.some(m => m.source === 'pc')) return entry.name;
+    return t(entry.source === 'pc' ? 'model.sourcePc' : 'model.sourceServer') + ' · ' + entry.name;
+}
+
 function modelMenu(data: ModelMenu, userId: number, t: BotTranslate, global = false, reasoning = false) {
     const { models, preferences, chat_id } = data;
     const prefix = `model:${userId}:${chat_id}:`;
@@ -2632,7 +2642,10 @@ function modelMenu(data: ModelMenu, userId: number, t: BotTranslate, global = fa
     const saved = global ? data.reasoning_level : preferences.reasoning_level;
     const current = reasoning ? saved === undefined ? undefined : supported(saved)
         : global ? model : preferences.model_id;
-    const name = (id: string | null) => id ? models.find(m => m.id === id)?.name ?? id : t('model.auto');
+    const name = (id: string | null) => {
+        const entry = id && models.find(m => m.id === id);
+        return entry ? modelEntryLabel(entry, models, t) : t('model.auto');
+    };
     const label = (id: string | null) => reasoning ? id ? t('model.levels.' + id) : t('model.auto') : name(id);
     const scope = global ? t('model.defaults') : t('model.chat', { id: chat_id });
     const check = (v: string | null | undefined) => current === v ? '✅ ' : '';
@@ -2645,7 +2658,8 @@ function modelMenu(data: ModelMenu, userId: number, t: BotTranslate, global = fa
     if (reasoning) {
         for (const level of levels) rows.push([button(check(level) + label(level), action + level)]);
     } else {
-        for (const m of models) rows.push([button(check(m.id) + m.name + (m.is_free ? ' ' + t('model.freeBadge') : ''), action + modelToken(m.id))]);
+        const ordered = [...models].sort((a, b) => Number(b.source === 'pc') - Number(a.source === 'pc'));
+        for (const m of ordered) rows.push([button(check(m.id) + modelEntryLabel(m, models, t) + (m.is_free ? ' ' + t('model.freeBadge') : ''), action + modelToken(m.id))]);
     }
     if (reasoning || levels.length || (!global && preferences.reasoning_level !== undefined))
         rows.push([button(t(reasoning ? 'menu.buttons.model' : 'model.reasoning'), mode(global, !reasoning) + 'show')]);
@@ -5081,7 +5095,7 @@ bot.action(/^model:(\d+):(\d+):([gc])([mr]):([\w-]+)$/, async ctx => {
             return ctx.answerCbQuery(ctx.t('model.changeError'));
         await runBackendSetPreferredModel(userId, global ? undefined : chatId, reasoning, value);
         const label = value === undefined ? ctx.t('model.defaults') : !value ? ctx.t('model.auto')
-            : item ? item.name : ctx.t('model.levels.' + value);
+            : item ? modelEntryLabel(item, data.models, ctx.t) : ctx.t('model.levels.' + value);
         const title = global ? ctx.t('model.defaults') : ctx.t('model.chat', { id: chatId });
         await ctx.editMessageText(title + '\n' + (reasoning ? ctx.t('model.reasoning') + ' · ' + label : ctx.t('model.changed', { model: label })));
         await ctx.answerCbQuery();

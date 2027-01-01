@@ -173,3 +173,41 @@
 .choice, .subtle, .back {
   &:disabled { opacity: .7; cursor: default; }
 }
+
+.dialog {
+  width: min(440px, 94vw);
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--appearance-radius, 12px);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-modal);
+  &::backdrop { background: var(--overlay-bg); }
+}
+.connect {
+  @extend .start;
+  width: 100%;
+  padding: clamp(16px, 4vw, 26px);
+  .subtitle { margin: 0 0 16px; }
+  details { order: 1; }
+  summary { color: var(--accent-icon); cursor: pointer; font-size: .88em; margin: 0; }
+}
+.dialogHeading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+  > span { flex: none; display: grid; place-items: center; padding: 10px; background: var(--bg-input); color: var(--accent-icon); border-radius: 10px; }
+  h2 { text-align: start; font-size: 1.24em; }
+  button { margin-left: auto; padding: 2px; color: var(--text-muted); }
+}
+.dialogActions {
+  order: 2;
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-top: 6px;
+  .button { margin: 0; padding-inline: 16px; }
+}

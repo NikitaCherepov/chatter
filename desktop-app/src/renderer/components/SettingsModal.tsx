@@ -1,3 +1,4 @@
+import { ModelSharing } from './ModelSharing';
 import { StorageRecovery } from './StorageRecovery';
 import { accountScope } from '../lib/storage-identity';
 import { Button as SetupButton } from './UiPrimitives';
@@ -2685,6 +2686,7 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.models.title')}</div>
               {isAdmin && window.electronAPI?.localSession && <SetupButton className={s.panelTitle}
                 onClick={() => selectSettingsSection('admin')}>{t('modelManager.link')} →</SetupButton>}
+              <ModelSharing />
               <div className={s.modelDefaults}><AccountModelControls catalog={modelCatalog} /></div>
               <p className={agentsStyles.intro}>{t('settings.models.help')}</p>
               <ModelGenerationSettings models={modelsCatalog} settings={modelSettingsMap} loading={modelsLoading} savingId={modelsSavingId}

@@ -3791,6 +3791,15 @@
     "claimed": "Cette source est déjà liée à un autre compte"
   },
   "storageSwitch": {
+    "stay": "Cette discussion restera sur ce PC.",
+    "signedIn": "Connexion réussie. La discussion locale reste ouverte.",
+    "invalidLogin": "Vérifiez votre identifiant et votre mot de passe.",
+    "taken": "Identifiant déjà pris.",
+    "pending": "Accès en attente de validation.",
+    "badLogin": "Utilisez 3 à 64 lettres A–Z, chiffres ou - _ .",
+    "passwordRequired": "Ouvrez Serveur dans le menu de stockage pour changer de mot de passe.",
+    "shareModels": "Autoriser le serveur à utiliser les modèles de ce PC",
+    "shareHelp": "Pour {{account}} sur {{server}}. Le serveur pourra voir les modèles et leur envoyer le contexte des discussions tant que Chatter est ouvert. Les clés restent sur ce PC.",
     "title": "Stockage",
     "local": "Ce PC",
     "server": "Serveur",

@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { storageSwitchError, switchLocal } from '../lib/api';
+import { AuthPage } from '../pages/AuthPage';
+import { savedServerHost, storageSwitchError, switchLocal } from '../lib/api';
 import { isTerminal, panes, windowAreas, type WindowLayout } from '../lib/chat-windows';
 import { persistentWindows, widgetGeometry, type useChatWorkspace, type WorkspacePreset } from '../lib/chat-workspace';
 import type { useWidgets } from '../lib/widgets';
@@ -27,6 +28,7 @@ function StorageSwitcher({ open, disabled, toggle, select }: {
 }) {
   const { t } = useTranslation();
   const current = window.electronAPI.localSession ? 'local' : 'server';
+  const host = current === 'local' ? savedServerHost() : null;
   const title = t('storageSwitch.title');
   return <div className={s.storage}>
     <button className={s.trigger} type="button" aria-expanded={open} aria-haspopup="dialog"
@@ -41,7 +43,9 @@ function StorageSwitcher({ open, disabled, toggle, select }: {
           <button type="button" className={s.choose} aria-pressed={id === current} disabled={disabled}
             onClick={() => id === current ? toggle() : select(id === 'local')}>
             <Icon name={id === 'local' ? 'monitor' : 'server'} size={16} />
-            <span>{t('storageSwitch.' + id)}</span>
+            <span>{id === 'server' && current === 'local'
+              ? host ? t('storageSwitch.server') + ' · ' + host : t('auth.start.server')
+              : t('storageSwitch.' + id)}</span>
             {id === current && <Icon name="check" size={15} />}
           </button>
         </div>)}
@@ -94,9 +98,22 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
     };
   }, [menu, edit]);
 
+  const [connecting, setConnecting] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      if (window.electronAPI.localSession && !savedServerHost()) setConnecting(true);
+    };
+    window.addEventListener('chatter:connect-server', open);
+    return () => window.removeEventListener('chatter:connect-server', open);
+  }, []);
+
   if (!slot) return null;
   const selectStorage = async (local: boolean) => {
     setMenu(null);
+    if (!local && window.electronAPI.localSession && !savedServerHost()) {
+      setConnecting(true);
+      return;
+    }
     setBusy(true);
     try { await switchLocal(local, true); }
     catch (error) { toast.error(t(storageSwitchError(error)), { duration: 8000 }); }
@@ -135,6 +152,14 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
     p.name.toLowerCase() === name.trim().toLowerCase());
 
   return <>
+    {connecting && <AuthPage dialog={{
+      onClose: () => setConnecting(false),
+      onConnected: needsPassword => {
+        setConnecting(false);
+        if (needsPassword) toast.info(t('storageSwitch.passwordRequired'));
+        else toast.success(t('storageSwitch.signedIn'));
+      },
+    }} />}
     {createPortal(<div className={s.root} ref={root}>
       {window.electronAPI?.localAvailable && <StorageSwitcher open={menu === 'storage'} disabled={busy || !!edit}
         toggle={() => setMenu(menu === 'storage' ? null : 'storage')} select={selectStorage} />}

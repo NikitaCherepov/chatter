@@ -176,6 +176,8 @@
     "buttons": {
       "cancel": "❌ 取消"
     },
+    "sourcePc": "电脑",
+    "sourceServer": "服务器",
     "freeBadge": "[免费]"
   },
   "context": {

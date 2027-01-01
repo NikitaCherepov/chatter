@@ -285,3 +285,12 @@
 @media (prefers-reduced-motion: reduce) { .triggerArrow { transition: none; } }
 
 .optionActive { @include motion.indicator; }
+
+.optionGroup {
+  padding: 8px 10px 4px;
+  color: var(--text-muted);
+  font-size: calc(11px * var(--appearance-ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}

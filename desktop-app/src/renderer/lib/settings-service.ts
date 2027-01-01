@@ -3,7 +3,7 @@ import { getMcpState } from './mcp-service';
 
 export const settingsReads = {
   mcp: getMcpState,
-  models: api.getModels,
+  models: () => api.getModels(),
   modelSettings: api.getModelSettings,
   agentModel: api.getSubagentModel,
   agentReasoning: api.getSubagentReasoningLevel,

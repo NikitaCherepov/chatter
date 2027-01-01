@@ -3800,6 +3800,15 @@
     "claimed": "Questa origine è già associata a un altro account"
   },
   "storageSwitch": {
+    "stay": "Questa chat resta su questo PC.",
+    "signedIn": "Accesso effettuato. La chat locale resta aperta.",
+    "invalidLogin": "Verifica nome utente e password.",
+    "taken": "Nome utente già in uso.",
+    "pending": "Accesso in attesa di approvazione.",
+    "badLogin": "Usa da 3 a 64 lettere A–Z, numeri o - _ .",
+    "passwordRequired": "Apri Server nel menu di archiviazione per cambiare la password.",
+    "shareModels": "Consenti al server di usare i modelli di questo PC",
+    "shareHelp": "Per {{account}} su {{server}}. Il server vedrà i modelli e potrà inviare loro il contesto della chat mentre Chatter è in esecuzione. Le chiavi restano sul PC.",
     "title": "Archiviazione",
     "local": "Questo PC",
     "server": "Server",

@@ -1,3 +1,4 @@
+import { savedServerHost } from '../lib/api';
 import { useChatWindow } from '../lib/chat-window-context';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence } from 'framer-motion';
@@ -78,6 +79,11 @@ export function ModelSettingsPopover({ label, className, children }: {
             }}>×</button>
           </div>
           {children}
+          {open && window.electronAPI?.localSession && !savedServerHost() &&
+            <button type="button" className={s.connect} onClick={() => {
+              setOpen(false);
+              window.dispatchEvent(new Event('chatter:connect-server'));
+            }}>{t('auth.start.server')}</button>}
         </div>
       </PopoverSurface>}</AnimatePresence>
     </div>

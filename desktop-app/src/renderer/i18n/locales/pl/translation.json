@@ -3800,6 +3800,15 @@
     "claimed": "To źródło jest już powiązane z innym kontem"
   },
   "storageSwitch": {
+    "stay": "Ten czat pozostanie na tym komputerze.",
+    "signedIn": "Zalogowano. Lokalny czat pozostaje otwarty.",
+    "invalidLogin": "Sprawdź login i hasło.",
+    "taken": "Login jest zajęty.",
+    "pending": "Dostęp czeka na zatwierdzenie.",
+    "badLogin": "Użyj 3–64 liter A–Z, cyfr lub - _ .",
+    "passwordRequired": "Otwórz Serwer w menu przechowywania, aby zmienić hasło.",
+    "shareModels": "Zezwól serwerowi na używanie modeli tego komputera",
+    "shareHelp": "Dla konta {{account}} na {{server}}. Serwer zobaczy modele i może im wysyłać kontekst czatu, gdy Chatter działa. Klucze pozostaną na komputerze.",
     "title": "Miejsce zapisu",
     "local": "Ten komputer",
     "server": "Serwer",

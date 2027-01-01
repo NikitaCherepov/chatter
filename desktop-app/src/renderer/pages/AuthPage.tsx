@@ -4,13 +4,23 @@ import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../lib/auth';
 import { Icon } from '../components/Icon';
-import { clearServerConnection, configureServerConnection, loadServerConnection, openServerSetup, switchLocal } from '../lib/api';
+import { prepareServerLogin, signInServer, type ServerConnection, clearServerConnection, configureServerConnection, loadServerConnection, openServerSetup, switchLocal } from '../lib/api';
 import { lazyView, preloadOnIntent } from '../components/LazyView';
 import s from './AuthPage.module.scss';
 
 const ForgotPasswordModal = lazyView(() => import('../components/ForgotPasswordModal').then(m => m.ForgotPasswordModal));
 
-export function AuthPage() {
+type DialogProps = { onClose: () => void; onConnected: (needsPassword: boolean) => void };
+
+export function AuthPage({ dialog }: { dialog?: DialogProps }) {
+  const [target, setTarget] = useState<ServerConnection>();
+  const modal = React.useRef<HTMLDialogElement>(null);
+  React.useEffect(() => {
+    const element = modal.current;
+    element?.showModal();
+    element?.querySelector('input')?.focus();
+    return () => element?.close();
+  }, []);
   const { loginAndSet, registerAndSet } = useAuth();
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -23,7 +33,7 @@ export function AuthPage() {
   const [loading, setLoading] = useState(false);
   const { localAvailable, localSession } = window.electronAPI;
   const [step, setStep] = useState<'home' | 'help' | 'server' | 'account' | 'recovery'>(() =>
-    localSession ? 'recovery' : loadServerConnection() ? 'account' : localAvailable && !openServerSetup ? 'home' : 'server'
+    dialog ? 'server' : localSession ? 'recovery' : loadServerConnection() ? 'account' : localAvailable && !openServerSetup ? 'home' : 'server'
   );
   const [connectionLink, setConnectionLink] = useState('');
   const [showForgotPassword, setShowForgotPassword] = useState(false);
@@ -56,8 +66,9 @@ export function AuthPage() {
     setError('');
     setLoading(true);
     try {
-      const result = await configureServerConnection(connectionLink);
-      if (result.reloadRequired) {
+      if (dialog) {
+        setTarget(await prepareServerLogin(connectionLink));
+      } else if ((await configureServerConnection(connectionLink)).reloadRequired) {
         window.location.reload();
         return;
       }
@@ -76,6 +87,12 @@ export function AuthPage() {
     setLoading(true);
 
     try {
+      if (dialog) {
+        if (!target) return;
+        const user = await signInServer(target, mode, login, password, name || undefined);
+        dialog.onConnected(!!user.must_change_password);
+        return;
+      }
       if (mode === 'login') {
         await loginAndSet(login, password);
       } else {
@@ -83,7 +100,12 @@ export function AuthPage() {
       }
       navigate('/chat', { replace: true });
     } catch (err: any) {
-      setError(err?.message || err?.code || t('auth.error.generic'));
+      if (!dialog) setError(err?.message || err?.code || t('auth.error.generic'));
+      else if (err?.code === 'invalid_credentials') setError(t('storageSwitch.invalidLogin'));
+      else if (err?.code === 'login_already_exists') setError(t('storageSwitch.taken'));
+      else if (err?.code === 'access_not_approved') setError(t('storageSwitch.pending'));
+      else if (err?.code === 'bad_login') setError(t('storageSwitch.badLogin'));
+      else setError(t('auth.start.connectionFailed'));
     } finally {
       setLoading(false);
     }
@@ -94,10 +116,17 @@ export function AuthPage() {
     setError('');
   };
 
-  return (
-    <div className={s.container}>
-      <div className={step === 'account' ? s.card : s.start}>
-        <div className={s.logoRow}>
+  const content = (
+    <>
+      <div className={dialog ? s.connect : step === 'account' ? s.card : s.start}>
+        {dialog ? <div className={s.dialogHeading}>
+          <span><Icon name="server" size={23} /></span>
+          <div>
+            <h2 id="server-login-heading">{t('auth.start.server')}</h2>
+            <small>{target ? new URL(target.apiBase).host : t('storageSwitch.stay')}</small>
+          </div>
+          <button type="button" className={s.subtle} aria-label={t('common.close')} disabled={loading} onClick={dialog.onClose}><Icon name="close" size={18} /></button>
+        </div> : <div className={s.logoRow}>
           {localAvailable && (step === 'help' || step === 'server') && (
             <button type="button" className={s.back} aria-label={t('common.back')} disabled={loading} onClick={() => go('home')}>
               <Icon name="back" size={23} />
@@ -108,7 +137,7 @@ export function AuthPage() {
             <path d="M8 14L12 18L20 10" stroke="var(--accent-contrast)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <h1 className={s.title}>Chatter</h1>
-        </div>
+        </div>}
         {step === 'home' && <>
           <h2>{t('auth.start.title')}</h2>
           <p className={s.subtitle}>{t('auth.start.subtitle')}</p>
@@ -143,13 +172,16 @@ export function AuthPage() {
           </button>
         </div>}
         {step === 'server' && <>
-          <h2>{t('auth.start.server')}</h2>
-          <p className={s.subtitle}>{t('auth.start.linkHint')}</p>
+          {!dialog && <><h2>{t('auth.start.server')}</h2>
+          <p className={s.subtitle}>{t('auth.start.linkHint')}</p></>}
           <form onSubmit={handleConnection} className={s.form}>
             <label>{t('auth.start.link')}
-              <input className={s.input} type="text" placeholder="chatter://connect?…" autoComplete="off" spellCheck={false} disabled={loading} value={connectionLink} onChange={(e) => { setConnectionLink(e.target.value); setError(''); }} required autoFocus />
+              <input className={s.input} type={dialog ? "password" : "text"} placeholder="chatter://connect?…" autoComplete="off" spellCheck={false} disabled={loading} value={connectionLink} onChange={(e) => { setConnectionLink(e.target.value); setError(''); }} required autoFocus />
             </label>
-            <button className={s.button} type="submit" disabled={loading || !connectionLink.trim()}>{loading ? t('common.pleaseWait') : t('auth.connection.connect')}</button>
+            <div className={dialog ? s.dialogActions : s.form}>
+              {dialog && <button type="button" className={s.subtle} disabled={loading} onClick={dialog.onClose}>{t('common.back')}</button>}
+              <button className={s.button} type="submit" disabled={loading || !connectionLink.trim()}>{loading ? t('common.pleaseWait') : t('auth.connection.connect')}</button>
+            </div>
             <details>
               <summary>{t('auth.start.getLink')}</summary>
               <aside>{t('auth.start.linkHelp')}</aside>
@@ -188,7 +220,7 @@ export function AuthPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            minLength={6}
+            minLength={dialog && mode === 'register' ? 8 : 6}
           />
 
           {error && <div className={s.error}>{error}</div>}
@@ -214,18 +246,35 @@ export function AuthPage() {
             {mode === 'login' ? t('auth.actions.signUp') : t('auth.actions.signIn')}
           </a>
         </p>
-        <p className={s.switchText}><button className={s.subtle} disabled={loading} onClick={changeServer}>{localAvailable ? t('auth.start.return') : t('auth.connection.change')}</button></p>
+        <p className={s.switchText}><button className={s.subtle} disabled={loading} onClick={dialog ? () => {
+          setTarget(undefined);
+          setMode('login');
+          setName('');
+          setLogin('');
+          setPassword('');
+          go('server');
+        } : changeServer}>{dialog ? t('common.back') : localAvailable ? t('auth.start.return') : t('auth.connection.change')}</button></p>
         </>}
       </div>
 
       <AnimatePresence>
         {showForgotPassword && (
           <ForgotPasswordModal
-            key="forgot-password"
+            key="forgot-password" server={target}
             onClose={() => setShowForgotPassword(false)}
           />
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
+
+  if (!dialog) return <div className={s.container}>{content}</div>;
+  return <dialog ref={modal} className={s.dialog} aria-labelledby="server-login-heading"
+    onCancel={e => {
+      e.preventDefault();
+      if (showForgotPassword) setShowForgotPassword(false);
+      else if (!loading) dialog.onClose();
+    }}>
+    {content}
+  </dialog>;
 }

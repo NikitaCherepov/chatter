@@ -22,6 +22,7 @@ export function useModelOptions(modelsCatalog: ModelCatalogEntry[], automaticSup
         tps > 0 ? ((tps >= 60 ? 3 : tps >= 20 ? 2 : 1) as 1 | 2 | 3) : undefined;
       return {
         value: m.id,
+        group: m.source ? t(m.source === 'pc' ? 'storageSwitch.local' : 'storageSwitch.server') : undefined,
         label: m.name,
         hint: m.description || undefined,
         badge: m.is_free

@@ -30,6 +30,7 @@ export type SelectOptionMeta = {
 };
 
 export type SelectOption = {
+  group?: string;
   value: string;
   label: string;
   hint?: string;
@@ -401,25 +402,30 @@ export function SelectControl({
             </div>
           )}
           <div id={optionsId} role="listbox" aria-label={ariaLabel ?? selectedLabel} className={s.list} style={{ maxHeight: `${maxVisibleItems * 44}px` }}>
-            {filtered.map((opt) => (
-              <button
-                key={opt.value}
-                value={opt.value}
-                className={`${s.option} ${opt.value === value ? s.optionActive : ''}`}
-                onClick={() => handleSelect(opt)}
-                disabled={opt.disabled}
-                role="option"
-                aria-selected={opt.value === value}
-                tabIndex={inline ? undefined : -1}
-                type="button"
-              >
-                <div className={s.optionMain}>
-                  <span className={s.optionLabel}>{opt.label}</span>
-                  {opt.badge && renderBadge(opt.badge)}
-                </div>
-                {opt.hint && <span className={s.optionHint}>{opt.hint}</span>}
-                {opt.meta && renderMeta(opt.meta)}
-              </button>
+            {filtered.map((opt, index) => (
+              <React.Fragment key={opt.value}>
+                {opt.group && opt.group !== filtered[index - 1]?.group && (
+                  <div className={s.optionGroup} aria-hidden="true">{opt.group}</div>
+                )}
+                <button
+                  aria-label={opt.group ? opt.group + ' · ' + opt.label : undefined}
+                  value={opt.value}
+                  className={`${s.option} ${opt.value === value ? s.optionActive : ''}`}
+                  onClick={() => handleSelect(opt)}
+                  disabled={opt.disabled}
+                  role="option"
+                  aria-selected={opt.value === value}
+                  tabIndex={inline ? undefined : -1}
+                  type="button"
+                >
+                  <div className={s.optionMain}>
+                    <span className={s.optionLabel}>{opt.label}</span>
+                    {opt.badge && renderBadge(opt.badge)}
+                  </div>
+                  {opt.hint && <span className={s.optionHint}>{opt.hint}</span>}
+                  {opt.meta && renderMeta(opt.meta)}
+                </button>
+              </React.Fragment>
             ))}
 
             {filtered.length === 0 && (

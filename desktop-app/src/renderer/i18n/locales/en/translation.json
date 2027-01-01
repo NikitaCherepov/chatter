@@ -101,6 +101,15 @@
     "claimed": "This source is already linked to another account"
   },
   "storageSwitch": {
+    "passwordRequired": "Open Server in the storage menu to change your password.",
+    "stay": "This chat will stay on this PC.",
+    "signedIn": "Signed in. Your local chat is still open.",
+    "invalidLogin": "Check your username and password.",
+    "taken": "Username already taken.",
+    "pending": "Access is pending approval.",
+    "badLogin": "Use 3–64 letters (A–Z), digits or - _ .",
+    "shareModels": "Allow the server to use models on this PC",
+    "shareHelp": "For {{account}} on {{server}}. The server can see the model list and send chat context to these models while Chatter is running. Keys stay on this PC.",
     "title": "Storage",
     "local": "This PC",
     "server": "Server",

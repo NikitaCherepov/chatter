@@ -24,8 +24,10 @@ import { getEncryptionKey } from './utils/encryption.js';
 
 import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
+import { acceptModelSocket, configureModelLink, issueModelTicket, refreshLinkedCatalog } from './services/model-link.js';
+import './services/linked-models.js';
 import { parseSkillCatalog } from './services/tools/local-skills.js';
-import { getChatModels, listChatModels, setChatModel } from './services/chat-models.js';
+import { isLinkedModelId, getChatModels, listChatModels, setChatModel } from './services/chat-models.js';
 import { broadcastToDesktops, wsClients, registerWsClient, unregisterWsClient, handleIpcResult, isDesktopOnline, sendIpcToDesktop, sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS, type WsClient } from './ws-clients.js';
 import { adminMiddleware, authMiddleware, issueAuthTokens, makePasswordHash, refreshAccessToken, validateTelegramInitData, verifyPassword, verifyToken, verifyTokenIgnoreExpiry, type AuthedRequest } from './auth.js';
 import { getUnfiledActivityCounts, getChatMessageVariants, activateChatMessageVariant, activateUserChat, bindChatMessageTelegramMeta, clearAllUserMessages, clearUserChatMessages, countUserChats, createPasswordAccount, createOrUpdateUserForApiRegistration, createUserChat, deleteUserHistoryByRole, deleteUserHistoryMessage, ensureActiveChat, forkChat, getPasswordAccountByLogin, getChatMessages, getChatMedia, getAllUserMedia, getRecentUserHistory, getUserById, getUserChatById, getUserChatListItem, listUserChats, listUserChatPreviews, promoteTemporaryChat, upsertUserFromTelegram, setUserTimezone, updateUserPrompt, selectUserCustomPrompt, updateUserCustomPrompt, resetUsersPromptIfDeleted, resetDailyMessageCounters, upsertTelegramUser, createPendingTelegramUser, updateUserStatus, updateUserRole, updateUserName, updateUserTelegramUsername, removeUser, getAllUsers, getUsersCount, getUsersPage, getPendingUsersCount, getPendingUsersPage, getBannedUsersCount, getBannedUsersPage, syncAllUsersPlanLimits, resetUserWeeklyUsage, resetAllUsersWeeklyUsage, updateUserWeeklyCostQuota, revokeUserAuthTokens, generateLinkCode, verifyLinkCode, getLinkCodeForUser, generatePasswordResetCode, verifyPasswordResetCode, signPasswordResetToken, verifyPasswordResetToken, adminApplyGeneratedPassword, renameUserChat, deleteUserChat, deleteUserMessage, editUserMessage, searchUserChats, searchCurrentChatMessages, updateChatMessageAudio, getChatContextTokens, resolveMaxContextTokens, updateUserMaxContextTokens, getChatAttachments, deleteMessageAttachment, deleteMessageImage, resolveAttachmentMaxTokens, updateUserAttachmentMaxTokens, setChatBotHidden, listChatFolders, createChatFolder, renameChatFolder, deleteChatFolder, moveUserChatToFolder, listChatFilterOptions, listStaleTemporaryChats, touchUserChat, getChatPromptSettings, updateChatPromptSettings } from './services/chats.js';
@@ -36,7 +38,7 @@ import { cancelNewspaperAgentRun, cancelNewspaperRun, startNewspaperRun } from '
 import { getOrCreateNewspaperChat, injectNewspaperContext, parseNewspaperChatView } from './services/newspaper-chat.js';
 import { suggestNewspaperSettings } from './services/newspaper-settings-agent.js';
 import { listMapPins, getMapPinById, createMapPin, updateMapPin, deleteMapPin } from './services/map-pins.js';
-import { sendMessageThroughAi, generateAdminOutreach, callLiteAi, ensureUtilityAiQuota, chargeUtilityAiCompletion, getModelsCatalog, getAutoReasoningLevels, getAutoVisionSupport, abortChatGeneration, abortUserGenerations, beginActiveHitlWait, endActiveHitlWait, getUpdatePreparing, getUpdateState, setUpdatePrepare, forceAbortActiveGenerations, clearUpdatePrepare, resolveManualModel } from './services/ai.js';
+import { sendMessageThroughAi, generateAdminOutreach, callLiteAi, ensureUtilityAiQuota, chargeUtilityAiCompletion, getChatCatalog, getModelsCatalog, getAutoReasoningLevels, getAutoVisionSupport, abortChatGeneration, abortUserGenerations, beginActiveHitlWait, endActiveHitlWait, getUpdatePreparing, getUpdateState, setUpdatePrepare, forceAbortActiveGenerations, clearUpdatePrepare, resolveManualModel } from './services/ai.js';
 import { initSubagentRunner } from './services/subagents/runner.js';
 import { listSubagentCatalog, validateSubagentCatalogMetadata } from './services/subagents/registry.js';
 import {registerRuntimeServices} from './services/runtime-services.js';
@@ -236,6 +238,7 @@ const broadcastToChat = (chatId: number, payload: Record<string, unknown>) => {
 
 /** Notify every connected desktop that model metadata or availability changed. */
 const broadcastModelCatalogUpdated = () => {
+  refreshLinkedCatalog();
   broadcastToDesktops({ type: 'model_catalog_updated' });
 };
 
@@ -773,7 +776,7 @@ app.post('/internal/ai/admin-outreach', internalAuth, async (req, res) => {
 app.get('/internal/models', internalAuth, (req, res) => {
   const userId = resolveInternalAccountId(req.query?.user_id);
   const user = Number.isFinite(userId) && userId > 0 ? getUserById(userId) : undefined;
-  const catalog = getModelsCatalog(user?.is_admin === 1 || user?.role === 'admin', user?.id);
+  const catalog = getChatCatalog(user?.is_admin === 1 || user?.role === 'admin', user?.id);
   return res.json({ models: catalog });
 });
 
@@ -782,7 +785,7 @@ app.get('/internal/users/:id/preferred-model', internalAuth, (req, res) => {
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
   const user = getUserById(userId);
   if (!user) return res.status(404).json({ error: 'user_not_found' });
-  const catalog = getModelsCatalog(user.is_admin === 1 || user.role === 'admin', user.id);
+  const catalog = getChatCatalog(user.is_admin === 1 || user.role === 'admin', user.id);
   const chatId = req.query.chat_id === 'active' ? ensureActiveChat(userId) : Number(req.query.chat_id);
   if (req.query.chat_id !== undefined && (!Number.isSafeInteger(chatId) || !canReadChatMessages(userId, chatId)))
     return res.status(404).json({ error: 'chat_not_found' });
@@ -809,7 +812,7 @@ function changeModelPreference(userId: number, chatId: number | null, body: { fi
     if (typeof value !== 'string')
       return res.status(400).json({ error: field === 'model_id' ? 'bad_model_id' : 'bad_reasoning_level' });
     if (field === 'model_id') {
-      if (!resolveManualModel(value, user.is_admin === 1 || user.role === 'admin', userId))
+      if (!getChatCatalog(user.is_admin === 1 || user.role === 'admin', userId).some(model => model.id === value))
         return res.status(400).json({ error: 'model_not_found' });
     } else if (!VALID_REASONING_LEVELS.some(level => level === value)) return res.status(400).json({ error: 'bad_reasoning_level' });
   }
@@ -1454,6 +1457,15 @@ app.post('/api/v1/auth/reset-password', (req, res) => {
 });
 
 app.use('/api/v1', authMiddleware);
+
+app.post('/api/v1/models/link', (req: AuthedRequest, res) => {
+  const rawId = req.authUserId!;
+  const account = accountIdFromRequest(req);
+  const access = req.headers.authorization!.slice(7).trim();
+  const token = issueModelTicket(account, () =>
+    verifyTokenIgnoreExpiry(access, 'access')?.sub === rawId && resolveAccountId(rawId) === account);
+  res.set('Cache-Control', 'no-store').json({ token, user_id: account, instance_id: instanceId });
+});
 app.use('/api/v1/mcp', userMcpRouter(req => accountIdFromRequest(req)));
 panel.use('/mcp', adminMcpRouter());
 panel.use('/storage', adminStorageRouter());
@@ -6543,13 +6555,13 @@ panel.get('/users/:id/usage', (req, res) => {
 app.get('/api/v1/models', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
   const user = getUserById(userId);
-  const catalog = getModelsCatalog(user?.is_admin === 1 || user?.role === 'admin', user?.id);
+  const catalog = getChatCatalog(user?.is_admin === 1 || user?.role === 'admin', user?.id);
   const availableIds = new Set(catalog.map(model => model.id));
   const chats = listChatModels(userId, availableIds);
   let modelSelectionReset = chats.reset;
   let preferredModel = user?.preferred_model || null;
   if (preferredModel && !availableIds.has(preferredModel)) {
-    if (!isManualModelPaused(preferredModel)) {
+    if (!isLinkedModelId(preferredModel) && !isManualModelPaused(preferredModel)) {
       db.prepare('UPDATE users SET preferred_model = NULL WHERE id = ? AND preferred_model = ?')
         .run(userId, preferredModel);
       modelSelectionReset = true;
@@ -8389,6 +8401,10 @@ const onListening = async () => {
 
   if (owner) {
     process.on('message', (message: any) => {
+      if (message?.type === 'model-link') {
+        configureModelLink(message, owner.id, instanceId);
+        return;
+      }
       if (message?.type === 'model-in-use' && process.connected) {
         const inUse = message.id === 'd3-edge' ? getDecisionSettings().source === 'local'
           : getVectorMemorySettings().provider === 'local' || isVectorMemoryMigrationRunning();
@@ -8540,6 +8556,10 @@ wss.on('connection', (ws, req) => {
 
   // 1. Authenticate via query param
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (url.searchParams.get('model_link') === '1') {
+    const header = req.headers.authorization ?? '';
+    return acceptModelSocket(ws, header.startsWith('Bearer ') ? header.slice(7).trim() : '', instanceId);
+  }
   const token = url.searchParams.get('token');
   if (!token) { console.log('[WS] REJECTED: no token'); ws.close(4001, 'no_token'); return; }
 

@@ -1,5 +1,5 @@
 import { createRuntimeResourceEvents } from './runtime-resource-events';
-import { accountScope, DEVICE_SCOPE } from './storage-identity';
+import { accountScope, instanceKey, DEVICE_SCOPE } from './storage-identity';
 import { acceptCommandOutput, clearCommandOutput } from './command-output';
 import type { AppearanceSettings } from './appearance-schema';
 import { MAX_INCOMING_VOICE_BASE64 } from '../../main/voice-transcription-contract';
@@ -54,18 +54,91 @@ export const openServerSetup = typeof window !== 'undefined' && window.electronA
 if (openServerSetup) sessionStorage.removeItem('chatter_open_server');
 export let API_BASE: string = loadServerConnection()?.apiBase || DEFAULT_API_BASE;
 
-export async function configureServerConnection(connectionLink: string) {
+// Older servers and accounts awaiting a password change can still open their
+// workspace even if they cannot currently issue a model ticket.
+export function savedServerHost(): string | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SERVER_SESSION) || 'null');
+    if (!saved || !JSON.parse(saved[1])?.access_token) return null;
+    return new URL(JSON.parse(saved[0]).apiBase).host;
+  } catch { return null; }
+}
+
+export function serverModelLink() {
+  if (!window.electronAPI?.localAvailable) return null;
+  try {
+    const saved = window.electronAPI.localSession ? JSON.parse(localStorage.getItem(SERVER_SESSION) || 'null') : null;
+    const connection: ServerConnection = saved ? JSON.parse(saved[0]) : loadServerConnection();
+    const tokens = saved ? JSON.parse(saved[1]) : loadTokens();
+    const profile: User = JSON.parse((saved ? saved[2] : localStorage.getItem('chatter_user')) || 'null');
+    if (!connection?.key || connection.local || !tokens?.access_token || !profile?.id ||
+        !profile.instance_id || profile.must_change_password) return null;
+    const instance = instanceKey(connection, profile.instance_id);
+    if (!instance.startsWith('server:')) return null;
+    const preference = 'chatter_share_models:' + accountScope(profile.id, instance);
+    return {
+      preference, name: profile.username || profile.name || String(profile.id),
+      session: {
+        url: connection.apiBase, key: connection.key, access: tokens.access_token,
+        refresh: tokens.refresh_token || '', instance: profile.instance_id, user: profile.id,
+        share: localStorage.getItem(preference) === '1',
+      },
+    };
+  } catch { return null; }
+}
+
+let modelLinkRetry: ReturnType<typeof setTimeout> | undefined;
+export function syncModelLink(attempt = 0) {
+  if (modelLinkRetry) clearTimeout(modelLinkRetry);
+  if (!window.electronAPI?.localAvailable) return;
+  void window.electronAPI.connectModels(serverModelLink()?.session ?? null).catch(error => {
+    // The local workspace can start before the server. Retry transient network
+    // failures only; old servers, revoked access and logout must stay disconnected.
+    if (String(error).includes('model_link_retry') && attempt < BACKEND_RECOVERY_DELAYS.length)
+      modelLinkRetry = setTimeout(() => syncModelLink(attempt + 1), BACKEND_RECOVERY_DELAYS[attempt]);
+  });
+}
+
+function parseServerLink(connectionLink: string) {
   const parsed = new URL(connectionLink.trim());
   if (parsed.protocol !== 'chatter:') throw new Error('invalid_connection_link');
   const server = `${parsed.searchParams.get('server') || ''}`.trim().replace(/\/+$/, '');
   const key = `${parsed.searchParams.get('key') || ''}`.trim();
   const serverUrl = new URL(server);
   if (!['http:', 'https:'].includes(serverUrl.protocol) || !key) throw new Error('invalid_connection_link');
+  return { server, key };
+}
+
+export async function configureServerConnection(connectionLink: string) {
+  const { server, key } = parseServerLink(connectionLink);
   const authorization = await window.electronAPI.authorizeServer(server, key, true);
   const connection = { apiBase: authorization.apiBase, key };
   localStorage.setItem(CONNECTION_KEY, JSON.stringify(connection));
   API_BASE = authorization.apiBase;
   return { connection, reloadRequired: authorization.reloadRequired };
+}
+
+export async function prepareServerLogin(link: string): Promise<ServerConnection> {
+  const { server, key } = parseServerLink(link);
+  const { data } = await trackDesktopOperation(window.electronAPI.serverAuth(server, key, 'validate'));
+  return { apiBase: String(data.apiBase), key };
+}
+
+export async function serverAuthRequest<T>(connection: ServerConnection, action: string, body: string): Promise<T> {
+  const { status, data } = await trackDesktopOperation(
+    window.electronAPI.serverAuth(connection.apiBase, connection.key, action, body));
+  if (status >= 400) throw new ApiError(status, String(data.error || 'unknown_error'), data);
+  return data as T;
+}
+
+export async function signInServer(connection: ServerConnection, mode: 'login' | 'register',
+    login: string, password: string, name?: string) {
+  const { user, ...tokens } = await serverAuthRequest<AuthResponse>(connection, mode,
+    JSON.stringify({ login, password, name: mode === 'register' ? name : undefined }));
+  // Same snapshot restored by selectWorkspaceSession on an explicit switch.
+  localStorage.setItem(SERVER_SESSION, JSON.stringify([connection, tokens, user].map(item => JSON.stringify(item))));
+  syncModelLink();
+  return user;
 }
 
 export async function ensureServerSecurityPolicy(): Promise<boolean> {
@@ -205,6 +278,10 @@ export function saveTokens(tokens: Tokens) {
 
 export function clearTokens() {
   desktopSessionEpoch++;
+  if (modelLinkRetry) clearTimeout(modelLinkRetry);
+  if (typeof window !== 'undefined' && window.electronAPI?.localAvailable && !window.electronAPI.localSession) {
+    void window.electronAPI.connectModels?.(null).catch(() => {});
+  }
   clearCommandOutput();
   localStorage.removeItem(TOKEN_KEY);
 }
@@ -3034,6 +3111,7 @@ export async function deleteMapPin(pinId: number): Promise<{ ok: boolean }> {
 // ── Models ──
 
 export type ModelCatalogEntry = {
+  source?: 'pc' | 'server';
   id: string;
   name: string;
   description: string;
@@ -3064,8 +3142,16 @@ export async function setChatModel(chatId: number, field: keyof ChatModelPrefere
   });
 }
 
-export async function getModels(): Promise<{ models: ModelCatalogEntry[]; preferred_model: string | null; reasoning_level?: ReasoningLevel | null; chat_preferences?: Record<number, ChatModelPreferences>; model_selection_reset?: boolean; model_selection_reset_notice?: string | null; auto_reasoning_levels?: ReasoningLevel[]; auto_supports_vision?: { pro: boolean; lite: boolean } }> {
-  return apiFetch('/api/v1/models');
+export async function getModels(includeLinked = false): Promise<{ models: ModelCatalogEntry[]; preferred_model: string | null; reasoning_level?: ReasoningLevel | null; chat_preferences?: Record<number, ChatModelPreferences>; model_selection_reset?: boolean; model_selection_reset_notice?: string | null; auto_reasoning_levels?: ReasoningLevel[]; auto_supports_vision?: { pro: boolean; lite: boolean } }> {
+  const catalog = await apiFetch<Awaited<ReturnType<typeof getModels>>>('/api/v1/models');
+  // Linked models currently serve conversation turns only.
+  if (!includeLinked) {
+    const linked = (id: string) => /^link_[a-f0-9]{40}$/.test(id);
+    catalog.models = catalog.models.filter(model => !model.source || !linked(model.id));
+    if (catalog.preferred_model && !catalog.models.some(m => m.id === catalog.preferred_model))
+      catalog.preferred_model = null;
+  }
+  return catalog;
 }
 
 export async function setPreferredModel(modelId: string | null): Promise<{ ok: boolean; preferred_model: string | null }> {

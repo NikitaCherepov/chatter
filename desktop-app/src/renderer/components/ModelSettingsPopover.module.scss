@@ -105,3 +105,15 @@
     &:hover { background: var(--bg-modal-hover); }
   }
 }
+
+.connect {
+  padding: 9px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border-light);
+  color: var(--accent-icon);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  &:hover { background: var(--bg-modal-hover); }
+}

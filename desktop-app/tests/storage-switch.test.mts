@@ -20,10 +20,15 @@ function workspace() {
     const electronAPI = {
       localAvailable: true, prepareLocal,
       localSession: local ? async () => ({ apiBase: 'http://127.0.0.1:5000', key: 'pc', tokens: { access_token: 'owner' } }) : undefined,
+      connectModels: async () => {},
+      serverAuth: async (_server: string, _key: string, _action: string, body: string) =>
+        JSON.parse(body).password === 'valid'
+          ? { status: 200, data: { user: { id: 2, must_change_password: true }, access_token: 'remote' } }
+          : { status: 401, data: { error: 'invalid_credentials' } },
       authorizeServer: async (apiBase: string) => ({ apiBase, reloadRequired: false }),
       switchLocal: async () => { throw Error('unexpected_switch'); },
     };
-    return runInNewContext(source + '\napi', { window: { electronAPI }, localStorage: storage, sessionStorage: storage });
+    return runInNewContext(source + '\napi', { URL, window: { electronAPI }, localStorage: storage, sessionStorage: storage });
   };
   return { load, storage };
 }
@@ -87,4 +92,40 @@ test('port changes preserve ownership, account and instance changes invalidate p
   connect(3000, 1, db, true);
   assert.notEqual(api.localMcpScope(), scope);
   assert.equal(api.localSkillScope(), 'device');
+});
+
+test('the background model connection follows the signed-in server, even on the PC workspace', async () => {
+  const { storage, load } = workspace();
+  const instance_id = '925df707-f7b7-4116-a7db-a0f11db5490a';
+  storage.setItem('chatter_server_connection', JSON.stringify({ apiBase: 'https://server.example', key: 'test' }));
+  storage.setItem('chatter_tokens', JSON.stringify({ access_token: 'server' }));
+  storage.setItem('chatter_user', JSON.stringify({ id: 1, instance_id }));
+  const server = load(false);
+  assert.equal(server.serverModelLink().session.share, false);
+  storage.setItem(server.serverModelLink().preference, '1');
+  const local = load(true);
+  await local.ensureServerSecurityPolicy();
+  storage.setItem('chatter_user', JSON.stringify({ id: 1, instance_id: 'other' }));
+  assert.equal(local.serverModelLink().session.access, 'server');
+  assert.equal(local.serverModelLink().session.share, true);
+  const remote = load(false);
+  assert.equal(remote.serverModelLink().session.share, true);
+  storage.setItem('chatter_user', JSON.stringify({ id: 2, instance_id }));
+  assert.equal(remote.serverModelLink().session.share, false);
+  remote.logout();
+  assert.equal(remote.serverModelLink(), null);
+});
+
+test('modal login preserves active owner and allows switching even before mandatory password change', async () => {
+  const { load } = workspace();
+  const pc = load(true);
+  await pc.ensureServerSecurityPolicy();
+  const server = { apiBase: 'https://example.test/backend', key: 'demo' };
+  await assert.rejects(pc.signInServer(server, 'login', 'test', 'bad'), /invalid_credentials/);
+  assert.equal(pc.savedServerHost(), null);
+  await pc.signInServer(server, 'login', 'test', 'valid');
+  assert.equal(pc.savedServerHost(), 'example.test');
+  assert.equal(pc.serverModelLink(), null);
+  assert.equal(pc.loadTokens().access_token, 'owner');
+  assert.equal(load(false).loadTokens().access_token, 'remote');
 });

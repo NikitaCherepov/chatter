@@ -3791,6 +3791,15 @@
     "claimed": "此来源已关联其他账号"
   },
   "storageSwitch": {
+    "stay": "此对话将保留在本机。",
+    "signedIn": "已登录。本机对话仍处于打开状态。",
+    "invalidLogin": "请检查用户名和密码。",
+    "taken": "用户名已被占用。",
+    "pending": "正在等待批准访问。",
+    "badLogin": "请输入 3 至 64 个英文字母、数字或 - _ .",
+    "passwordRequired": "请从存储菜单打开服务器以更改密码。",
+    "shareModels": "允许服务器使用此电脑上的模型",
+    "shareHelp": "适用于 {{server}} 上的 {{account}}。Chatter 运行时，服务器可以查看模型列表，并将聊天上下文发送给这些模型。密钥保留在此电脑上。",
     "title": "存储位置",
     "local": "此电脑",
     "server": "服务器",

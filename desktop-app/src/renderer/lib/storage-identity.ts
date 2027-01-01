@@ -16,15 +16,13 @@ function stored(key: string) {
 
 // The authenticated profile supplies the persistent database ID. Older servers
 // retain their address namespace until they advertise one.
-export function instanceKey(): string {
-  const connection = stored('chatter_server_connection');
-  const id = stored('chatter_user')?.instance_id;
+export function instanceKey(connection = stored('chatter_server_connection'), id = stored('chatter_user')?.instance_id): string {
   if (typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) {
     return (connection?.local ? 'local:' : 'server:') + id.toLowerCase();
   }
   return connection?.apiBase || import.meta.env?.VITE_API_BASE_URL || 'http://127.0.0.1:3050';
 }
 
-export function accountScope(userId: number | null = stored('chatter_user')?.id ?? null): string {
-  return JSON.stringify([instanceKey(), userId]);
+export function accountScope(userId: number | null = stored('chatter_user')?.id ?? null, instance = instanceKey()): string {
+  return JSON.stringify([instance, userId]);
 }

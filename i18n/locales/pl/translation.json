@@ -176,6 +176,8 @@
     "buttons": {
       "cancel": "❌ Anuluj"
     },
+    "sourcePc": "PC",
+    "sourceServer": "Serwer",
     "freeBadge": "[darmowe]"
   },
   "context": {

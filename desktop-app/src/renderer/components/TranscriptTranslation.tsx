@@ -30,7 +30,7 @@ export function TranscriptTranslation({ session }: { session: ReturnType<typeof 
   const done = translations[language]?.length ?? 0;
   const ready = done === total;
   const models = useQuery({
-    queryKey: ['transcripts', scope, 'models'], queryFn: getModels, enabled: open && !translating,
+    queryKey: ['transcripts', scope, 'models'], queryFn: () => getModels(), enabled: open && !translating,
     refetchOnWindowFocus: false, retry: false, gcTime: 0,
   });
   const choices = useModelOptions(models.data?.models ?? [], models.data?.auto_supports_vision?.pro);

@@ -234,6 +234,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('window:capture-page-region', bounds),
 
   localAvailable: process.argv.includes('--chatter-local-available'),
+  serverAuth: (server: string, key: string, action: string, body?: string) =>
+    ipcRenderer.invoke('local:server-auth', server, key, action, body),
+  connectModels: (session: import('./model-link').LinkSession | null) => ipcRenderer.invoke('local:model-link', session),
+  onModelLinkExpired: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('local:model-link-expired', listener);
+    return () => { ipcRenderer.off('local:model-link-expired', listener); };
+  },
   prepareLocal: () => ipcRenderer.invoke('local:prepare'),
   recoverStorage: (base: string, target: string, mcp: boolean) => ipcRenderer.invoke('storage:recover', base, target, mcp),
   switchLocal: (enabled: boolean) => ipcRenderer.invoke('local:switch', enabled),

@@ -3791,6 +3791,15 @@
     "claimed": "Diese Quelle ist bereits mit einem anderen Konto verknüpft"
   },
   "storageSwitch": {
+    "stay": "Dieser Chat bleibt auf diesem PC.",
+    "signedIn": "Angemeldet. Der lokale Chat bleibt geöffnet.",
+    "invalidLogin": "Prüfe Benutzername und Passwort.",
+    "taken": "Benutzername bereits vergeben.",
+    "pending": "Zugriff noch nicht genehmigt.",
+    "badLogin": "3–64 Zeichen aus A–Z, Ziffern oder - _ .",
+    "passwordRequired": "Öffne „Server“ im Speichermenü, um dein Passwort zu ändern.",
+    "shareModels": "Serverzugriff auf Modelle dieses PCs erlauben",
+    "shareHelp": "Für {{account}} auf {{server}}. Der Server sieht die Modellliste und kann den Chatkontext an diese Modelle senden, solange Chatter läuft. Schlüssel bleiben auf dem PC.",
     "title": "Speicherort",
     "local": "Dieser PC",
     "server": "Server",

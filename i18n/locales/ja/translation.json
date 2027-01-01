@@ -176,6 +176,8 @@
     "buttons": {
       "cancel": "❌ キャンセル"
     },
+    "sourcePc": "PC",
+    "sourceServer": "サーバー",
     "freeBadge": "[無料]"
   },
   "context": {

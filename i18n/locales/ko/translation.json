@@ -176,6 +176,8 @@
     "buttons": {
       "cancel": "❌ 취소"
     },
+    "sourcePc": "PC",
+    "sourceServer": "서버",
     "freeBadge": "[무료]"
   },
   "context": {

@@ -27,6 +27,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [usingCachedUser, setUsingCachedUser] = useState(false);
 
+  useEffect(() => {
+    if (!initialized || !user?.id || user.must_change_password || !window.electronAPI.localAvailable) return;
+    const sync = () => api.syncModelLink();
+    sync();
+    const renew = window.electronAPI.onModelLinkExpired(sync);
+    const reconnect = api.onWebSocketConnect(sync);
+    window.addEventListener('online', sync);
+    return () => {
+      renew();
+      reconnect();
+      window.removeEventListener('online', sync);
+    };
+  }, [initialized, user?.id, user?.instance_id, user?.must_change_password]);
+
   const clearSession = useCallback(() => {
     api.closeWebSocket();
     api.logout();

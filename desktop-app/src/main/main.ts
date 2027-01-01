@@ -4493,7 +4493,7 @@ function ensureLocalBackend() {
         trustedServerOrigin = null;
         mainWindow?.reload();
       }
-    }, localServices);
+    }, localServices, () => mainWindow?.webContents.send('local:model-link-expired'));
     void localBackend.catch(() => { localBackend = undefined; });
   }
   return localBackend;
@@ -4524,6 +4524,55 @@ function registerLocalSession() {
       if (action === 'remove' && await (await ensureLocalBackend()).modelInUse(id)) throw Error('speech_model_in_use');
       await runtime.unload(id);
     });
+  });
+  // Authenticate a second workspace without giving the local renderer network
+  // access to the remote origin or replacing the active worker's credentials.
+  let pendingServer: { apiBase: string; key: string } | undefined;
+  const authActions = new Set(['login', 'register', 'forgot-password', 'verify-reset-code', 'reset-password']);
+  ipcMain.handle('local:server-auth', async (event, server: string, key: string, action: string, body?: string) => {
+    assertLocalSender(event);
+    if (!localActive || switchingLocal || event.senderFrame !== mainWindow?.webContents.mainFrame)
+      throw Error('untrusted_local_session');
+    const { apiBase, origin } = normalizeServerUrl(server);
+    const url = new URL(apiBase);
+    if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
+      throw Error('invalid_server_url');
+    if (action === 'validate') {
+      pendingServer = undefined;
+      await validateServerKey(apiBase, key);
+      pendingServer = { apiBase, key };
+      return { status: 200, data: { apiBase } };
+    }
+    const target = pendingServer;
+    if (!target || target.apiBase !== apiBase || target.key !== key || !authActions.has(action) || typeof body !== 'string')
+      throw Error('invalid_connection_link');
+    const response = await fetch(apiBase + '/api/v1/auth/' + action, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), body,
+      headers: { 'X-Chatter-Server-Key': key, 'Content-Type': 'application/json' },
+    });
+    const data = await response.json();
+    if (!localActive || switchingLocal || target !== pendingServer) throw Error('invalid_local_switch');
+    if (response.ok && (action === 'login' || action === 'register')) {
+      if (!data?.user?.id || !data.access_token || !data.refresh_token) throw Error('invalid_server_response');
+      saveTrustedServerOrigin(origin);
+      pendingServer = undefined;
+    }
+    return { status: response.status, data };
+  });
+  ipcMain.handle('local:model-link', async (event, session: import('./model-link').LinkSession | null) => {
+    assertLocalSender(event);
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame) throw Error('untrusted_local_session');
+    if (!session) return (await localBackend)?.link.connect(null);
+    const { apiBase, origin } = normalizeServerUrl(session.url);
+    // When the local workspace is active, the server remains the one approved
+    // by the user. Do not widen renderer CSP or let IPC target other origins.
+    const url = new URL(apiBase);
+    if ((url.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) ||
+        origin !== savedServerOrigin() || (!localActive && origin !== trustedServerOrigin) ||
+        typeof session.share !== 'boolean' || !Number.isSafeInteger(session.user) || session.user < 1 ||
+        ![session.key, session.access, session.instance].every(value => typeof value === 'string' && value) ||
+        typeof session.refresh !== 'string') throw Error('untrusted_model_link');
+    return (await ensureLocalBackend()).link.connect({ ...session, url: apiBase });
   });
   ipcMain.handle('local:prepare', async event => {
     assertLocalSender(event);
@@ -4573,13 +4622,15 @@ function getTrustedServerPath(): string {
   return path.join(app.getPath('userData'), 'trusted-server.json');
 }
 
-function loadTrustedServerOrigin(): void {
+function savedServerOrigin(): string | null {
   try {
     const parsed = JSON.parse(fs.readFileSync(getTrustedServerPath(), 'utf8')) as TrustedServer;
-    trustedServerOrigin = normalizeServerUrl(parsed.origin).origin;
-  } catch {
-    trustedServerOrigin = null;
-  }
+    return normalizeServerUrl(parsed.origin).origin;
+  } catch { return null; }
+}
+
+function loadTrustedServerOrigin(): void {
+  trustedServerOrigin = savedServerOrigin();
 }
 
 function saveTrustedServerOrigin(origin: string): void {
@@ -4656,6 +4707,18 @@ function setupContentSecurityPolicy(): void {
   });
 }
 
+async function validateServerKey(apiBase: string, rawKey: unknown) {
+  if (typeof rawKey !== 'string' || !rawKey.trim() || rawKey.length > 4096) {
+    throw new Error('invalid_server_access_key');
+  }
+
+  const response = await fetch(`${apiBase}/api/v1/server-access/validate`, {
+    redirect: 'error', headers: { 'X-Chatter-Server-Key': rawKey.trim() },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error('invalid_server_access_key');
+}
+
 ipcMain.handle('security:authorize-server', async (event, rawServer: unknown, rawKey: unknown, forceValidation = false) => {
   assertTrustedIpcSender(event);
   if (localActive || switchingLocal) throw Error('local_session_active');
@@ -4663,15 +4726,7 @@ ipcMain.handle('security:authorize-server', async (event, rawServer: unknown, ra
   if (!forceValidation && origin === trustedServerOrigin) {
     return { apiBase, reloadRequired: false };
   }
-  if (typeof rawKey !== 'string' || !rawKey.trim() || rawKey.length > 4096) {
-    throw new Error('invalid_server_access_key');
-  }
-
-  const response = await fetch(`${apiBase}/api/v1/server-access/validate`, {
-    headers: { 'X-Chatter-Server-Key': rawKey.trim() },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new Error('invalid_server_access_key');
+  await validateServerKey(apiBase, rawKey);
 
   if (localActive || switchingLocal) throw Error('local_session_active');
   const reloadRequired = origin !== trustedServerOrigin;

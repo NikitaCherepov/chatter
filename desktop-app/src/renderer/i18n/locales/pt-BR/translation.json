@@ -3791,6 +3791,15 @@
     "claimed": "Esta origem já está vinculada a outra conta"
   },
   "storageSwitch": {
+    "stay": "A conversa fica neste PC.",
+    "signedIn": "Login realizado. A conversa local continua aberta.",
+    "invalidLogin": "Confira o usuário e a senha.",
+    "taken": "Usuário já existe.",
+    "pending": "Acesso aguardando aprovação.",
+    "badLogin": "Use de 3 a 64 letras A–Z, números ou - _ .",
+    "passwordRequired": "Abra Servidor no menu de armazenamento para alterar a senha.",
+    "shareModels": "Permitir que o servidor use modelos deste PC",
+    "shareHelp": "Para {{account}} em {{server}}. O servidor verá os modelos e poderá enviar o contexto do chat a eles enquanto o Chatter estiver aberto. As chaves ficam no PC.",
     "title": "Armazenamento",
     "local": "Este PC",
     "server": "Servidor",
