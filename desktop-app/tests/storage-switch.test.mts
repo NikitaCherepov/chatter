@@ -101,8 +101,7 @@ test('the background model connection follows the signed-in server, even on the 
   storage.setItem('chatter_tokens', JSON.stringify({ access_token: 'server' }));
   storage.setItem('chatter_user', JSON.stringify({ id: 1, instance_id }));
   const server = load(false);
-  assert.equal(server.serverModelLink().session.share, false);
-  storage.setItem(server.serverModelLink().preference, '1');
+  assert.equal(server.serverModelLink().session.share, true);
   const local = load(true);
   await local.ensureServerSecurityPolicy();
   storage.setItem('chatter_user', JSON.stringify({ id: 1, instance_id: 'other' }));
@@ -111,7 +110,7 @@ test('the background model connection follows the signed-in server, even on the 
   const remote = load(false);
   assert.equal(remote.serverModelLink().session.share, true);
   storage.setItem('chatter_user', JSON.stringify({ id: 2, instance_id }));
-  assert.equal(remote.serverModelLink().session.share, false);
+  assert.equal(remote.serverModelLink().session.user, 2);
   remote.logout();
   assert.equal(remote.serverModelLink(), null);
 });

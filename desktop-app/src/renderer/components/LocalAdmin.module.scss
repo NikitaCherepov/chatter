@@ -35,7 +35,7 @@
       border-bottom: 2px solid transparent;
       cursor: pointer;
       padding: 6px 0 10px;
-      &:last-child { margin-left: auto; font-size: .94em; }
+      &:not([aria-pressed]) { margin-left: auto; font-size: .94em; }
       &:hover, &[aria-pressed=true] { color: var(--accent); }
       &[aria-pressed=true] { border-color: currentColor; }
     }

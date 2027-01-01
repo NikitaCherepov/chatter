@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { ApiError, apiFetch } from '../lib/api';
+import { useApi } from '../lib/api-context';
+import { ApiError, type JsonFetch } from '../lib/api';
 import { editLocalModel, groupLocalModels, type LocalModelSettings, type LocalModel } from '../lib/local-models';
 import type { ChatGptConnection } from './ChatGptSettings';
 import { Icon } from './Icon';
@@ -17,7 +18,7 @@ const panel = '/api/v1/admin/panel/';
 type View = { page: 'connections' | 'assignments' } | { page: 'add'; provider?: Provider }
   | { page: 'edit'; provider: Provider; model?: LocalModel };
 type KeyInfo = { id: number; name: string; key_prefix: string };
-async function load(signal: AbortSignal) {
+async function load(apiFetch: JsonFetch, signal: AbortSignal) {
   const [settings, { connections }, keys] = await Promise.all([
     apiFetch<LocalModelSettings>(panel + 'model-settings', { signal }),
     apiFetch<{ connections: ChatGptConnection[] }>(panel + 'chatgpt/connections', { signal }),
@@ -36,6 +37,7 @@ function providerName(baseUrl: string) {
 
 function CatalogCheck({ provider }: { provider: Provider }) {
   const { t } = useTranslation();
+  const { apiFetch } = useApi();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string }>();
   async function check() {
@@ -61,8 +63,10 @@ function CatalogCheck({ provider }: { provider: Provider }) {
   </div>;
 }
 
-export default function LocalAdmin({ onModels }: { onModels: () => void }) {
+export default function LocalAdmin({ onModels, children }: { onModels: () => void; children?: React.ReactNode }) {
   const { t } = useTranslation();
+  const { apiFetch } = useApi();
+  const fullPanel = !!window.electronAPI.localSession;
   const [view, setView] = useState<View>({ page: 'connections' });
   const [data, setData] = useState<Awaited<ReturnType<typeof load>>>();
   const [error, setError] = useState('');
@@ -79,10 +83,10 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
   const [target, advanced] = useState<PanelTarget | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal).then(result => { if (!controller.signal.aborted) setData(result); })
+    void load(apiFetch, controller.signal).then(result => { if (!controller.signal.aborted) setData(result); })
       .catch(() => { if (!controller.signal.aborted) setError('loadFailed'); });
     return () => controller.abort();
-  }, [reload]);
+  }, [apiFetch, reload]);
   useEffect(() => { root.current?.scrollTo(0, 0); }, [view, error]);
 
   async function update(action: () => Promise<LocalModelSettings | void>) {
@@ -102,7 +106,7 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
 
   const failure = error && <div role="alert" className={s.manager__error}>{t('modelManager.' + error)}
     <Button onClick={reloadData}>{t('modelManager.reload')}</Button></div>;
-  if (!data) return <div className={controls.panel}>{failure || t('common.loading')}</div>;
+  if (!data) return <div className={controls.panel}>{failure || t('common.loading')}{children}</div>;
   const { settings, connections, keys } = data;
   const save = (next: LocalModelSettings, forgetKeyId?: number | null) => void update(() => apiFetch<LocalModelSettings>(panel + 'model-settings', {
     method: 'PUT', body: JSON.stringify({ ...next, expectedSettings: settings, forgetKeyId }),
@@ -129,10 +133,10 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
 
   return <div className={controls.panel} ref={root}>
     <div className={s.manager}>
-      {target && <LocalAdminPanel target={target} close={() => { advanced(null); reloadData(); }} />}
+      {fullPanel && target && <LocalAdminPanel target={target} close={() => { advanced(null); reloadData(); }} />}
       {failure}
       {view.page === 'add' ? <LocalModelSetup add={groups.some(g => g.models.length)} existing={view.provider}
-        onCancel={reloadData} onDone={reloadData} onAdvanced={() => advanced('models')} /> :
+        onCancel={reloadData} onDone={reloadData} onAdvanced={fullPanel ? () => advanced('models') : undefined} /> :
         view.page === 'edit' ? <LocalModelEditor settings={settings} connection={view.provider} model={view.model}
           account={connections.find(a => a.id === view.provider.chatGptConnectionId)} busy={busy}
           onBack={home} onSave={save} onReload={reloadData} onAccount={name => void update(() =>
@@ -147,7 +151,7 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
         <div className={s.manager__tabs}>
           {(['connections', 'assignments'] as const).map(page => <button key={page} type="button" disabled={busy}
             aria-pressed={page === view.page} onClick={() => { setError(''); setView({ page }); }}>{t('modelManager.' + page)}</button>)}
-          <button type="button" disabled={busy} onClick={() => advanced('models')}>{t('modelManager.panel')}<Icon name="external" size={14} /></button>
+          {fullPanel && <button type="button" disabled={busy} onClick={() => advanced('models')}>{t('modelManager.panel')}<Icon name="external" size={14} /></button>}
         </div>
         {assignments ? <LocalAssignments settings={settings} providers={providers}
           onSave={save} busy={busy} onModels={onModels} /> : <>
@@ -196,6 +200,7 @@ export default function LocalAdmin({ onModels }: { onModels: () => void }) {
           </section>)}
         </>}
       </>}
+      {view.page === 'connections' && children}
     </div>
   </div>;
 }

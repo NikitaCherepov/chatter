@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import * as api from '../lib/api';
+import { useApi } from '../lib/api-context';
+import { ApiError, getApiErrorMessage } from '../lib/api';
 import { ChatGptSettings, type ChatGptConnection } from './ChatGptSettings';
 import { Icon } from './Icon';
 import { Select } from './Select';
@@ -14,7 +15,7 @@ type Model = { id: string; name: string; vision?: boolean; added?: boolean };
 type Catalog = { models: Model[]; manualOnly: boolean; configured: boolean; remaining: number };
 type Props = {
   onDone: () => void;
-  onAdvanced: () => void;
+  onAdvanced?: () => void;
   onCancel?: () => void;
   add?: boolean;
   existing?: { baseUrl: string; apiKeyId?: number | null; chatGptConnectionId?: number | null; name?: string };
@@ -26,12 +27,12 @@ const choices = [
 
 export function setupErrorMessage(reason: unknown, t: TFunction): string {
   const fallback = t('localModelSetup.failed');
-  if (!(reason instanceof api.ApiError)) return fallback;
+  if (!(reason instanceof ApiError)) return fallback;
   if (reason.code.startsWith('setup_')) return t('localModelSetup.' + reason.code.slice(6), {
     defaultValue: fallback, status: reason.body.status,
   });
   if (reason.code.startsWith('chatgpt_')) return t('chatgpt.errors.' + reason.code, { defaultValue: fallback });
-  return api.getApiErrorMessage(reason, reason.code.includes(' ') ? reason.code : fallback);
+  return getApiErrorMessage(reason, reason.code.includes(' ') ? reason.code : fallback);
 }
 
 function ModelChecklist({ models, selected, onChange, limit, disabled }: {
@@ -77,6 +78,7 @@ function ModelChecklist({ models, selected, onChange, limit, disabled }: {
 }
 
 export default function LocalModelSetup({ onDone, onAdvanced, onCancel, add, existing }: Props) {
+  const api = useApi();
   const { t } = useTranslation();
   const label = (key: string) => t('localModelSetup.' + key);
   const [source, setSource] = useState<Source | null>(null);
@@ -214,7 +216,7 @@ export default function LocalModelSetup({ onDone, onAdvanced, onCancel, add, exi
     </button>)}
     <div className={s.setup__actions}>
       <Button onClick={onCancel ?? onDone}>{add || onCancel ? t('common.back') : label('later')}</Button>
-      <Button onClick={onAdvanced}>{label('advanced')}</Button>
+      {onAdvanced && <Button onClick={onAdvanced}>{label('advanced')}</Button>}
     </div>
   </div>;
 

@@ -75,13 +75,11 @@ export function serverModelLink() {
         !profile.instance_id || profile.must_change_password) return null;
     const instance = instanceKey(connection, profile.instance_id);
     if (!instance.startsWith('server:')) return null;
-    const preference = 'chatter_share_models:' + accountScope(profile.id, instance);
     return {
-      preference, name: profile.username || profile.name || String(profile.id),
       session: {
         url: connection.apiBase, key: connection.key, access: tokens.access_token,
         refresh: tokens.refresh_token || '', instance: profile.instance_id, user: profile.id,
-        share: localStorage.getItem(preference) === '1',
+        share: true,
       },
     };
   } catch { return null; }
@@ -501,6 +499,8 @@ export async function apiFetch<T>(path: string, options: ApiRequestInit = {}, sc
   const request = apiFetchResponse(path, options, scopeCurrent).then(response => response.json());
   return options.body != null ? trackDesktopOperation(request) : request;
 }
+
+export type JsonFetch = <T>(path: string, options?: { method?: string; body?: string; signal?: AbortSignal }) => Promise<T>;
 
 export class ApiError extends Error {
   constructor(
@@ -3154,10 +3154,9 @@ export async function getModels(includeLinked = false): Promise<{ models: ModelC
   return catalog;
 }
 
-export async function setPreferredModel(modelId: string | null): Promise<{ ok: boolean; preferred_model: string | null }> {
-  return apiFetch('/api/v1/user/preferred-model', {
+export async function setPreferredModel(modelId: string | null, request: JsonFetch = apiFetch): Promise<{ ok: boolean; preferred_model: string | null }> {
+  return request('/api/v1/user/preferred-model', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model_id: modelId }),
   });
 }

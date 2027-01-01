@@ -96,7 +96,7 @@ declare global {
       onInteractiveStatus: (callback: (status: InteractiveStatus) => void) => () => void;
       onTextContextMenu: (callback: (menu: { x: number; y: number; items: { action: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'; enabled: boolean; separator?: boolean }[] }) => void) => () => void;
       textContextMenuAction: (action: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll') => Promise<void>;
-      connectChatGpt: (input: { apiBase: string; accessToken: string; serverKey: string; connectionId?: number }) => Promise<{ id: number; name: string; email: string }>;
+      connectChatGpt: (input: { apiBase: string; accessToken: string; serverKey: string; connectionId?: number } | { local: true; connectionId?: number }) => Promise<{ id: number; name: string; email: string }>;
       localMcpManage: (payload:unknown)=>Promise<any>;
       skills: {
         choose(folder: boolean): Promise<SkillPackage | null>;
@@ -128,6 +128,7 @@ declare global {
       recoverStorage: (base: string, target: string, mcp: boolean) => Promise<number>;
       switchLocal: (enabled: boolean) => Promise<void>;
       localSession?: () => Promise<import('./api').ServerConnection & { tokens: Parameters<typeof import('./api').saveTokens>[0] }>;
+      manageLocalModels: (method: string, route: string, body?: string) => Promise<{ status: number; data: any }>;
       serverAuth: (server: string, key: string, action: string, body?: string) => Promise<{ status: number; data: Record<string, unknown> }>;
       authorizeServer: (server: string, key: string, forceValidation?: boolean) => Promise<{ apiBase: string; reloadRequired: boolean }>;
       clearTrustedServer: () => Promise<{ reloadRequired: boolean }>;

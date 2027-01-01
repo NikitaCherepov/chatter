@@ -196,7 +196,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('text-menu:open', listener);
   },
   textContextMenuAction: (action: TextMenuAction) => ipcRenderer.invoke('text-menu:action', action),
-  connectChatGpt: (input: { apiBase: string; accessToken: string; serverKey: string; connectionId?: number }) => ipcRenderer.invoke('chatgpt:connect', input),
+  connectChatGpt: (input: { apiBase: string; accessToken: string; serverKey: string; connectionId?: number } | { local: true; connectionId?: number }) => ipcRenderer.invoke('chatgpt:connect', input),
   localMcpManage: (payload:unknown)=>ipcRenderer.invoke('mcp:manage',payload),
   skills: {
     choose: (folder: boolean) => ipcRenderer.invoke('skills:choose', folder),
@@ -234,6 +234,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('window:capture-page-region', bounds),
 
   localAvailable: process.argv.includes('--chatter-local-available'),
+  manageLocalModels: (method: string, route: string, body?: string) => ipcRenderer.invoke('local:manage-models', method, route, body),
   serverAuth: (server: string, key: string, action: string, body?: string) =>
     ipcRenderer.invoke('local:server-auth', server, key, action, body),
   connectModels: (session: import('./model-link').LinkSession | null) => ipcRenderer.invoke('local:model-link', session),

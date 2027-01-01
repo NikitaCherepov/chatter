@@ -1,4 +1,3 @@
-import { ModelSharing } from './ModelSharing';
 import { StorageRecovery } from './StorageRecovery';
 import { accountScope } from '../lib/storage-identity';
 import { Button as SetupButton } from './UiPrimitives';
@@ -28,6 +27,7 @@ import { diffLines } from 'diff';
 import { toast } from 'sonner';
 import { useAuth } from '../lib/auth';
 import * as api from '../lib/api';
+import { activeApi, ApiContext, localApi } from '../lib/api-context';
 import { PromptCatalog, PromptSelection } from './PromptCatalog';
 import promptStyles from './PromptCatalog.module.scss';
 import { getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, setTtsSettings, supportsParallelSpeech, ttsPreview, getVoicesForModel, fetchRemoteTtsProviders, fetchLocalTtsModels } from '../lib/tts';
@@ -137,7 +137,7 @@ const sectionPreloads: Partial<Record<Section, () => void>> = {
   restrictions: RestrictionsSettings.preload,
   agents: SubagentModelSettings.preload,
   models: ModelGenerationSettings.preload,
-  admin: window.electronAPI?.localSession ? LocalAdmin.preload : ChatGptSettings.preload,
+  admin: window.electronAPI?.localAvailable ? LocalAdmin.preload : ChatGptSettings.preload,
   learning: LearningSettings.preload,
   about: AboutSettings.preload,
   voice: DictationSettings.preload,
@@ -251,9 +251,10 @@ export function SettingsModal({
   const { user, setUser } = useAuth();
   const queryClient = useQueryClient();
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
+  const canOpenAdmin = isAdmin || !!window.electronAPI?.localAvailable;
   const { t, i18n } = useTranslation();
   const [section, setSection] = useState<Section>(initialAppearanceDraft ? (initialAppearanceDraft.wallpaper ? 'wallpapers' : initialAppearanceDraft.shell ? 'shells' : 'themes')
-    : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
+    : initialSection === 'admin' && !canOpenAdmin ? 'account' : initialSection ?? 'account');
   const [importedProfile, setImportedProfile] = useState<AppearanceProfile>();
   const profileDraft = importedProfile ?? initialAppearanceDraft;
   const openImportedProfile = (profile: AppearanceProfile) => {
@@ -273,10 +274,10 @@ export function SettingsModal({
   useEffect(() => { appScopeRef.current = appScope; return () => { appScopeRef.current = null; }; }, [appScope]);
   useEffect(() => {
     if (initialAppearanceDraft) return;
-    if (!initialSection || initialSection === 'admin' && !isAdmin) return;
+    if (!initialSection || initialSection === 'admin' && !canOpenAdmin) return;
     setImportedProfile(undefined);
     setSection(initialSection); selectTarget(initialTarget);
-  }, [initialAppearanceDraft, initialSection, initialTarget, isAdmin]);
+  }, [initialAppearanceDraft, initialSection, initialTarget, canOpenAdmin]);
 
   // Account
   const [nameValue, setNameValue] = useState('');
@@ -1850,7 +1851,7 @@ export function SettingsModal({
   const selectedCharacterCard = customPrompts.find(prompt => prompt.id === selectedPromptId)?.character_card;
 
   return (
-    <SettingsFrame section={section} isAdmin={isAdmin} onClose={onClose} onSelect={selectSettingsSection}
+    <SettingsFrame section={section} isAdmin={canOpenAdmin} onClose={onClose} onSelect={selectSettingsSection}
       caption={'v' + (window.electronAPI?.appVersion || '')} preloads={sectionPreloads} panelRef={panelRef}
       searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))}
       assistant={<SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
@@ -2686,7 +2687,6 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.models.title')}</div>
               {isAdmin && window.electronAPI?.localSession && <SetupButton className={s.panelTitle}
                 onClick={() => selectSettingsSection('admin')}>{t('modelManager.link')} →</SetupButton>}
-              <ModelSharing />
               <div className={s.modelDefaults}><AccountModelControls catalog={modelCatalog} /></div>
               <p className={agentsStyles.intro}>{t('settings.models.help')}</p>
               <ModelGenerationSettings models={modelsCatalog} settings={modelSettingsMap} loading={modelsLoading} savingId={modelsSavingId}
@@ -2894,8 +2894,14 @@ export function SettingsModal({
             </div>
           )}
 
-          {section === 'admin' && isAdmin && (
-            window.electronAPI?.localSession ? <LocalAdmin key={appScope} onModels={() => selectSettingsSection('models')} /> :
+          {section === 'admin' && canOpenAdmin && (
+            window.electronAPI?.localAvailable ? <ApiContext.Provider value={localApi}>
+              <LocalAdmin key={appScope} onModels={() => selectSettingsSection('models')}>
+                {!window.electronAPI.localSession && isAdmin && <ApiContext.Provider value={activeApi}>
+                  <ChatGptSettings />
+                </ApiContext.Provider>}
+              </LocalAdmin>
+            </ApiContext.Provider> :
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.admin')}</div>
               <ChatGptSettings />

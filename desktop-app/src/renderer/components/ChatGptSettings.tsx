@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import * as api from '../lib/api';
+import { useApi } from '../lib/api-context';
 import s from './SettingsModal.module.scss';
 export type ChatGptConnection = { id: number; name: string; email: string; shared?: boolean; canAssignAuto?: boolean };
 export function ChatGptSettings({ onConnectionsChange, reconnectId, onReconnected }: {
   onConnectionsChange?: (connections: ChatGptConnection[]) => void; reconnectId?: number; onReconnected?: () => void;
 }) {
   const { t } = useTranslation();
+  const api = useApi();
   const [connections, setConnections] = useState<ChatGptConnection[]>([]);
   const [busy, setBusy] = useState(false);
   const load = async () => {
@@ -15,14 +16,13 @@ export function ChatGptSettings({ onConnectionsChange, reconnectId, onReconnecte
     setConnections(value.connections);
     onConnectionsChange?.(value.connections);
   };
-  useEffect(() => { if (!reconnectId) void load().catch(() => toast.error(t('chatgpt.failed'))); }, [reconnectId]);
+  useEffect(() => { if (!reconnectId) void load().catch(() => toast.error(t('chatgpt.failed'))); }, [reconnectId, api]);
   const connect = async (connectionId?: number) => {
-    const connection = api.loadServerConnection();
-    const tokens = api.loadTokens();
-    if (!connection || !tokens) { toast.error(t('chatgpt.serverRequired')); return; }
     setBusy(true);
     try {
-      await window.electronAPI.connectChatGpt({ apiBase: api.API_BASE, accessToken: tokens.access_token, serverKey: connection.key, connectionId });
+      const request = api.connectChatGpt(connectionId);
+      if (!request) { toast.error(t('chatgpt.serverRequired')); return; }
+      await request;
       if (reconnectId) onReconnected?.();
       else await load();
       toast.success(t('chatgpt.connected'));

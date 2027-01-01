@@ -4525,6 +4525,30 @@ function registerLocalSession() {
       await runtime.unload(id);
     });
   });
+  // The main chat window can manage PC models while signed into a remote
+  // workspace. Keep owner credentials and the destination in the main process.
+  ipcMain.handle('local:manage-models', async (event, method: string, route: string, body?: string) => {
+    assertLocalSender(event);
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame || switchingLocal ||
+        (body !== undefined && typeof body !== 'string')) throw Error('untrusted_local_session');
+    const allowed = [
+      'GET /api/v1/admin/panel/model-settings', 'PUT /api/v1/admin/panel/model-settings',
+      'GET /api/v1/admin/panel/api-keys', 'GET /api/v1/admin/panel/chatgpt/connections',
+      'GET /api/v1/admin/chatgpt/connections',
+      'POST /api/v1/admin/panel/setup/list', 'POST /api/v1/admin/panel/setup/apply',
+      'PUT /api/v1/user/preferred-model',
+    ];
+    if (typeof route !== 'string' || typeof method !== 'string' || !allowed.includes(method + ' ' + route) &&
+        !/^(PATCH|DELETE) \/api\/v1\/admin\/panel\/chatgpt\/connections\/[1-9]\d*$/.test(method + ' ' + route))
+      throw Error('invalid_local_model_request');
+    const { apiBase, key, tokens } = await (await ensureLocalBackend()).session();
+    const response = await fetch(apiBase + route, {
+      method, body, redirect: 'error', signal: AbortSignal.timeout(90000),
+      headers: { 'X-Chatter-Server-Key': key, Authorization: 'Bearer ' + tokens.access_token, 'Content-Type': 'application/json' },
+    });
+    return { status: response.status, data: response.status === 204 ? null : await response.json() };
+  });
+
   // Authenticate a second workspace without giving the local renderer network
   // access to the remote origin or replacing the active worker's credentials.
   let pendingServer: { apiBase: string; key: string } | undefined;
@@ -4736,11 +4760,19 @@ ipcMain.handle('security:authorize-server', async (event, rawServer: unknown, ra
 });
 
 let chatGptSignInRunning = false;
-ipcMain.handle('chatgpt:connect', async (event, input: { apiBase: string; accessToken: string; serverKey: string; connectionId?: number }) => {
+ipcMain.handle('chatgpt:connect', async (event, input: { apiBase: string; accessToken: string; serverKey: string; connectionId?: number } | { local: true; connectionId?: number }) => {
   assertTrustedIpcSender(event);
+  let local = false;
+  if ('local' in input) {
+    local = true;
+    if (!localAvailable || switchingLocal || event.senderFrame !== mainWindow?.webContents.mainFrame)
+      throw Error('untrusted_local_session');
+    const { apiBase, key, tokens } = await (await ensureLocalBackend()).session();
+    input = { apiBase, serverKey: key, accessToken: tokens.access_token, connectionId: input.connectionId };
+  }
   const target = normalizeServerUrl(input?.apiBase);
   const url = new URL(target.apiBase);
-  if (target.origin !== trustedServerOrigin || (url.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) throw new Error('chatgpt_secure_trusted_server_required');
+  if ((!local && target.origin !== trustedServerOrigin) || (url.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) throw new Error('chatgpt_secure_trusted_server_required');
   if (typeof input.accessToken !== 'string' || !input.accessToken || input.accessToken.length > 16_384 || typeof input.serverKey !== 'string' || input.serverKey.length > 16_384) throw new Error('chatgpt_server_auth_required');
   if (input.connectionId !== undefined && (!Number.isSafeInteger(input.connectionId) || input.connectionId < 1)) throw new Error('chatgpt_bad_connection_id');
   if (chatGptSignInRunning) throw new Error('chatgpt_authorization_in_progress');
