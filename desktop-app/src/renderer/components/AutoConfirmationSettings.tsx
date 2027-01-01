@@ -131,7 +131,7 @@ export function AutoConfirmationSettings({ serverId }: { serverId?: number }) {
           <header className={layout.heading}>
             <h3 className={shared.panelTitle}>{t('autoConfirmation.title')}</h3>
           </header>
-          <LocalServiceSelect role="decision" fallback={!config.available &&
+          <LocalServiceSelect role="decision" decision={config.decision} fallback={!config.available &&
             <p className={layout.notice}>{t('autoConfirmation.unavailable')}</p>} />
           <section className={`${rows.group} ${s.commands}`} aria-labelledby={id + '-commands'}>
             <h3 id={id + '-commands'}>{t('autoConfirmation.commands')}</h3>

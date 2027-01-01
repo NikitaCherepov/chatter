@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS } from '../ws-clients.js';
 
-type Catalog = { instance: string; account: number; models: any[] };
+export const decisionId = 'service:decision';
+type Catalog = { decision?: string; instance: string; account: number; models: any[] };
 const levels = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'auto']);
 const stringList = (items: unknown) => Array.isArray(items) && items.every(item => typeof item === 'string');
 
@@ -28,10 +29,13 @@ function readCatalog(value: any): Catalog | undefined {
     models.push({ id, name, description, reasoning_levels, supported_params, supports_vision, supports_tools,
       is_free, intel_tier, price_tier, avg_tokens_per_second, context_length, max_output_tokens });
   }
-  return { instance: value.instance, account: value.account, models };
+  const decision = value.decision;
+  if (decision != null && (typeof decision !== 'string' || !decision.trim() || decision.length > 200)) return;
+  return { instance: value.instance, account: value.account, models, ...(decision && { decision }) };
 }
 type Emit = (data: any) => void;
 type Executor = {
+  decision?(userId: number): string | undefined;
   catalog(userId: number): any[];
   run(userId: number, id: string, request: any, signal: AbortSignal, emit: Emit): Promise<any>;
 };
@@ -105,7 +109,7 @@ class ModelLink {
   publish(share = this.share) {
     if (!share) for (const ac of this.running.values()) ac.abort();
     this.share = share;
-    const value = share ? readCatalog({ instance: this.instance, account: this.userId, models: executor.catalog(this.userId) }) ?? null : null;
+    const value = share ? readCatalog({ instance: this.instance, account: this.userId, decision: executor.decision?.(this.userId), models: executor.catalog(this.userId) }) ?? null : null;
     this.send({ type: 'catalog', value });
   }
 
@@ -121,7 +125,7 @@ class ModelLink {
       if (!this.valid()) return this.stop(4001);
       if (this.running.has(key)) throw Error();
       if (!this.share || msg.instance !== this.instance || msg.account !== this.userId ||
-        !executor.catalog(this.userId).some(model => model.id === msg.id)) {
+        !(msg.id === decisionId ? executor.decision?.(this.userId) : executor.catalog(this.userId).some(model => model.id === msg.id))) {
         this.send({ type: 'error', key, code: 'model_link_unavailable' });
         return;
       }
@@ -154,7 +158,7 @@ class ModelLink {
   async call(instance: string, account: number, id: string, request: any, signal: AbortSignal | undefined, emit: Emit) {
     if (signal?.aborted) throw cancelled();
     if (!this.valid() || this.socket.readyState !== WebSocket.OPEN || this.remote?.instance !== instance || this.remote.account !== account ||
-      !this.remote.models.some(m => m.id === id)) throw Error('model_link_unavailable');
+      !(id === decisionId ? this.remote.decision : this.remote.models.some(m => m.id === id))) throw Error('model_link_unavailable');
     const key = randomUUID();
     return new Promise<any>((resolve, reject) => {
       const abort = () => {

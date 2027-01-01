@@ -63,12 +63,10 @@ export function LocalAssignments({ settings, providers, busy, onSave, onModels }
       })}
     </div>
     {!choices.length && <p>{t('modelManager.noAuto')}</p>}
-    {window.electronAPI.localSession && <>
-      <strong>{t('modelManager.services')}</strong>
-      <div className={s.manager__group}>
-        <LocalServiceSelect role="decision" disabled={busy} compact />
-        <LocalServiceSelect role="embeddings" disabled={busy} compact />
-      </div>
-    </>}
+    <strong>{t('modelManager.services')}</strong>
+    <div className={s.manager__group}>
+      <LocalServiceSelect role="decision" disabled={busy} compact />
+      {window.electronAPI.localSession && <LocalServiceSelect role="embeddings" disabled={busy} compact />}
+    </div>
   </>;
 }

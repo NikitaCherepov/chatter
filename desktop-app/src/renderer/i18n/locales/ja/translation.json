@@ -3790,6 +3790,12 @@
     "error": "データを復元できませんでした。アドレスを確認して再試行してください。",
     "claimed": "この復元元は別のアカウントにリンクされています"
   },
+  "modelManager": {
+    "personalDecision": "個人用の Decision モデル",
+    "decisionDefault": "デフォルト",
+    "decisionOffline": "未接続",
+    "decisionScope": "直感、自動確認、テーマに使用します。接続が切れるとデフォルトのモデルを使用します。"
+  },
   "storageSwitch": {
     "stay": "このチャットはこのPCに残ります。",
     "signedIn": "ログインしました。ローカルチャットを引き続き利用できます。",

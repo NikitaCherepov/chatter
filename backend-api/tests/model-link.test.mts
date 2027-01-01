@@ -101,3 +101,68 @@ test('bidirectional model link, permissions, cancellation, disconnect and reconn
     await new Promise<void>(resolve => wss.close(() => resolve()));
   }
 });
+
+test('Decision preferences follow the linked account, never relay twice and survive sharing changes', async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'chatter-decision-link-'));
+  process.env.API_DB_PATH = join(dir, 'test.sqlite');
+  process.env.ENCRYPTION_KEY = 'decision-link-test';
+  const { db } = await import('../src/db.js');
+  t.after(async () => { db.close(); await rm(dir, { recursive: true, force: true }); });
+  const { importModelKey } = await import('../src/services/model-settings.js');
+  const { decisionChoice, preferDecision, setDecisionSettings } = await import('../src/services/decision-settings.js');
+  const { runDecision } = await import('../src/services/decision-runner.js');
+  await import('../src/services/linked-models.js');
+  const local = randomUUID(), remote = randomUUID(), pc = 81, server = 82;
+  for (const id of [pc, server]) db.prepare("INSERT INTO users(id,name,status,is_admin) VALUES (?,?,'approved',1)").run(id, String(id));
+  setDecisionSettings({ enabled: true, apiKeyId: importModelKey('Fixture', 'test-secret') });
+  const ask = (userId: number) => runDecision({ userId, purpose: 'test', input: 'Hello',
+    questions: [{ id: 'greet', question: 'Is this a greeting?' }] });
+  let fail = false, calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (fail) throw Error('provider failed');
+    return Response.json({ answers: [{ name: 'greet', type: 'predicate', probability: 0.9 }], usage: { input_tokens: 4 } });
+  });
+  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0, path: '/ws' });
+  await once(wss, 'listening');
+  const address = wss.address();
+  assert.ok(address && typeof address !== 'string');
+  const token = issueModelTicket(server, () => true);
+  wss.on('connection', (ws, req) => acceptModelSocket(ws, req.headers.authorization!.slice(7), remote));
+  const share = (enabled: boolean) => configureModelLink({ type: 'model-link', url: 'http://127.0.0.1:' + address.port,
+    token, share: enabled }, pc, local);
+  try {
+    share(true);
+    await waitFor(() => !!decisionChoice(server).peer && !!decisionChoice(pc).peer);
+    const onPc = decisionChoice(server).peer!.id;
+    assert.equal(preferDecision(pc, onPc), false);
+    assert.equal(preferDecision(server, onPc), true);
+    assert.equal(decisionChoice(pc).preferred, null);
+    assert.equal(preferDecision(pc, decisionChoice(pc).peer!.id), true);
+    await ask(pc);
+    await ask(server);
+    fail = true;
+    await assert.rejects(ask(server), /model_link_failed/);
+    assert.equal(calls, 3);
+    fail = false;
+    share(false);
+    await waitFor(() => !decisionChoice(server).selected);
+    await ask(server);
+    share(true);
+    await waitFor(() => decisionChoice(server).selected?.id === onPc);
+    await ask(server);
+    assert.equal(preferDecision(server, null), true);
+    await ask(server);
+    assert.deepEqual(db.prepare('SELECT user_id, route FROM user_token_usage ORDER BY id').raw().all(), [
+      [server, 'decision:linked'], [pc, 'decision:linked'], [server, 'decision:test'],
+      [pc, 'decision:linked'], [server, 'decision:test'],
+    ]);
+  } finally {
+    configureModelLink({ type: 'model-link', url: null }, pc, local);
+    for (const ws of wss.clients) ws.terminate();
+    await new Promise<void>(resolve => wss.close(() => resolve()));
+  }
+});

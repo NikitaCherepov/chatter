@@ -3790,6 +3790,12 @@
     "error": "No se han podido restaurar los datos. Comprueba la dirección e inténtalo de nuevo.",
     "claimed": "Esta fuente ya está vinculada a otra cuenta"
   },
+  "modelManager": {
+    "personalDecision": "Modelo Decision personal",
+    "decisionDefault": "Predeterminado",
+    "decisionOffline": "Sin conexión",
+    "decisionScope": "Para la intuición, la confirmación automática y los temas. Sin conexión se usa el modelo predeterminado."
+  },
   "storageSwitch": {
     "stay": "Este chat se queda en este PC.",
     "signedIn": "Sesión iniciada. El chat local sigue abierto.",

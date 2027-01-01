@@ -3799,6 +3799,12 @@
     "error": "데이터를 복원하지 못했습니다. 주소를 확인하고 다시 시도하세요.",
     "claimed": "이미 다른 계정에 연결된 원본입니다"
   },
+  "modelManager": {
+    "personalDecision": "개인 Decision 모델",
+    "decisionDefault": "기본값",
+    "decisionOffline": "연결 끊김",
+    "decisionScope": "직관, 자동 확인 및 테마에 사용합니다. 연결이 끊기면 기본 모델을 사용합니다."
+  },
   "storageSwitch": {
     "stay": "이 채팅은 이 PC에 유지됩니다.",
     "signedIn": "로그인했습니다. 로컬 채팅은 그대로 열려 있습니다.",

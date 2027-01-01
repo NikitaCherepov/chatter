@@ -500,6 +500,12 @@ export async function apiFetch<T>(path: string, options: ApiRequestInit = {}, sc
   return options.body != null ? trackDesktopOperation(request) : request;
 }
 
+export type DecisionChoice = {
+  own?: string;
+  peer?: { id: string; model: string };
+  preferred: string | null;
+};
+
 export type JsonFetch = <T>(path: string, options?: { method?: string; body?: string; signal?: AbortSignal }) => Promise<T>;
 
 export class ApiError extends Error {

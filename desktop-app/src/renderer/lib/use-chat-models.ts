@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { AppearanceModels } from '../../main/appearance-shell-types';
@@ -20,6 +21,7 @@ function applyPreference(catalog: Catalog, change: api.ModelPreferenceChange): C
 // One catalogue, subscription and write lock per account. Each pane derives its own selection.
 export function useModelCatalog(scope: string, isPro: boolean, mounted: RefObject<boolean>) {
   const { t } = useTranslation();
+  const client = useQueryClient();
   const [data, setData] = useState<Catalog>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,14 +72,19 @@ export function useModelCatalog(scope: string, isPro: boolean, mounted: RefObjec
   }, []);
 
   useEffect(() => {
+    const refresh = () => {
+      void loadModelConfiguration();
+      for (const key of ['intuition', 'auto-confirmation'])
+        void client.invalidateQueries({ queryKey: [key, api.API_BASE] });
+    };
     void loadModelConfiguration();
-    const disconnect = api.onWebSocketConnect(loadModelConfiguration);
+    const disconnect = api.onWebSocketConnect(refresh);
     const unsubscribe = api.onModelCatalogUpdated(change => {
       if (change) update(change);
-      else void loadModelConfiguration();
+      else refresh();
     });
     return () => { version.current++; disconnect(); unsubscribe(); };
-  }, [loadModelConfiguration, update]);
+  }, [client, loadModelConfiguration, update]);
 
   const save = useCallback(async (chatId: number | null, field: keyof api.ChatModelPreferences, value?: string | null) => {
     if (pending.current.has(chatId) || !mounted.current) return;

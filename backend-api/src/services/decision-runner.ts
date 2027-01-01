@@ -1,5 +1,6 @@
 import { buildDecisionRequest, parseDecisionResponse, decisionUsage } from './decision-provider-adapter.js';
-import { decisionRuntimeSettings, type DecisionSettings } from './decision-settings.js';
+import { callLinked, decisionId } from './model-link.js';
+import { decisionChoice, decisionRuntimeSettings, type DecisionSettings } from './decision-settings.js';
 import { desktopModel } from './desktop-models.js';
 import { modelApiKey } from './model-settings.js';
 import { getUserById } from './chats.js';
@@ -13,28 +14,29 @@ export type DecisionResult = {
   inputTokens: number;
   outputTokens: number;
   elapsedMs: number;
+  linked?: boolean;
 };
 /** One typed inference, independent of chat history, tool execution and approval policy. */
 export async function runDecision(
   params: {
     userId?: number;
+    ownerId?: number;
     purpose: string;
     input: unknown;
     questions: DecisionQuestion[];
     signal?: AbortSignal;
   },
-  dependencies: { fetch?: typeof fetch; settings?: DecisionSettings } = {},
+  dependencies: { fetch?: typeof fetch; settings?: DecisionSettings; nativeOnly?: boolean } = {},
 ): Promise<DecisionResult> {
   const settings = decisionRuntimeSettings(dependencies.settings);
   const local = settings.source === 'local';
-  const secret = local ? '' : modelApiKey(settings.apiKeyId);
-  if (!settings.enabled || (!local && !secret)) throw new Error('decision_unavailable');
+  const owner = params.ownerId ?? params.userId;
   if (
-    !params.questions.length ||
+    !Array.isArray(params.questions) || !params.questions.length ||
     params.questions.length > 20 ||
-    new Set(params.questions.map((q) => q.id)).size !== params.questions.length ||
+    new Set(params.questions.map((q) => q?.id)).size !== params.questions.length ||
     params.questions.some(
-      (q) => !/^[a-z][a-z0-9_]{0,63}$/.test(q.id) || !q.question.trim() || q.question.length > 1000,
+      (q) => typeof q?.id !== 'string' || typeof q.question !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(q.id) || !q.question.trim() || q.question.length > 1000,
     )
   )
     throw new Error('decision_invalid_questions');
@@ -44,9 +46,38 @@ export async function runDecision(
     const user = getUserById(params.userId);
     if (!user || (user.status !== 'approved' && user.is_admin !== 1))
       throw new Error('user_not_approved');
+    if (owner !== undefined && !dependencies.nativeOnly && !dependencies.settings) {
+      const peer = decisionChoice(owner).selected;
+      if (peer) {
+        const { input, questions } = params;
+        const signal = AbortSignal.any([AbortSignal.timeout(32000), ...(params.signal ? [params.signal] : [])]);
+        try {
+          const result = await callLinked(owner, peer.instance, peer.account, decisionId,
+            { model: peer.model, input, questions }, signal, () => {});
+          signal.throwIfAborted();
+          const current = decisionChoice(owner).selected;
+          if (current?.id !== peer.id || current.model !== peer.model || result?.model !== peer.model ||
+              ![result.inputTokens, result.outputTokens, result.elapsedMs].every(n => Number.isSafeInteger(n) && n >= 0) ||
+              !Array.isArray(result.answers) || result.answers.length !== questions.length ||
+              questions.some((q, i) => {
+                const a = result.answers[i];
+                return a?.id !== q.id || !Number.isFinite(a.probability) || a.probability < 0 || a.probability > 1;
+              })) throw Error('decision_invalid_response');
+          const { inputTokens, outputTokens, elapsedMs } = result;
+          return { model: peer.model, inputTokens, outputTokens, elapsedMs, linked: true,
+            answers: questions.map(({ id }, i) => ({ id, probability: result.answers[i].probability })) };
+        } catch (error: any) {
+          signal.throwIfAborted();
+          // Only an explicit rejection before execution permits a second provider.
+          if (error?.message !== 'model_link_unavailable') throw error;
+        }
+      }
+    }
     if (!checkQuota(user.id, user.is_admin === 1, getPlanLimits(user.plan).billing_mode).ok)
       throw new Error('quota_exceeded');
   }
+  const secret = local ? '' : modelApiKey(settings.apiKeyId);
+  if (!settings.enabled || (!local && !secret)) throw new Error('decision_unavailable');
   const signal = AbortSignal.any([
     AbortSignal.timeout(settings.timeoutMs),
     ...(params.signal ? [params.signal] : []),

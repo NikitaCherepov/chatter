@@ -18,6 +18,7 @@ export type IntuitionConfig = {
   settings: IntuitionSettings;
   revision: number;
   available: boolean;
+  decision?: import('./api').DecisionChoice;
   defaults: IntuitionQuestion[];
   inherited?: { historyMessages: number; questions: IntuitionQuestion[] };
   effective: { enabled: boolean; historyMessages: number; questions: IntuitionQuestion[] };

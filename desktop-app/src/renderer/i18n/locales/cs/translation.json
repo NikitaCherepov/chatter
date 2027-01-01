@@ -3799,6 +3799,12 @@
     "error": "Data se nepodařilo obnovit. Zkontrolujte adresu a zkuste to znovu.",
     "claimed": "Tento zdroj je již propojen s jiným účtem"
   },
+  "modelManager": {
+    "personalDecision": "Osobní volba modelu Decision",
+    "decisionDefault": "Výchozí",
+    "decisionOffline": "Odpojeno",
+    "decisionScope": "Pro intuici, automatické potvrzování a motivy. Při ztrátě spojení se použije výchozí model."
+  },
   "storageSwitch": {
     "stay": "Chat zůstane na tomto počítači.",
     "signedIn": "Přihlášeno. Místní chat zůstává otevřený.",

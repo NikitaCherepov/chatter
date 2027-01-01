@@ -4,7 +4,9 @@ import { useIsMutating, useMutation, useMutationState, useQuery, useQueryClient 
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { ModelPackageAction } from '../../main/model-packages';
-import { apiFetch, API_BASE } from '../lib/api';
+import { useApi } from '../lib/api-context';
+import { Select } from './Select';
+import { apiFetch, API_BASE, type DecisionChoice } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useInvalidateMemory } from '../lib/memory-queries';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -18,27 +20,64 @@ const packages = {
   embeddings: { id: 'e5-small', name: 'Multilingual E5 Small', path: 'vector-memory' },
 } as const;
 type Role = keyof typeof packages;
-type Props = { role: Role; compact?: boolean; disabled?: boolean; fallback?: ReactNode };
+type Props = { decision?: DecisionChoice; role: Role; compact?: boolean; disabled?: boolean; fallback?: ReactNode };
 type Service = { enabled?: boolean; source?: string; provider: string; model: string; hasApiKey: boolean };
 type Collection = { collectionName: string; status: string; provider: string; model: string; baseUrl: string; apiKeyId: number | null };
 const statusKey = ['local-model-packages', 'status'] as const;
 const actionKey = ['local-model-packages', 'action'] as const;
 
-export function LocalServiceSelect({ fallback, ...props }: Props) {
+export function LocalServiceSelect({ fallback, decision, ...props }: Props) {
   const { user } = useAuth();
-  if (!window.electronAPI?.localSession || !window.electronAPI.localModelPackageStatus ||
-      !(user?.is_admin === 1 || user?.role === 'admin')) return <>{fallback}</>;
-  return <ServiceField {...props} />;
+  const pc = window.electronAPI?.localSession;
+  const manage = typeof window.electronAPI?.localModelPackageStatus === 'function' &&
+    (pc ? user?.is_admin === 1 || user?.role === 'admin' : props.compact && props.role === 'decision');
+  return <>
+    {decision && (decision.peer || decision.preferred) && <DecisionPreference choice={decision} />}
+    {manage ? <ServiceField decision={decision} {...props} /> : fallback}
+  </>;
 }
 
-function ServiceField({ role, compact, disabled }: Props) {
+function DecisionPreference({ choice }: { choice: DecisionChoice }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const { own, preferred, peer } = choice;
+  const pc = !!window.electronAPI?.localSession;
+  const here = t(pc ? 'storageSwitch.local' : 'storageSwitch.server');
+  const there = t(pc ? 'storageSwitch.server' : 'storageSwitch.local');
+  const offline = preferred && preferred !== peer?.id;
+  const options: SelectOption[] = [{ value: '', label: t('modelManager.decisionDefault') + ' · ' + here + (own ? ' · ' + own : '') }];
+  if (offline) options.push({ value: preferred, disabled: true, label: there + ' · ' + t('modelManager.decisionOffline') });
+  if (peer) options.push({ value: peer.id, label: there + ' · ' + peer.model });
+  const save = useMutation({
+    networkMode: 'always',
+    mutationFn: (id: string) => apiFetch('/api/v1/user/preferred-decision', {
+      method: 'PUT', body: JSON.stringify({ id: id || null }),
+    }),
+    onError: () => toast.error(t('modelManager.saveFailed')),
+    onSettled: async () => {
+      for (const key of ['intuition', 'auto-confirmation'])
+        await client.invalidateQueries({ queryKey: [key, API_BASE] });
+    },
+  });
+  const label = t('modelManager.personalDecision');
+  return <div className={s.manager__service}>
+    <div className={s.manager__copy}><strong>{label}</strong>
+      <small>{t('modelManager.decisionScope')}{offline && own ? ' · ' + here + ' · ' + own : ''}</small>
+    </div>
+    <Select floating ariaLabel={label} options={options} disabled={save.isPending}
+      value={preferred ?? ''} onChange={id => save.mutate(id)} />
+  </div>;
+}
+
+function ServiceField({ role, compact, disabled, decision }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const invalidateMemory = useInvalidateMemory();
+  const { apiFetch } = useApi();
   const { id, name, path } = packages[role];
   const memory = role === 'embeddings';
   const base = '/api/v1/admin/panel/' + path;
-  const serviceKey = ['local-service', API_BASE, role];
+  const serviceKey = ['local-service', 'pc', role];
   const [dialog, setDialog] = useState<string>();
   const [preview, setPreview] = useState(false);
   const settings = useQuery({
@@ -107,7 +146,8 @@ function ServiceField({ role, compact, disabled }: Props) {
   const managing = jobs.some(job => job !== 'install');
   const unavailable = item?.runtimeAvailable === false;
   const active = local ? id : info?.enabled === false ? 'off' : info?.hasApiKey ? 'external' : '';
-  const label = t('modelManager.' + (compact ? role : memory ? 'memoryModel' : 'decisionModel'));
+  const label = (decision?.peer || decision?.preferred ? t('storageSwitch.local') + ' · ' : '') +
+    t('modelManager.' + (compact ? role : memory ? 'memoryModel' : 'decisionModel'));
   const options: SelectOption[] = [{
     value: id, label: name, disabled: unavailable, hint: t('modelManager.onDevice'),
     badge: item && {

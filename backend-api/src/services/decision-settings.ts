@@ -1,3 +1,4 @@
+import { linkedCatalog } from './model-link.js';
 import { db } from '../db.js';
 import { desktopModelInstalled, desktopModelsEnabled } from './desktop-models.js';
 import { modelApiKey } from './model-settings.js';
@@ -52,6 +53,35 @@ export function decisionRuntimeSettings(settings = getDecisionSettings()): Decis
   if (settings.source !== 'local') return settings;
   return { ...settings, provider: 'custom', apiFormat: 'systemone', model: 'd3-edge',
     apiKeyId: null, baseUrl: '', inputPricePerMillion: 0, outputPricePerMillion: 0 };
+}
+
+export function nativeDecision() {
+  const settings = getDecisionSettings();
+  return decisionAvailable(settings) ? decisionRuntimeSettings(settings).model : undefined;
+}
+
+export function decisionChoice(userId: number) {
+  const own = nativeDecision();
+  const remote = linkedCatalog(userId);
+  const peer = remote?.decision && {
+    id: remote.instance + ':' + remote.account, model: remote.decision,
+    instance: remote.instance, account: remote.account,
+  };
+  const row = db.prepare('SELECT preferred_decision FROM users WHERE id = ?').get(userId) as { preferred_decision: string | null } | undefined;
+  const preferred = row?.preferred_decision ?? null;
+  const selected = peer && peer.id === preferred ? peer : undefined;
+  return { own, peer, preferred, selected, available: Boolean(own || selected) };
+}
+
+export function decisionConfig(userId: number) {
+  const { own, peer, preferred, available } = decisionChoice(userId);
+  return { available, decision: { own, preferred, peer: peer && { id: peer.id, model: peer.model } } };
+}
+
+export function preferDecision(userId: number, id: unknown) {
+  if (id !== null && (typeof id !== 'string' || decisionChoice(userId).peer?.id !== id)) return false;
+  db.prepare('UPDATE users SET preferred_decision = ? WHERE id = ?').run(id, userId);
+  return true;
 }
 
 export async function decisionPanelSettings() {

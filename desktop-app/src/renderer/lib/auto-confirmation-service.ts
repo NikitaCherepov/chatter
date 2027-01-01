@@ -18,6 +18,7 @@ export type CommandAssessment = {
 export type AutoConfirmationConfig = {
   revision: number;
   available: boolean;
+  decision?: import('./api').DecisionChoice;
   settings: {
     enabled: boolean;
     strictness: ApprovalStrictness;

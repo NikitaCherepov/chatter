@@ -3790,6 +3790,12 @@
     "error": "Daten konnten nicht wiederhergestellt werden. Prüfe die Adresse und versuche es erneut.",
     "claimed": "Diese Quelle ist bereits mit einem anderen Konto verknüpft"
   },
+  "modelManager": {
+    "personalDecision": "Persönliches Decision-Modell",
+    "decisionDefault": "Standard",
+    "decisionOffline": "Keine Verbindung",
+    "decisionScope": "Für Intuition, automatische Bestätigung und Designs. Ohne Verbindung wird das Standardmodell verwendet."
+  },
   "storageSwitch": {
     "stay": "Dieser Chat bleibt auf diesem PC.",
     "signedIn": "Angemeldet. Der lokale Chat bleibt geöffnet.",

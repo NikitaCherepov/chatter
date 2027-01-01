@@ -3799,6 +3799,12 @@
     "error": "Impossibile ripristinare i dati. Controlla l’indirizzo e riprova.",
     "claimed": "Questa origine è già associata a un altro account"
   },
+  "modelManager": {
+    "personalDecision": "Modello Decision personale",
+    "decisionDefault": "Predefinito",
+    "decisionOffline": "Nessuna connessione",
+    "decisionScope": "Per intuizione, conferma automatica e temi. In assenza di connessione si usa il modello predefinito."
+  },
   "storageSwitch": {
     "stay": "Questa chat resta su questo PC.",
     "signedIn": "Accesso effettuato. La chat locale resta aperta.",

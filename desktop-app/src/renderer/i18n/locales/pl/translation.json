@@ -3799,6 +3799,12 @@
     "error": "Nie udało się przywrócić danych. Sprawdź adres i spróbuj ponownie.",
     "claimed": "To źródło jest już powiązane z innym kontem"
   },
+  "modelManager": {
+    "personalDecision": "Osobisty model Decision",
+    "decisionDefault": "Domyślny",
+    "decisionOffline": "Brak połączenia",
+    "decisionScope": "Dla intuicji, automatycznego potwierdzania i motywów. Po utracie połączenia używany jest model domyślny."
+  },
   "storageSwitch": {
     "stay": "Ten czat pozostanie na tym komputerze.",
     "signedIn": "Zalogowano. Lokalny czat pozostaje otwarty.",

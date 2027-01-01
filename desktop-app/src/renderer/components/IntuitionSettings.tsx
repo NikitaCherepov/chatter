@@ -156,7 +156,7 @@ function IntuitionEditor({
             </header>
           )}
           {chatId ? !data.available && <p className={s.notice} role="note">{t('intuition.notConfigured')}</p> :
-            <LocalServiceSelect role="decision" fallback={!data.available &&
+            <LocalServiceSelect role="decision" decision={data.decision} fallback={!data.available &&
               <p className={s.notice} role="note">{t('intuition.notConfigured')}</p>} />}
           <div className={s.preferences}>
             {chatId ? (

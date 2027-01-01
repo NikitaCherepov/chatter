@@ -2,7 +2,9 @@ import { onPc, MAIN_CHAT_MAX_OUTPUT_TOKENS, getModelsCatalog, resolveManualModel
 import { getUserById } from './chats.js';
 import { withModelActor } from './model-access.js';
 import { withChatGptActor } from './chatgpt-connections.js';
-import { registerModelExecutor } from './model-link.js';
+import { nativeDecision } from './decision-settings.js';
+import { runDecision } from './decision-runner.js';
+import { decisionId, registerModelExecutor } from './model-link.js';
 import { isContextOverflow } from './context-compaction.js';
 
 function actorFor(userId: number) {
@@ -14,6 +16,7 @@ function actorFor(userId: number) {
 // Accept a single prepared turn. Never accept provider URLs, credentials, actor
 // overrides, tool execution requests or a second link from the other instance.
 registerModelExecutor({
+  decision: userId => actorFor(userId) ? nativeDecision() : undefined,
   catalog(userId) {
     const actor = actorFor(userId);
     return actor ? getModelsCatalog(actor.isAdmin, userId) : [];
@@ -21,6 +24,11 @@ registerModelExecutor({
   async run(userId, id, request, signal, emit) {
     const actor = actorFor(userId);
     if (!actor) throw Error('model_access_denied');
+    if (id === decisionId) {
+      if (request?.model !== nativeDecision()) throw Error('model_link_unavailable');
+      return runDecision({ userId, purpose: 'linked', input: request.input, questions: request.questions, signal },
+        { nativeOnly: true });
+    }
     return withModelActor(actor, () => withChatGptActor(actor.isAdmin, async () => {
       const model = resolveManualModel(id, actor.isAdmin, actor.userId);
       if (!model) throw Error('model_access_denied');

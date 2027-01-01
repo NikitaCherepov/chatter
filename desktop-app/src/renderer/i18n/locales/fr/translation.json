@@ -3790,6 +3790,12 @@
     "error": "Impossible de restaurer les données. Vérifiez l’adresse et réessayez.",
     "claimed": "Cette source est déjà liée à un autre compte"
   },
+  "modelManager": {
+    "personalDecision": "Modèle Decision personnel",
+    "decisionDefault": "Par défaut",
+    "decisionOffline": "Hors connexion",
+    "decisionScope": "Pour l’intuition, la confirmation automatique et les thèmes. Sans connexion, le modèle par défaut est utilisé."
+  },
   "storageSwitch": {
     "stay": "Cette discussion restera sur ce PC.",
     "signedIn": "Connexion réussie. La discussion locale reste ouverte.",

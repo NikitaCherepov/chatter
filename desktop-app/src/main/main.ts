@@ -4514,12 +4514,13 @@ function registerLocalSession() {
   registerLocalShutdown(localServices);
   ipcMain.handle('local-models:status', event => {
     assertLocalSender(event);
-    if (!localActive) throw Error('local_backend_unavailable');
+    if (switchingLocal || event.senderFrame !== mainWindow?.webContents.mainFrame) throw Error('untrusted_local_session');
     return { 'd3-edge': packages.packageStatus('d3-edge'), 'e5-small': packages.packageStatus('e5-small') };
   });
   ipcMain.handle('local-models:change', (event, id: LocalModelPackageId, action: ModelPackageAction) => {
     assertLocalSender(event);
-    if (!localActive || (id !== 'd3-edge' && id !== 'e5-small')) throw Error('invalid_local_model');
+    if (switchingLocal || event.senderFrame !== mainWindow?.webContents.mainFrame ||
+        (id !== 'd3-edge' && !(localActive && id === 'e5-small'))) throw Error('invalid_local_model');
     return packages.change(id, action, async () => {
       if (action === 'remove' && await (await ensureLocalBackend()).modelInUse(id)) throw Error('speech_model_in_use');
       await runtime.unload(id);
@@ -4532,6 +4533,7 @@ function registerLocalSession() {
     if (event.senderFrame !== mainWindow?.webContents.mainFrame || switchingLocal ||
         (body !== undefined && typeof body !== 'string')) throw Error('untrusted_local_session');
     const allowed = [
+      'GET /api/v1/admin/panel/decision/settings', 'PUT /api/v1/admin/panel/decision/settings',
       'GET /api/v1/admin/panel/model-settings', 'PUT /api/v1/admin/panel/model-settings',
       'GET /api/v1/admin/panel/api-keys', 'GET /api/v1/admin/panel/chatgpt/connections',
       'GET /api/v1/admin/chatgpt/connections',

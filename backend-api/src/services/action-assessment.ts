@@ -1,3 +1,4 @@
+import { decisionChoice } from './decision-settings.js';
 import { runDecision } from './decision-runner.js';
 
 export const approvalThresholds = {
@@ -43,6 +44,7 @@ export async function assessAction(params: {
 }): Promise<ActionAssessment> {
   const thresholds = resolveApprovalThresholds(params.strictness, params.customThresholds);
   try {
+    const before = decisionChoice(params.userId);
     const result = await runDecision({
       userId: params.userId,
       purpose: params.purpose,
@@ -62,6 +64,9 @@ export async function assessAction(params: {
       ],
     });
     params.signal?.throwIfAborted();
+    const after = decisionChoice(params.userId);
+    if (before.preferred !== after.preferred || before.selected?.id !== after.selected?.id ||
+        (result.linked ? after.selected?.model : after.own) !== result.model) throw Error('decision_changed');
     const auto = result.answers.find((answer) => answer.id === 'auto')!.probability;
     const know = result.answers.find((answer) => answer.id === 'know')!.probability;
     return {

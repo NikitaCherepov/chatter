@@ -1,7 +1,7 @@
 import { stripIntuitionHint } from './intuition-prompt.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { db } from '../db.js';
-import { decisionAvailable, decisionRuntimeSettings } from './decision-settings.js';
+import { decisionConfig, decisionRuntimeSettings } from './decision-settings.js';
 import { runDecision } from './decision-runner.js';
 
 export type IntuitionQuestion = { id: string; name: string; question: string; enabled: boolean };
@@ -117,7 +117,7 @@ export function getIntuitionSettings(userId: number, chatId: number | null) {
     settings,
     revision: saved?.revision ?? 0,
     defaults,
-    available: decisionAvailable(),
+    ...decisionConfig(userId),
     inherited: {
       historyMessages: global.historyMessages ?? 10,
       questions: global.questions ?? defaults,
@@ -187,9 +187,11 @@ export async function evaluateIntuition(params: {
     ),
   };
   const integration = decisionRuntimeSettings();
-  const model = integration.model;
+  const peer = config.decision.peer;
+  const selected = peer && peer.id === config.decision.preferred ? peer : undefined;
+  const model = selected?.model ?? integration.model;
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ input, questions, model, baseUrl: integration.baseUrl }))
+    .update(JSON.stringify({ input, questions, model, baseUrl: selected?.id ?? integration.baseUrl }))
     .digest('hex');
   if (
     config.available &&
@@ -200,6 +202,7 @@ export async function evaluateIntuition(params: {
   const base = { fingerprint, createdAt: Date.now(), model, historyMessages: history.length };
   try {
     const result = await runDecision({
+      ownerId: params.userId,
       userId: params.billingUserId ?? params.userId,
       purpose: 'intuition',
       input,
@@ -208,6 +211,9 @@ export async function evaluateIntuition(params: {
     });
     return {
       ...base,
+      // A refused linked request can finish on the native provider instead.
+      fingerprint: selected && !result.linked ? '' : fingerprint,
+      model: result.model,
       status: 'ready',
       elapsedMs: result.elapsedMs,
       signals: questions.map((q) => ({

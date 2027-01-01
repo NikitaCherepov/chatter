@@ -207,7 +207,7 @@ import { registerIntuitionRoutes } from './services/intuition-routes.js';
 import { registerAutoConfirmationRoutes } from './services/auto-confirmation-routes.js';
 import { registerThemeLibraryRoutes } from './services/theme-library-routes.js';
 import { contextSettings, saveContextSettings } from './services/context-settings.js';
-import { decisionPanelSettings, saveDecisionPanelSettings, getDecisionSettings, decisionKeyUsage, replaceDecisionKey } from './services/decision-settings.js';
+import { preferDecision, decisionPanelSettings, saveDecisionPanelSettings, getDecisionSettings, decisionKeyUsage, replaceDecisionKey } from './services/decision-settings.js';
 import { runDecision } from './services/decision-runner.js';
 import { registerPlayerInstructionRoutes } from './services/player-instructions-routes.js';
 import { isRoomChat, runRoomAgents, runRoomResponseQueue, stopRoomQueue } from './services/room-runner.js';
@@ -1693,9 +1693,16 @@ registerPlayerInstructionRoutes(app, req => accountIdFromRequest(req));
 registerIntuitionRoutes(app, req => accountIdFromRequest(req));
 registerAutoConfirmationRoutes(app, req => accountIdFromRequest(req));
 registerThemeLibraryRoutes(app, req => accountIdFromRequest(req));
+app.put('/api/v1/user/preferred-decision', (req: AuthedRequest, res) => {
+  const userId = accountIdFromRequest(req);
+  if (!preferDecision(userId, req.body?.id)) return res.status(400).json({ error: 'decision_unavailable' });
+  sendToDesktop(userId, { type: 'model_catalog_updated' });
+  res.json({ ok: true });
+});
+
 panel.get('/decision/settings', async (_req, res) => res.json(await decisionPanelSettings()));
 panel.put('/decision/settings', async (req, res) => {
-  try { res.json(await saveDecisionPanelSettings(req.body)); }
+  try { res.json(await saveDecisionPanelSettings(req.body)); broadcastModelCatalogUpdated(); }
   catch { res.status(400).json({ error: 'decision_invalid_settings' }); }
 });
 panel.post('/decision/test', async (_req, res) => {
@@ -6528,6 +6535,7 @@ panel.delete('/api-keys/:id', async (req, res) => {
     });
     tx();
     refreshConfiguredModels();
+    broadcastModelCatalogUpdated();
     res.json({ ok: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'internal_error' });

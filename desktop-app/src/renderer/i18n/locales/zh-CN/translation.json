@@ -3790,6 +3790,12 @@
     "error": "无法恢复数据。请检查地址后重试。",
     "claimed": "此来源已关联其他账号"
   },
+  "modelManager": {
+    "personalDecision": "个人 Decision 模型",
+    "decisionDefault": "默认",
+    "decisionOffline": "未连接",
+    "decisionScope": "用于直觉、自动确认和主题。连接断开时使用默认模型。"
+  },
   "storageSwitch": {
     "stay": "此对话将保留在本机。",
     "signedIn": "已登录。本机对话仍处于打开状态。",

@@ -3790,6 +3790,12 @@
     "error": "Não foi possível restaurar os dados. Confira o endereço e tente novamente.",
     "claimed": "Esta origem já está vinculada a outra conta"
   },
+  "modelManager": {
+    "personalDecision": "Modelo Decision pessoal",
+    "decisionDefault": "Padrão",
+    "decisionOffline": "Sem conexão",
+    "decisionScope": "Para intuição, confirmação automática e temas. Sem conexão, o modelo padrão é usado."
+  },
   "storageSwitch": {
     "stay": "A conversa fica neste PC.",
     "signedIn": "Login realizado. A conversa local continua aberta.",

@@ -3799,6 +3799,12 @@
     "error": "Veriler geri yüklenemedi. Adresi kontrol edip tekrar deneyin.",
     "claimed": "Bu kaynak zaten başka bir hesaba bağlı"
   },
+  "modelManager": {
+    "personalDecision": "Kişisel Decision modeli",
+    "decisionDefault": "Varsayılan",
+    "decisionOffline": "Bağlantı yok",
+    "decisionScope": "Sezgi, otomatik onay ve temalar için. Bağlantı kesildiğinde varsayılan model kullanılır."
+  },
   "storageSwitch": {
     "stay": "Bu sohbet bu bilgisayarda kalır.",
     "signedIn": "Oturum açıldı. Yerel sohbet açık kaldı.",
