@@ -33,6 +33,8 @@ async function start() {
   const child = spawn(path.join(__dirname, 'qdrant.exe'), ['--config-path', 'local.yaml'], {
     cwd, stdio: 'ignore', windowsHide: true,
     env: { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP,
+      // Gridstore's nested segment paths can exceed MAX_PATH even in a short profile.
+      QDRANT__STORAGE__STORAGE_PATH: path.toNamespacedPath(path.join(cwd, 'storage')),
       QDRANT__SERVICE__API_KEY: key },
   });
   const stop = () => { if (!child.killed) child.kill(); };

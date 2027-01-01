@@ -13,6 +13,12 @@ const resolvedDbPath = path.resolve(
 
 export const db = new Database(resolvedDbPath);
 
+// A new desktop profile otherwise waits for a disk sync per schema statement
+// before the worker can handle shutdown. Leave existing databases and servers alone.
+const initializingDesktop = process.env.CHATTER_LOCAL_DESKTOP === '1' && !!process.send
+  && !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
+if (initializingDesktop) db.exec('BEGIN');
+
 // backend-api owns the persistent schema. Other clients (Telegram/Electron)
 // must use the API instead of creating or migrating these tables themselves.
 const usersTable = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'").get() as { name: string } | undefined;
@@ -1821,3 +1827,5 @@ for (const [table, column, definition] of [
     db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + definition);
   }
 }
+
+if (initializingDesktop) db.exec('COMMIT');
