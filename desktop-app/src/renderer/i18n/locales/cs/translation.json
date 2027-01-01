@@ -799,6 +799,7 @@
     "downloadSize": "Velikost stahování: ~{{size}}",
     "reinstallRequired": " • Vyžadována úplná reinstalace",
     "downloadComplete": "Stahování dokončeno",
+    "preparing": "Příprava aktualizace…",
     "restarting": "Restartování...",
     "downloadError": "Chyba stahování: {{error}}",
     "restartAndUpdate": "Restartovat a aktualizovat",

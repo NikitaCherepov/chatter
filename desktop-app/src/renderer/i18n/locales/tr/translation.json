@@ -799,6 +799,7 @@
     "downloadSize": "İndirme boyutu: ~{{size}}",
     "reinstallRequired": " • Tam yeniden kurulum gerekli",
     "downloadComplete": "İndirme tamamlandı",
+    "preparing": "Güncelleme hazırlanıyor…",
     "restarting": "Yeniden başlatılıyor...",
     "downloadError": "İndirme hatası: {{error}}",
     "restartAndUpdate": "Yeniden başlat ve güncelle",

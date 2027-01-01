@@ -1087,6 +1087,7 @@
     "downloadSize": "Download size: ~{{size}}",
     "reinstallRequired": " • Full reinstall required",
     "downloadComplete": "Download complete",
+    "preparing": "Preparing update…",
     "restarting": "Restarting...",
     "downloadError": "Download error: {{error}}",
     "restartAndUpdate": "Restart and update",

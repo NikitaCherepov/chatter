@@ -319,6 +319,7 @@
     "downloadSize": "Taille du téléchargement : ~{{size}}",
     "reinstallRequired": " • Réinstallation complète requise",
     "downloadComplete": "Téléchargement terminé",
+    "preparing": "Préparation de la mise à jour…",
     "restarting": "Redémarrage...",
     "downloadError": "Erreur de téléchargement : {{error}}",
     "restartAndUpdate": "Redémarrer et mettre à jour",

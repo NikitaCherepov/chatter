@@ -319,6 +319,7 @@
     "downloadSize": "下载大小：~{{size}}",
     "reinstallRequired": " • 需要完全重新安装",
     "downloadComplete": "下载完成",
+    "preparing": "正在准备更新…",
     "restarting": "正在重启...",
     "downloadError": "下载错误：{{error}}",
     "restartAndUpdate": "重启并更新",

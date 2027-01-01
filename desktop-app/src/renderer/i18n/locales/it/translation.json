@@ -799,6 +799,7 @@
     "downloadSize": "Dimensione download: ~{{size}}",
     "reinstallRequired": " • È necessaria una reinstallazione completa",
     "downloadComplete": "Download completato",
+    "preparing": "Preparazione dell’aggiornamento…",
     "restarting": "Riavvio in corso...",
     "downloadError": "Errore di download: {{error}}",
     "restartAndUpdate": "Riavvia e aggiorna",

@@ -71,7 +71,7 @@ export function UpdateModal({ info, onClose }: Props) {
     setProgress(undefined);
     setErrorMsg('');
 
-    const result = await electronAPI.updateDownload();
+    const result = await electronAPI.updateDownload().catch(error => ({ error: String(error) }));
 
     if (result.error) {
       setStatus('error');
@@ -88,7 +88,7 @@ export function UpdateModal({ info, onClose }: Props) {
     setStatus('installing');
     setErrorMsg('');
 
-    const result = await electronAPI.updateInstall();
+    const result = await electronAPI.updateInstall().catch(error => ({ error: String(error) }));
 
     if (result?.error) {
       setStatus('error');
@@ -108,9 +108,11 @@ export function UpdateModal({ info, onClose }: Props) {
       </div>
     ) : null;
   }, [info.releaseNotes, language]);
+  // The updater rounds the percentage before IPC. Only the byte counts mark the end of the transfer.
+  const preparing = status === 'downloading' && progress && progress.total > 0 && progress.transferred >= progress.total;
   const percent = status !== 'downloading' ? 100
-    : progress && Number.isFinite(progress.percent) && progress.percent > 0
-      ? Math.min(100, progress.percent) : undefined;
+    : !preparing && progress && Number.isFinite(progress.percent) && progress.percent > 0
+      ? Math.min(99, progress.percent) : undefined;
   const total = progress?.total || info.size;
   const downloaded = progress?.transferred ? formatBytes(progress.transferred) : '';
   const progressLabel = [
@@ -175,7 +177,8 @@ export function UpdateModal({ info, onClose }: Props) {
               <span className={s.progressText}>
                 {status === 'downloaded'
                   ? [t('update.downloadComplete'), downloaded].filter(Boolean).join(' · ')
-                  : status === 'installing' ? t('update.restarting') : progressLabel}
+                  : status === 'installing' ? t('update.restarting')
+                  : preparing ? t('update.preparing') : progressLabel}
               </span>
             </div>
           )}
@@ -202,7 +205,7 @@ export function UpdateModal({ info, onClose }: Props) {
 
             {status === 'downloading' && (
               <button className={`${s.btn} ${s.btnSecondary}`} disabled>
-                {t('common.downloading')}
+                {preparing ? t('common.pleaseWait') : t('common.downloading')}
               </button>
             )}
 
@@ -224,9 +227,14 @@ export function UpdateModal({ info, onClose }: Props) {
             )}
 
             {status === 'error' && (
-              <button className={`${s.btn} ${s.btnSecondary}`} onClick={onClose}>
-                {t('common.close')}
-              </button>
+              <>
+                <button className={`${s.btn} ${s.btnSecondary}`} onClick={onClose}>
+                  {t('common.close')}
+                </button>
+                <button className={`${s.btn} ${s.btnPrimary}`} onClick={handleDownload}>
+                  {t('common.tryAgain')}
+                </button>
+              </>
             )}
           </div>
 

@@ -319,6 +319,7 @@
     "downloadSize": "ダウンロードサイズ：約{{size}}",
     "reinstallRequired": " • 完全な再インストールが必要です",
     "downloadComplete": "ダウンロード完了",
+    "preparing": "アップデートを準備中…",
     "restarting": "再起動中...",
     "downloadError": "ダウンロードエラー: {{error}}",
     "restartAndUpdate": "再起動して更新",

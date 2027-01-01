@@ -799,6 +799,7 @@
     "downloadSize": "다운로드 크기: ~{{size}}",
     "reinstallRequired": " • 전체 재설치 필요",
     "downloadComplete": "다운로드 완료",
+    "preparing": "업데이트 준비 중…",
     "restarting": "다시 시작 중...",
     "downloadError": "다운로드 오류: {{error}}",
     "restartAndUpdate": "다시 시작 및 업데이트",

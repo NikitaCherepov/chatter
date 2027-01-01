@@ -799,6 +799,7 @@
     "downloadSize": "Rozmiar pobierania: ~{{size}}",
     "reinstallRequired": " • Wymagana pełna reinstalacja",
     "downloadComplete": "Pobieranie zakończone",
+    "preparing": "Przygotowywanie aktualizacji…",
     "restarting": "Restartowanie...",
     "downloadError": "Błąd pobierania: {{error}}",
     "restartAndUpdate": "Uruchom ponownie i zaktualizuj",

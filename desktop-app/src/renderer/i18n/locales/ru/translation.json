@@ -1087,6 +1087,7 @@
     "downloadSize": "Размер загрузки: ~{{size}}",
     "reinstallRequired": " • Требуется полная переустановка",
     "downloadComplete": "Загрузка завершена",
+    "preparing": "Подготовка обновления…",
     "restarting": "Перезапуск...",
     "downloadError": "Ошибка загрузки: {{error}}",
     "restartAndUpdate": "Перезапустить и обновить",
