@@ -3778,6 +3778,18 @@
     "browser": "Geteilter Browser",
     "interrupted": "Arbeit unterbrochen"
   },
+  "storageRecovery": {
+    "mcp": "Frühere automatische MCP-Freigaben wiederherstellen",
+    "title": "Daten einer früheren Verbindung wiederherstellen",
+    "help": "Gib die frühere Adresse derselben Chatter-Instanz für dieses Konto ein. Fehlende Daten einschließlich Archiv und Berechtigungen werden kopiert. Die Originaleinträge bleiben erhalten.",
+    "source": "Frühere Adresse",
+    "global": "Ältere Einträge ohne Adresse einbeziehen",
+    "restore": "Wiederherstellen",
+    "done": "Hinzugefügte Einträge: {{count}}. Öffne den Speicher erneut, um alle Änderungen zu sehen.",
+    "empty": "Keine neuen Einträge zum Wiederherstellen",
+    "error": "Daten konnten nicht wiederhergestellt werden. Prüfe die Adresse und versuche es erneut.",
+    "claimed": "Diese Quelle ist bereits mit einem anderen Konto verknüpft"
+  },
   "storageSwitch": {
     "title": "Speicherort",
     "local": "Dieser PC",

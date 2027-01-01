@@ -10,8 +10,11 @@ const t = (key: string) => key.split('.').reduce((v: any, k: string) => v?.[k], 
 const storage = new Map<string, string>(),
   calls: any[] = [];
 let finishDock: (() => void) | undefined;
+const storageListeners: ((event: {key: string; newValue: string}) => void)[] = [];
 const fakeWindow = {
-  addEventListener: () => {},
+  addEventListener: (name: string, fn: typeof storageListeners[number]) => {
+    if (name === 'storage') storageListeners.push(fn);
+  },
   electronAPI: {
     openToolWindow: async (p: any) => {
       calls.push(['open', p]);
@@ -45,7 +48,9 @@ function load(file: string, deps: any = {}) {
   );
   return result.exports;
 }
-const tools = load('tools');
+let instance = 'fixture';
+const accountScope = () => JSON.stringify([instance, JSON.parse(storage.get('chatter_user') || 'null')?.id]);
+const tools = load('tools', {'./storage-identity': {accountScope}});
 const version = tools.toolInstancesVersion();
 tools.toggleToolsPanel();
 assert.equal(tools.getToolsPanelState().isOpen, true);
@@ -192,6 +197,13 @@ assert.equal(
 );
 storage.set('chatter_user', JSON.stringify({ id: 1 }));
 storage.set('chatter_server_connection', JSON.stringify({ apiBase: 'fixture' }));
+storage.set('chatter_tool_notebook_draft', JSON.stringify({ title: 'Unknown', content: 'Old' }));
+storage.set('chatter_tool_map_data', JSON.stringify({ action: 'show_place', label: 'Old' }));
+assert.equal(tools.getNotebookDraftState().content, '');
+assert.equal(tools.getMapData(), null);
+tools.dispatchMapData({action: 'show_place', label: 'Home'});
+tools.dispatchWidgetData('notebook', {type: 'open_note', noteId: 7});
+const firstScope = accountScope();
 tools.setNotebookDraftState({
   title: 'Draft',
   content: 'Private',
@@ -201,12 +213,25 @@ tools.setNotebookDraftState({
 });
 assert.equal(tools.getNotebookDraftState().editId, 7);
 storage.set('chatter_user', JSON.stringify({ id: 2 }));
+const notes: number[] = [];
+const unsubscribe = tools.subscribeWidgetData('notebook', (cmd: any) => notes.push(cmd.noteId));
+storageListeners.forEach(fn => fn({key: 'chatter_widget_command:' + firstScope + ':notebook', newValue: '{"cmd":{"type":"open_note","noteId":8}}'}));
+assert.deepEqual(notes, []);
+unsubscribe();
+assert.equal(tools.getMapData(), null);
 assert.equal(
   tools.getNotebookDraftState().content,
   '',
   'notebook draft scope cannot leak between accounts',
 );
 storage.set('chatter_user', JSON.stringify({ id: 1 }));
+instance = 'other';
+assert.equal(tools.getNotebookDraftState().content, '');
+assert.equal(tools.getMapData(), null);
+instance = 'fixture';
+tools.subscribeWidgetData('notebook', (cmd: any) => notes.push(cmd.noteId))();
+assert.deepEqual(notes, [7]);
+assert.equal(tools.getMapData().label, 'Home');
 assert.equal(tools.getNotebookDraftState().content, 'Private');
 console.log(
   'PASS: shared tool catalog, localized capabilities, singleton lifecycle, simultaneous tools, minimize/restore, pinned chat scope, external fallback, stale docking, geometry validation and scoped notebook identity',

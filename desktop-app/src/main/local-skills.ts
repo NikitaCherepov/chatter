@@ -87,7 +87,7 @@ export class LocalSkills {
     }
   }
 
-  private async load(root: string): Promise<Catalog> {
+  private async load(root: string, legacyFiles?: Map<string, SkillFile[]>): Promise<Catalog> {
     let index;
     try { index = JSON.parse(await fs.readFile(path.join(root, 'index.json'), 'utf8')); }
     catch (error: any) {
@@ -103,15 +103,17 @@ export class LocalSkills {
       const files = JSON.parse(await fs.readFile(path.join(root, entry.id + '.json'), 'utf8'));
       const pkg = await parseSkill(files, entry.name);
       const item = { ...entry, name: pkg.name, description: pkg.description, revision: randomUUID() };
-      await this.put(root, item, pkg.files);
+      if (legacyFiles) legacyFiles.set(item.id, pkg.files);
+      else await this.put(root, item, pkg.files);
       catalog.installed.push(item);
     }
+    if (legacyFiles) return catalog; // Recovery must leave the original JSON packages untouched.
     await this.commit(root, catalog);
     for (const entry of index) await fs.unlink(path.join(root, entry.id + '.json')).catch(() => {});
     return catalog;
   }
 
-  // Run once per account/server on first access, before publishing the local skill catalog.
+  // Run once per catalog on first access, before publishing the local skill catalog.
   private async syncBuiltins(root: string, catalog: Catalog) {
     for (const dir of this.builtinDirs) {
       const name = path.basename(dir);
@@ -155,6 +157,37 @@ export class LocalSkills {
   }
 
   list(scope: string) { return this.run(scope, (_, c) => c.installed); }
+  recover(source: string, target: string) {
+    return this.run(target, async (root, c) => {
+      const from = this.folder(source);
+      if (from === root) return 0;
+      const stat = await fs.lstat(from).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (!stat) return 0;
+      if (!stat.isDirectory()) throw Error('skill_invalid');
+      const legacyFiles = new Map<string, SkillFile[]>();
+      const old = await this.load(from, legacyFiles);
+      let copied = 0;
+      for (const item of [...old.installed, ...old.drafts]) {
+        if ([...c.installed, ...c.drafts].some(entry => entry.id === item.id)) continue;
+        if (c.drafts.some(d => matchName(d.name, item.name))) continue;
+        const installed = c.installed.find(entry => matchName(entry.name, item.name));
+        if ('revision' in item) {
+          if (installed || c.removedBuiltins?.includes(item.name)) continue;
+          c.installed.push(item);
+        } else {
+          if (item.replaceId !== installed?.id) continue;
+          c.drafts.push(item);
+        }
+        const files = legacyFiles.get(item.id) ?? (await this.snapshot(from, item)).files;
+        await this.put(root, item, files);
+        await this.commit(root, c);
+        copied++;
+      }
+      return copied;
+    });
+  }
   drafts(scope: string) { return this.run(scope, (_, c) => c.drafts); }
   directory(scope: string, id: string) {
     return this.run(scope, (root, c) => {
@@ -373,4 +406,5 @@ export function registerSkillIpc(root: string, assertTrusted: (event: Electron.I
     if (await shell.openPath(await store.directory(scope, id))) throw Error('skill_unavailable');
   });
   ipcMain.handle('skills:read', (event, scope, query) => { assertTrusted(event); return store.read(scope, query); });
+  return store;
 }

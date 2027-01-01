@@ -1,3 +1,4 @@
+import { instanceKey } from './storage-identity';
 import { usesWallpaper } from '../../main/wallpaper-selection';
 import { useMemo, useState } from 'react';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from './auth';
 import { createChatAtom, type DesktopChatAtom } from './desktop-chat-view';
 import type { TFunction } from 'i18next';
-import { API_BASE, ApiError, apiFetch, apiFetchResponse, captureDesktopRequestScope } from './api';
+import { ApiError, apiFetch, apiFetchResponse, captureDesktopRequestScope } from './api';
 import { draftStatusKey, localAppearance, type AppearanceCommand } from './appearance-service';
 import type { WidgetSnapshot } from '../../main/widgets';
 import { widgetCover } from './widget-cover';
@@ -90,7 +91,7 @@ export function readLinks(key: string): Map<string, Installed> {
 }
 
 export function libraryKey(userId: number | undefined, directory?: string) {
-  return JSON.stringify(['theme-library', API_BASE, userId, directory]);
+  return JSON.stringify(['theme-library', instanceKey(), userId, directory]);
 }
 
 export async function libraryVersions(ids: string[], signal: AbortSignal) {
@@ -146,7 +147,7 @@ export function useThemeLibrary(
   const [stamp, refreshLinks] = useState(0);
   const [view, setView] = useState<ThemeView>('local');
   const [pending, confirm] = useState<Operation | null>(null);
-  const scope = ['theme-library', API_BASE, user?.id] as const;
+  const scope = ['theme-library', instanceKey(), user?.id] as const;
   const key = libraryKey(user?.id, workspace?.directory);
   // Keep the transfer visible if settings are reopened. Only its card subscribes to byte updates.
   const mutationKey = [...scope, workspace?.directory, 'operation', target.kind];

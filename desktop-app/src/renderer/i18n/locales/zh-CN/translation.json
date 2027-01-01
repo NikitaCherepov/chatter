@@ -3778,6 +3778,18 @@
     "browser": "共享浏览器",
     "interrupted": "工作中断"
   },
+  "storageRecovery": {
+    "mcp": "恢复之前的 MCP 自动批准设置",
+    "title": "恢复之前连接的数据",
+    "help": "请输入此 Chatter 实例和账号之前使用的地址。系统将复制缺失的数据，包括归档和权限。原始记录将保留。",
+    "source": "之前的地址",
+    "global": "包含没有地址的旧记录",
+    "restore": "恢复",
+    "done": "已添加 {{count}} 条记录。请重新打开存储位置以查看所有更改。",
+    "empty": "没有可恢复的新记录",
+    "error": "无法恢复数据。请检查地址后重试。",
+    "claimed": "此来源已关联其他账号"
+  },
   "storageSwitch": {
     "title": "存储位置",
     "local": "此电脑",

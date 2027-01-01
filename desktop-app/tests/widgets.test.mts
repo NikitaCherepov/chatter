@@ -162,9 +162,9 @@ try {
   result = store.manage('account-a', { action: 'install', projectId: 'clock' });
   const second = result.instances[1];
   assert.notEqual(first.id, second.id);
-  assert.equal(store.load('account-b').instances.length, 0);
+  assert.deepEqual(store.load('account-b').instances, result.instances, 'the device shares widget placement');
   assert.notEqual(widgetStorageId('account-a', first.id), widgetStorageId('account-b', first.id));
-  assert.throws(() => store.storageId('account-b', first.id), /widget_not_found/);
+  assert.equal(store.storageId('account-b', first.id), widgetStorageId('account-b', first.id));
   const loadProjects = store.projects.load;
   store.projects.load = () => assert.fail('dragging must not rescan widget sources');
   const moved = store.manage('account-a', {
@@ -292,16 +292,18 @@ try {
   const initial = restored.preview(starter.id);
   assert.match((await compileController(initial.profile)).code, /useClock/);
   const fromGuide = restored.manage('starter', { action: 'apply', projectId: starter.id, version: initial.version });
-  assert.equal(fromGuide.instances.length, 1, 'applying a new project creates its first instance');
-  assert.equal(fromGuide.instances[0].sizing, 'fixed');
-  assert.equal(fromGuide.instances[0].width, 320);
+  const projectInstances = (snapshot: any, id: string) => snapshot.instances.filter((item: any) => item.projectId === id);
+  const guideCards = projectInstances(fromGuide, starter.id);
+  assert.equal(guideCards.length, 1, 'applying a new project creates its first instance');
+  assert.equal(guideCards[0].sizing, 'fixed');
+  assert.equal(guideCards[0].width, 320);
   restored.projects.writeDraft({ ...starter, id:'preview-mini', shell:{ ...starter.shell, files:{'App.tsx':source} } });
   const miniDraft = restored.preview('preview-mini');
   const miniInstance = restored.manage('mini-preview',{action:'apply',projectId:'preview-mini',version:miniDraft.version,
-    initialLayout:{shape:'mini',width:96,height:72}}).instances[0];
+    initialLayout:{shape:'mini',width:96,height:72}}).instances.at(-1);
   assert.deepEqual([miniInstance.width,miniInstance.height,miniInstance.shape,miniInstance.sizing],[96,72,'mini','fixed']);
   const sameMini = restored.manage('mini-preview',{action:'apply',projectId:'preview-mini',version:miniDraft.version,
-    initialLayout:{shape:'auto',width:900,height:600}}).instances[0];
+    initialLayout:{shape:'auto',width:900,height:600}}).instances.at(-1);
   assert.deepEqual(sameMini,miniInstance,'preview testing does not change geometry of installed instances');
   for (const [key, file] of Object.entries(docs.sdk.examples) as [string, string][]) {
     const content = fs.readFileSync(file, 'utf8').trim();
@@ -318,7 +320,7 @@ try {
     shell: { ...starter.shell, files: { 'App.tsx': aiExample } },
   });
   const agentStarter = restored.manage('agent-starter', { action: 'install', projectId: 'example-agent' });
-  assert.equal(agentStarter.instances.length, 1);
+  assert.equal(projectInstances(agentStarter, 'example-agent').length, 1);
   assert.match((await compileController(restored.preview('example-agent').profile)).code, /useAgent/, 'the active agent belongs to the controller');
   const taskResultExample = fs.readFileSync(docs.sdk.examples.task, 'utf8');
   restored.projects.writeDraft({
@@ -326,7 +328,8 @@ try {
     id: 'example-task-result',
     shell: { ...starter.shell, files: { 'App.tsx': taskResultExample } },
   });
-  assert.equal(restored.manage('task-result-starter', { action: 'install', projectId: 'example-task-result' }).instances.length, 1);
+  const taskStarter = restored.manage('task-result-starter', { action: 'install', projectId: 'example-task-result' });
+  assert.equal(projectInstances(taskStarter, 'example-task-result').length, 1);
   assert.match((await compileController(restored.preview('example-task-result').profile)).code, /get_task_result/);
   assert.match(docs.readme, /schedule_task/);
   assert.match(docs.readme, /suggest_widget/);
@@ -336,7 +339,7 @@ try {
   assert.match(fs.readFileSync(path.join(root,'docs/runtime-tools.md'),'utf8'), /useToolResource/);
   assert.throws(() => restored.manage('account-a', { action: 'read-draft', id: '../escape' }));
   const home = restored.manage('account-b', { action: 'install', projectId: 'smart-home' });
-  assert.equal(home.instances.length, 1, 'smart-home example compiles and installs');
+  assert.equal(projectInstances(home, 'smart-home').length, 1, 'smart-home example compiles and installs');
   const homeController = (await compileController(restored.preview('smart-home').profile)).code;
   assert.match(homeController, /get_smart_devices/);
   assert.doesNotMatch(homeController, /useWidget|WidgetSurface|useRuntimeResource|useRuntimeAction/);
@@ -350,22 +353,39 @@ try {
   restored.manage('account-a',{action:'layout',id:second.id,patch:{dockPosition:.73}});
   assert.equal(new WidgetStore(root,state).load('account-a').instances[0].dockPosition,.73,'relative header position survives restart');
   const {ThemeStorage}=require('../src/main/theme-storage.ts');
-  new ThemeStorage(state).request(widgetStorageId('legacy','layout'),{operation:'set',key:'instances',value:[{...second,placement:'bottom'}]});
-  assert.equal(restored.load('legacy').instances[0].placement,'composer-left','legacy lower strips migrate to an existing composer gutter');
-  const fit = restored.manage('sizing-test', {action:'install',projectId:'smart-home'}).instances[0];
+  const storage = new ThemeStorage(state);
+  const legacyLayout = widgetStorageId('legacy', 'layout');
+  const legacyData = widgetStorageId('legacy', first.id);
+  const saved = [{ ...first, placement: 'bottom' }, second];
+  storage.request(legacyLayout, { operation: 'set', key: 'instances', value: saved });
+  storage.request(legacyData, { operation: 'set', key: 'city', value: 'Tallinn' });
+  const beforeRecovery = restored.load('account-a').instances;
+  assert.ok(!beforeRecovery.some((item: any) => item.id === first.id));
+  assert.equal(restored.recoverLayout('legacy', 'account-a', storage), 2, 'one missing card and one private setting');
+  const recovered = new WidgetStore(root,state);
+  assert.equal(recovered.recoverLayout('legacy', 'account-a', storage), 0);
+  const shared = recovered.load('account-b').instances;
+  assert.deepEqual(shared.slice(0, -1), beforeRecovery, 'existing geometry stays intact');
+  assert.deepEqual(shared.at(-1), { ...first, placement: 'composer-left' }, 'legacy lower strips migrate to a composer gutter');
+  assert.equal(storage.read(recovered.storageId('account-a', first.id)).values.city, 'Tallinn');
+  assert.equal(storage.read(recovered.storageId('account-b', first.id)).values.city, undefined);
+  assert.deepEqual(storage.read(legacyLayout).values.instances, saved);
+  assert.equal(storage.read(legacyData).values.city, 'Tallinn');
+  const fit = restored.manage('sizing-test', {action:'install',projectId:'smart-home'}).instances.at(-1);
   assert.equal(fit.sizing,'fixed');
   assert.equal(fit.shape ?? 'auto', 'auto');
   restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'vertical'}});
-  const shaped = new WidgetStore(root,state).load('sizing-test').instances[0];
+  const loadFit = () => new WidgetStore(root,state).load('sizing-test').instances.find((item: any) => item.id === fit.id);
+  const shaped = loadFit();
   assert.deepEqual(shaped, {...fit, shape:'vertical', width:180, height:120});
   assert.throws(()=>restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'round'}}), /widget_invalid_layout/);
   restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'auto'}});
-  assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].shape, 'auto');
+  assert.equal(loadFit().shape, 'auto');
   restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{height:48,sizing:'fixed'}});
-  const fixed = new WidgetStore(root,state).load('sizing-test').instances[0];
+  const fixed = loadFit();
   assert.equal(fixed.sizing,'fixed');assert.equal(fixed.height,48);
   restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{sizing:'content'}});
-  assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].sizing,'fixed','legacy content sizing no longer controls geometry');
+  assert.equal(loadFit().sizing,'fixed','legacy content sizing no longer controls geometry');
   assert.throws(()=>restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{sizing:'invalid'}}));
   const { WIDGET_PRESETS, resolveWidgetShapeSize } = require('../src/main/widget-shape.ts');
   assert.equal(WIDGET_PRESETS.length, 4);
@@ -376,7 +396,7 @@ try {
     assert.deepEqual(resolveWidgetShapeSize(instance,preset.shape),{width:preset.width,height:preset.height});
   }
   assert.deepEqual(resolveWidgetShapeSize({width:1400,height:1000},'auto'),{width:1400,height:1000},'full has no artificial maximum');
-  const custom = restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'auto',width:740,height:540}}).instances[0];
+  const custom = restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'auto',width:740,height:540}}).instances.at(-1);
   assert.deepEqual([custom.width,custom.height],[740,540]);
   assert.match(docs.readme,/BEM/);
   assert.match(docs.readme,/Chatter owns the rectangle/);
@@ -389,12 +409,12 @@ try {
   deletions.projects.writeDraft(keptDraft);
   const kept = deletions.manage('account-a', { action: 'install', projectId: 'kept' }).instances[0];
   deletions.manage('account-a', { action: 'install', projectId: 'clock' });
-  const otherAccount = deletions.manage('account-b', { action: 'install', projectId: 'clock' }).instances[0];
+  const otherAccount = deletions.manage('account-b', { action: 'install', projectId: 'clock' }).instances.at(-1);
   const deleted = deletions.manage('account-a', { action: 'delete-project', projectId: 'clock' });
   assert(!deleted.projects.some((item:any) => item.id === 'clock'));
   assert(!deleted.profiles.some((item:any) => item.id === 'clock'));
   assert.deepEqual(deleted.instances, [kept], 'deleting a project preserves other widgets');
-  assert.equal(deletions.load('account-b').instances.length, 0, 'global library deletion removes other account instances too');
+  assert.deepEqual(deletions.load('account-b').instances, [kept], 'both accounts see the remaining device layout');
   assert.throws(() => deletions.storageId('account-b', otherAccount.id), /widget_not_found/);
   assert(!fs.existsSync(path.join(deletionRoot, '.drafts/clock')));
   assert(fs.readdirSync(path.join(deletionRoot, '.trash')).some(file => file.startsWith('clock-')), 'source uses the existing theme trash');
@@ -415,11 +435,11 @@ try {
   // An author can intentionally create a new project with the same id later.
   restarted.projects.writeDraft({ ...keptDraft, id: 'clock' });
   const recreated = restarted.manage('account-b', { action: 'install', projectId: 'clock' });
-  assert.equal(recreated.instances.length, 1);
-  assert.notEqual(recreated.instances[0].id, otherAccount.id, 'old removed instances never resurrect');
-  console.log('PASS library deletion: installed, draft-only, broken, all account layouts, restart, path guards and recreation');
+  assert.equal(projectInstances(recreated, 'clock').length, 1);
+  assert.notEqual(recreated.instances.at(-1).id, otherAccount.id, 'old removed instances never resurrect');
+  console.log('PASS library deletion: installed, draft-only, broken, device layout, restart, path guards and recreation');
   console.log(
-    'PASS widgets: shared projects, independent/account-scoped instances, layout/reorder persistence, invalid-update retention, metadata-only docs and path guards',
+    'PASS widgets: shared device layout, account-scoped data, idempotent recovery, layout/reorder persistence, invalid-update retention, metadata-only docs and path guards',
   );
 } finally {
   fs.rmSync(directory, { recursive: true, force: true });

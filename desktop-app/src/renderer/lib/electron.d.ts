@@ -123,6 +123,7 @@ declare global {
       capturePageRegion: (bounds: BrowserBounds) => Promise<{ dataUrl: string }>;
       localAvailable: boolean;
       prepareLocal: () => Promise<void>;
+      recoverStorage: (base: string, target: string, mcp: boolean) => Promise<number>;
       switchLocal: (enabled: boolean) => Promise<void>;
       localSession?: () => Promise<import('./api').ServerConnection & { tokens: Parameters<typeof import('./api').saveTokens>[0] }>;
       authorizeServer: (server: string, key: string, forceValidation?: boolean) => Promise<{ apiBase: string; reloadRequired: boolean }>;

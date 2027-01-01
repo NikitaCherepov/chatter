@@ -1,3 +1,5 @@
+import { StorageRecovery } from './StorageRecovery';
+import { accountScope } from '../lib/storage-identity';
 import { Button as SetupButton } from './UiPrimitives';
 import { Loader } from './Loader';
 import { SettingsFrame } from './SettingsFrame';
@@ -265,7 +267,7 @@ export function SettingsModal({
     setSection(next);
     selectTarget(result);
   };
-  const appScope = JSON.stringify([api.API_BASE, user?.id]);
+  const appScope = accountScope(user?.id);
   const appScopeRef = useRef<string | null>(appScope); appScopeRef.current = appScope;
   useEffect(() => { appScopeRef.current = appScope; return () => { appScopeRef.current = null; }; }, [appScope]);
   useEffect(() => {
@@ -1866,6 +1868,7 @@ export function SettingsModal({
                 messageTime={{ checked: !!uiSettings.include_message_time, saving: uiSettingsSaving, loading: reads.ui.isPending,
                   onToggle: () => toggleUiSetting('include_message_time') }}
               />
+              <StorageRecovery key={appScope} />
               <section className={a.security}>
                 <section className={a.accountFields}>
                   <h3 className={a.heading}>{t('settings.account.changePassword')}</h3>

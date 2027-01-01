@@ -1,3 +1,4 @@
+import { DEVICE_SCOPE } from './storage-identity';
 import { localAvailable, localPilot, restoreLocal, rememberLocal, startLocalBackend, registerLocalShutdown, type LocalServices } from './local-pilot';
 import { adminAsset } from './local-admin';
 import { desktopDisplays, EffectDesktop, geometryHelper } from './effect-desktop';
@@ -353,7 +354,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     default: throw new Error('appearance_invalid');
   }
 });
-registerSkillIpc(path.join(app.getPath('userData'), 'skills'), assertTrustedIpcSender);
+const localSkills = registerSkillIpc(path.join(app.getPath('userData'), 'skills'), assertTrustedIpcSender);
 
 function localMcpManager(){
  if(!localMcp)localMcp=new LocalMcpManager(path.join(app.getPath('userData'),'mcp'),
@@ -953,6 +954,23 @@ ipcMain.handle('widgets:watch-views', (event, key: string, enabled: boolean) => 
 ipcMain.handle('widgets:open-view', (event, token: string) => {
   assertNativeWidgetSender(event);
   syncWidgetViews(embeddedWidgets.openView(event.sender, token));
+});
+ipcMain.handle('storage:recover', async (event, base: string, target: string, mcp: boolean) => {
+  if (assertDesktopWorkspace(event) !== target) throw Error('storage_scope_changed');
+  const [instance, user] = JSON.parse(target);
+  if (!Number.isSafeInteger(user) || user <= 0 || !/^(local|server):[a-f0-9-]{36}$/.test(instance)
+    || typeof base !== 'string' || base.length > 900 || !/^https?:\/\//i.test(base)) throw Error('storage_source');
+  const source = JSON.stringify([base, user]);
+  const widgets = widgetStore(event.sender);
+  let count = widgets.recoverLayout(source, target, themeStorage);
+  for (const profile of themeStore(event.sender).store.load().appearance.profiles) {
+    const id = (scope: string) => createHash('sha256').update(JSON.stringify(['effect', scope, profile.id])).digest('hex');
+    count += themeStorage.copyMissing(id(source), id(target));
+  }
+  count += await localSkills.recover(JSON.stringify([base, String(user)]), DEVICE_SCOPE);
+  count += await transcripts.recover(source, target);
+  if (mcp === true) count += await localMcpManager().recoverApprovals(source, target);
+  return count;
 });
 ipcMain.handle('theme-effects:storage', (event, scope: string, id: string, request: import('./theme-storage-types').ThemeStorageRequest) => {
   assertTrustedIpcSender(event);

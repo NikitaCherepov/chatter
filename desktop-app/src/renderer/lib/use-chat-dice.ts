@@ -7,7 +7,8 @@ function rollStatus(roll: number): AppearanceDiceStatus {
   return roll >= 10 ? 'success' : 'fail';
 }
 
-export function useChatDice() {
+export function useChatDice(composerScope: string) {
+  const rollKey = 'chatter_dice_roll:' + composerScope;
   const [diceValue, setDiceValue] = useState<number | null>(null);
   const [diceStatus, setDiceStatus] = useState<AppearanceDiceStatus>('idle');
   const [diceMode, setDiceMode] = useState<AppearanceDiceMode>(() => {
@@ -24,7 +25,6 @@ export function useChatDice() {
     if (diceAnimTimer.current) clearTimeout(diceAnimTimer.current);
     diceAnimTimer.current = null;
   }, []);
-  useEffect(() => stopAnimation, [stopAnimation]);
 
   const changeDiceMode = useCallback(
     (next: AppearanceDiceMode) => {
@@ -32,7 +32,7 @@ export function useChatDice() {
       setDiceValue(null);
       setDiceStatus('idle');
       try {
-        sessionStorage.removeItem('chatter_dice_roll');
+        sessionStorage.removeItem(rollKey);
       } catch {
         /* ignore */
       }
@@ -43,7 +43,7 @@ export function useChatDice() {
         /* ignore */
       }
     },
-    [stopAnimation],
+    [stopAnimation, rollKey],
   );
   const cycleDiceMode = useCallback(() => {
     changeDiceMode(
@@ -80,18 +80,20 @@ export function useChatDice() {
       const status = rollStatus(roll);
       setDiceStatus(status);
       try {
-        sessionStorage.setItem('chatter_dice_roll', JSON.stringify({ roll, status }));
+        sessionStorage.setItem(rollKey, JSON.stringify({ roll, status }));
       } catch {
         /* ignore */
       }
     },
-    [stopAnimation],
+    [stopAnimation, rollKey],
   );
 
-  // Восстанавливаем последний результат кубика из sessionStorage при монтировании
+  // Восстанавливаем только бросок текущего чата.
   useEffect(() => {
+    setDiceValue(null);
+    setDiceStatus('idle');
     try {
-      const saved = sessionStorage.getItem('chatter_dice_roll');
+      const saved = sessionStorage.getItem(rollKey);
       if (saved) {
         const parsed = JSON.parse(saved) as { roll: number };
         if (typeof parsed.roll === 'number' && parsed.roll >= 1 && parsed.roll <= 20) {
@@ -102,7 +104,8 @@ export function useChatDice() {
     } catch {
       /* ignore */
     }
-  }, []);
+    return stopAnimation;
+  }, [rollKey, stopAnimation]);
 
   return {
     diceMode,

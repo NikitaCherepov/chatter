@@ -40,7 +40,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
 }).outputText, { exports: module.exports, crypto, ArrayBuffer, Uint8Array, Event, AbortController, console: { error() {} },
   localStorage: testStorage,
   __TTS_PREVIEW_TEXTS__: { ru: 'Russian voice sample' },
-  window: Object.assign(windowEvents, { electronAPI: {
+  window: Object.assign(windowEvents, { electronAPI: { localVoicePackageStatus: async () => ({ installed: true }),
     configureSpeechWarmup: async (config: typeof warmupCalls[number]) => { warmupCalls.push({ ...config }); },
     stopSpeechProcess: async (_engine: string, pid: number) => ({ stopped: pid === 44 }),
     localSpeechStop: async (engine: string) => { localStops.push(engine); },
@@ -50,7 +50,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
     }, listLocalSpeechModels: async () => { catalogLoads++; return listModels(); } } }),
   speechSynthesis: { cancel() {}, getVoices: () => [], addEventListener() {}, speak: (utterance: any) => utterances.push(utterance) },
   SpeechSynthesisUtterance: class { constructor(public text: string) {} },
-  require: (name: string) => name === './audioManager' ? { audioManager: { abort() { streamTicket++; }, playPcmStream: async (read: Function, volume: number) => { const ticket = streamTicket; await read(); if (ticket === streamTicket) audio.push(volume); }, stopWithFade: async () => {}, playBuffer: async (_buffer: unknown, volume: number) => { audio.push(volume); } } }
+  require: (name: string) => name === './storage-identity' ? { accountScope: () => 'preview' } : name === './audioManager' ? { audioManager: { abort() { streamTicket++; }, playPcmStream: async (read: Function, volume: number) => { const ticket = streamTicket; await read(); if (ticket === streamTicket) audio.push(volume); }, stopWithFade: async () => {}, playBuffer: async (_buffer: unknown, volume: number) => { audio.push(volume); } } }
     : name.endsWith('/i18n') ? { __esModule: true, default: i18n }
     : name.endsWith('/local-speech-catalog') ? speechCatalog
     : name === './tts-voices' ? require('../src/renderer/lib/tts-voices.ts')
@@ -62,7 +62,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
 });
 const { ttsPreview, ttsStopPreview, ttsIsPreviewPlaying, setTtsSettings } = module.exports;
 const { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels } = module.exports;
-assert.equal(getTtsModels().map((model: { id: string }) => model.id).join(','), 'piper,builtin');
+assert.equal(getTtsModels().map((model: { id: string }) => model.id).join(','), speechCatalog.DEFAULT_LOCAL_VOICE.modelId + ',builtin');
 assert.equal(getTtsModels()[0].voices.length, 0);
 const preCatalogPreview = new AbortController();
 const pendingLocalPreview = ttsPreview('chimera', 'ru-male', { signal: preCatalogPreview.signal });
@@ -90,13 +90,15 @@ await fetchLocalTtsModels();
 assert.equal(getTtsModels().some((model: { id: string }) => model.id === 'chimera'), false);
 listModels = async () => models;
 await fetchLocalTtsModels();
+// Piper checks its installed package asynchronously before synthesis starts.
+const waitForPiper = () => new Promise<void>(resolve => setImmediate(resolve));
 let complete!: (buffer: ArrayBuffer) => void;
 generate = () => new Promise(resolve => { complete = resolve; });
-const canceled = new AbortController(); const pending = ttsPreview('piper', 'ru', { signal: canceled.signal, throwOnError: true });
+const canceled = new AbortController(); const pending = ttsPreview('piper', 'ru', { signal: canceled.signal, throwOnError: true }); await waitForPiper();
 assert.equal(ttsIsPreviewPlaying(), true); canceled.abort(); assert.equal(ttsIsPreviewPlaying(), false);
 complete(new ArrayBuffer(8)); await pending; assert.equal(audio.length, 0, 'canceled late generation never plays');
 
-const stale = ttsPreview('piper', 'ru');
+const stale = ttsPreview('piper', 'ru'); await waitForPiper();
 const builtin = ttsPreview('builtin', '__default', { volume: .65 }); assert.equal(utterances.at(-1).volume, .65);
 complete(new ArrayBuffer(8)); await stale; assert.equal(ttsIsPreviewPlaying(), true, 'an old result cannot clear the new preview state');
 ttsStopPreview(); await builtin; assert.equal(ttsIsPreviewPlaying(), false);
@@ -109,7 +111,7 @@ await assert.rejects(failed, /synthesis-failed/); assert.equal(ttsIsPreviewPlayi
 await assert.rejects(ttsPreview('unsupported', 'voice', { throwOnError: true }), /unsupported/);
 
 generate = () => new Promise(resolve => { complete = resolve; }); const beforeChange = audio.length;
-const changed = ttsPreview('piper', 'ru'); setTtsSettings({ modelId: 'builtin', voiceId: '__default', volume: .3, sfxVolume: .3 });
+const changed = ttsPreview('piper', 'ru'); await waitForPiper(); setTtsSettings({ modelId: 'builtin', voiceId: '__default', volume: .3, sfxVolume: .3 });
 complete(new ArrayBuffer(8)); await changed; assert.equal(audio.length, beforeChange, 'applying voice settings cancels a previous pending preview');
 let completeRemote!: (value: any) => void;
 remote = () => new Promise(resolve => { completeRemote = resolve; });
@@ -134,7 +136,7 @@ assert.equal(previewRequests.at(-1)!.signal.aborted, true);
 assert.equal(audio.length, beforeStreamingCancellation);
 const { KITTEN_MODEL_IDS, KITTEN_MODEL_VOICES } = kittenVoices;
 generate = () => new Promise(resolve => { complete = resolve; });
-const monitored = ttsPreview('piper', 'ru');
+const monitored = ttsPreview('piper', 'ru'); await waitForPiper();
 await module.exports.unloadSpeechProcess('piper', 43);
 assert.equal(ttsIsPreviewPlaying(), true, 'a stale task manager row cannot silence the replacement');
 await module.exports.unloadSpeechProcess('piper', 44);

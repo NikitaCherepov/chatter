@@ -112,6 +112,47 @@ export class TranscriptArchive {
     return rows.sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  async recover(source: string, target: string): Promise<number> {
+    if (source === target) return 0;
+    const from = join(this.root, account(source));
+    const stat = await fs.lstat(from).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (!stat) return 0;
+    if (!stat.isDirectory()) throw Error('transcript_scope');
+    const to = await this.folder(target);
+    let copied = 0;
+    for (const id of await fs.readdir(from)) {
+      if (!validId.test(id)) continue;
+      const dest = join(to, id);
+      if (await fs.lstat(dest).then(() => true, error => {
+        if (error.code !== 'ENOENT') throw error;
+        return false;
+      })) continue;
+      // Reuse the archive's validation and keep text-only entries when audio is missing or damaged.
+      const record = await this.open(source, id).catch(() => null);
+      if (!record) continue;
+      const { audioUrl, translations, ...metadata } = record;
+      const temp = await fs.mkdtemp(join(to, '.recover-'));
+      try {
+        if (audioUrl) {
+          const { file, name } = await this.mediaFile(audioUrl);
+          await fs.copyFile(file, join(temp, name), constants.COPYFILE_EXCL);
+        }
+        for (const [language, texts] of Object.entries(translations ?? {})) {
+          await fs.writeFile(join(temp, 'translation-' + language + '.json'), JSON.stringify({ id, texts }), { flag: 'wx' });
+        }
+        await fs.writeFile(join(temp, 'transcript.json'), JSON.stringify(metadata), { flag: 'wx' });
+        await fs.rename(temp, dest);
+        copied++;
+      } catch (error) {
+        await fs.rm(temp, { recursive: true, force: true });
+        throw error;
+      }
+    }
+    return copied;
+  }
+
   // A converted track can be played and exported even before speech recognition starts.
   async prepareMp3(scope: string, source: string, convert: (output: string) => Promise<void>, signal: AbortSignal) {
     const id = randomUUID();

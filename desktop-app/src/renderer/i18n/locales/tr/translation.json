@@ -3787,6 +3787,18 @@
     "browser": "Paylaşılan tarayıcı",
     "interrupted": "Çalışma kesintiye uğradı"
   },
+  "storageRecovery": {
+    "mcp": "Önceki MCP otomatik onaylarını geri yükle",
+    "title": "Önceki bağlantının verilerini geri yükle",
+    "help": "Aynı Chatter örneği ve hesap için önceki adresi girin. Arşiv ve izinler dahil eksik veriler kopyalanır. Özgün kayıtlar korunur.",
+    "source": "Önceki adres",
+    "global": "Adresi olmayan eski kayıtları dahil et",
+    "restore": "Geri yükle",
+    "done": "Eklenen kayıt sayısı: {{count}}. Tüm değişiklikleri görmek için depolama alanını yeniden açın.",
+    "empty": "Geri yüklenecek yeni kayıt yok",
+    "error": "Veriler geri yüklenemedi. Adresi kontrol edip tekrar deneyin.",
+    "claimed": "Bu kaynak zaten başka bir hesaba bağlı"
+  },
   "storageSwitch": {
     "title": "Depolama",
     "local": "Bu bilgisayar",

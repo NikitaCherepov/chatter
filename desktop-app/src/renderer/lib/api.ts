@@ -1,4 +1,5 @@
 import { createRuntimeResourceEvents } from './runtime-resource-events';
+import { accountScope, DEVICE_SCOPE } from './storage-identity';
 import { acceptCommandOutput, clearCommandOutput } from './command-output';
 import type { AppearanceSettings } from './appearance-schema';
 import { MAX_INCOMING_VOICE_BASE64 } from '../../main/voice-transcription-contract';
@@ -152,6 +153,7 @@ export type UiSettings = {
 };
 
 type User = {
+  instance_id?: string;
   id: number;
   name: string | null;
   username: string | null;
@@ -184,8 +186,8 @@ type User = {
 let desktopSessionEpoch=0;
 export function captureDesktopRequestScope(){
  const identity=()=>{try{const value=loadTokens()?.access_token?.split('.')[1];if(!value)return null;const claims=JSON.parse(atob(value.replace(/-/g,'+').replace(/_/g,'/')));return JSON.stringify([claims.sub,claims.ver]);}catch{return null;}};
- const base=API_BASE,epoch=desktopSessionEpoch,owner=identity();
- return ()=>base===API_BASE&&epoch===desktopSessionEpoch&&owner===identity();
+ const base=API_BASE,epoch=desktopSessionEpoch,owner=identity(),scope=accountScope();
+ return ()=>base===API_BASE&&epoch===desktopSessionEpoch&&owner===identity()&&scope===accountScope();
 }
 
 export function loadTokens(): Tokens | null {
@@ -359,8 +361,9 @@ export function onBackendRestored(callback: () => void) {
 }
 
 export async function apiFetchResponse(path: string, options: ApiRequestInit = {}, scopeCurrent?: () => boolean): Promise<Response> {
+  const current = scopeCurrent ?? captureDesktopRequestScope();
   const guard = (response?: Response) => {
-    if (!scopeCurrent || scopeCurrent()) return;
+    if (current()) return;
     void response?.body?.cancel().catch(() => {});
     throw new Error('api_scope_changed');
   };
@@ -410,6 +413,7 @@ export async function apiFetchResponse(path: string, options: ApiRequestInit = {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    guard();
     throw new ApiError(res.status, body.error || 'unknown_error', body);
   }
 
@@ -1382,10 +1386,10 @@ let wsCallbacks: WsCallbacks = {};
 export function localMcpScope(userId?:number):string {
   const id=userId??JSON.parse(localStorage.getItem('chatter_user')||'null')?.id;
   if(!Number.isSafeInteger(id)||id<=0)throw new Error('mcp_account_not_ready');
-  return String(id);
+  return accountScope(id);
 }
 export function localSkillScope() {
-  return JSON.stringify([API_BASE, localMcpScope()]);
+  return DEVICE_SCOPE;
 }
 
 export async function enabledLocalSkills(scope = localSkillScope()) {
@@ -2215,7 +2219,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       try {
         const me = await fetchMe();
         if (!currentRequest() || controller.signal.aborted) throw Error('ui_scope_changed');
-        scope = JSON.stringify([API_BASE, me.id]);
+        scope = accountScope(me.id);
         const css = getComputedStyle(document.documentElement);
         const palette = Object.fromEntries([...css].filter(key => key.startsWith('--')).map(key => [key, css.getPropertyValue(key)]));
         const { widgetFont } = await import('./widget-shell-state'); palette['--font-ui'] = widgetFont();
@@ -2230,7 +2234,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       if (!['docs', 'preview'].includes(payload?.action)) throw Error('widget_bad_command');
       const me = await fetchMe();
       if (ws !== requestSocket) throw Error('widget_scope_changed');
-      const scope = JSON.stringify([API_BASE, me.id]);
+      const scope = accountScope(me.id);
       if (payload.action === 'docs') result = await window.electronAPI.localWidgets({ action: 'docs', scope });
       else {
         const preview = await window.electronAPI.localWidgets({ action: 'preview', scope, projectId: payload.id, diagnostics: true,
@@ -2273,7 +2277,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       result=await window.electronAPI.localMcpControl({...payload,config_revision:payload.config_revision,scope:localMcpScope(),request_id});
       if(payload.action==='install'||payload.action==='update_settings'){
         await syncLocalMcp(requestSocket).catch(()=>{});
-        wsCallbacks.onMcpSettingsUpdated?.();
+        if (currentRequest() && requestSocket === ws) wsCallbacks.onMcpSettingsUpdated?.();
       } else if(payload.action==='discover')void syncLocalMcp(requestSocket).catch(()=>{});
     } else if(ipc_type==='mcp_permission'){
       result=await window.electronAPI.localMcpManage({action:'configure',scope:localMcpScope(),id:payload.local_id,patch:{approval_policy:payload.approval_policy,expected_revision:payload.config_revision}});

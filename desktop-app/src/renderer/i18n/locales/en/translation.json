@@ -88,6 +88,18 @@
     "browser": "Shared browser",
     "interrupted": "Work interrupted"
   },
+  "storageRecovery": {
+    "mcp": "Restore previous MCP auto-approvals",
+    "title": "Restore data from a previous connection",
+    "help": "Enter the previous address for this same Chatter instance and account. Missing data, including the archive and permissions, will be copied. Original records will be kept.",
+    "source": "Previous address",
+    "global": "Include older records without an address",
+    "restore": "Restore",
+    "done": "Records added: {{count}}. Reopen storage to see all changes.",
+    "empty": "No new records to restore",
+    "error": "Could not restore data. Check the address and try again.",
+    "claimed": "This source is already linked to another account"
+  },
   "storageSwitch": {
     "title": "Storage",
     "local": "This PC",

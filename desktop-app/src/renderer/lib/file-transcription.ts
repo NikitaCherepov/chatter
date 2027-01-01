@@ -1,5 +1,6 @@
+import { accountScope } from './storage-identity';
 import { useEffect, useSyncExternalStore } from 'react';
-import { API_BASE, ApiError, captureDesktopRequestScope, trackDesktopOperation, type ReasoningLevel } from './api';
+import { ApiError, captureDesktopRequestScope, trackDesktopOperation, type ReasoningLevel } from './api';
 import { generateUtility } from './utility-ai';
 import { getSpeechRecognitionLanguage, getSpeechRecognitionSource } from './speechRecognition';
 import { transcribeWavOnServer } from './transcription';
@@ -33,7 +34,7 @@ const empty = { status: 'ready', started: 0, elapsed: 0, processed: 0, error: un
 function archiveScope() {
   try {
     const id = JSON.parse(localStorage.getItem('chatter_user') || 'null')?.id;
-    return Number.isSafeInteger(id) && id > 0 ? JSON.stringify([API_BASE, id]) : null;
+    return Number.isSafeInteger(id) && id > 0 ? accountScope(id) : null;
   } catch { return null; }
 }
 

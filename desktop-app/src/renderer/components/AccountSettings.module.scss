@@ -324,3 +324,12 @@
     cursor: default;
   }
 }
+
+.recovery {
+  padding: 14px 0;
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  summary { cursor: pointer; }
+  p { margin: 0; }
+  .accountFields { margin-top: 12px; }
+  label { display: flex; align-items: center; gap: 6px; }
+}

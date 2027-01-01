@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import type { AppearanceShellState } from '../../main/appearance-shell-types';
 import type { useDesktopChatView } from './desktop-chat-view';
 import * as api from './api';
+import { accountScope } from './storage-identity';
 import { useChatSearch } from './use-chat-search';
 import { promoteChatInFolder } from './chat-list-order';
 import {
@@ -83,7 +84,7 @@ export function useChatLibrary({
   const [unfiledChatCount, setUnfiledChatCount] = useState(0);
   const [expandedFolders, setExpandedFolders] = useState<Record<number, boolean>>(() => {
     try {
-      const raw = localStorage.getItem('chatter_expanded_folders');
+      const raw = localStorage.getItem('chatter_expanded_folders:' + accountScope(userId));
       return raw ? (JSON.parse(raw) as Record<number, boolean>) : {};
     } catch {
       return {};

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import * as prefs from '../lib/player-instructions-api';
 import { API_BASE } from '../lib/api';
+import { instanceKey } from '../lib/storage-identity';
 import { useAuth } from '../lib/auth';
 import { formatQuestionnaireAnswer, type QuestionnaireAnswers } from '../lib/message-questionnaires';
 import { QuestionnaireCard } from './Questionnaire';
@@ -223,7 +224,7 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
             <p>{formatQuestionnaireAnswer(selected.answers![question.id])}</p>
           </li>)}</ol>
         </section> : <>
-          {!selected.answers && <QuestionnaireCard key={selected.id} form={selected.questionnaire} storageKey={`chatter:player-survey:${JSON.stringify([API_BASE, user?.id, selected.id])}`} disabled={busy} submitted={selected.answers || undefined} onSubmit={completeAnswers} />}
+          {!selected.answers && <QuestionnaireCard key={selected.id} form={selected.questionnaire} storageKey={`chatter:player-survey:${JSON.stringify([instanceKey(), user?.id, selected.id])}`} disabled={busy} submitted={selected.answers || undefined} onSubmit={completeAnswers} />}
           {selected.answers && selected.draft === null && <p>{t('playerInstructions.noDraft')}</p>}
           {selected.answers && selected.draft === null && <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => void completeAnswers(selected.answers!).catch(() => {})}>{t(busy ? 'playerInstructions.generating' : 'playerInstructions.retryDraft')}</button>}
         </>}

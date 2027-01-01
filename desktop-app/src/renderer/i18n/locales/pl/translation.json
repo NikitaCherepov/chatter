@@ -3787,6 +3787,18 @@
     "browser": "Współdzielona przeglądarka",
     "interrupted": "Praca przerwana"
   },
+  "storageRecovery": {
+    "mcp": "Przywróć wcześniejsze automatyczne zatwierdzenia MCP",
+    "title": "Przywróć dane z poprzedniego połączenia",
+    "help": "Podaj poprzedni adres tej samej instancji Chattera dla tego konta. Brakujące dane, w tym archiwum i uprawnienia, zostaną skopiowane. Oryginalne wpisy zostaną zachowane.",
+    "source": "Poprzedni adres",
+    "global": "Uwzględnij starsze wpisy bez adresu",
+    "restore": "Przywróć",
+    "done": "Liczba dodanych wpisów: {{count}}. Otwórz ponownie miejsce zapisu, aby zobaczyć wszystkie zmiany.",
+    "empty": "Brak nowych wpisów do przywrócenia",
+    "error": "Nie udało się przywrócić danych. Sprawdź adres i spróbuj ponownie.",
+    "claimed": "To źródło jest już powiązane z innym kontem"
+  },
   "storageSwitch": {
     "title": "Miejsce zapisu",
     "local": "Ten komputer",

@@ -1,9 +1,10 @@
+import { instanceKey } from '../lib/storage-identity';
 import { useEffect, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import s from './ExtensionHeader.module.scss';
 import type { WidgetSnapshot } from '../../main/widgets';
-import { API_BASE, captureDesktopRequestScope, onWebSocketConnect } from '../lib/api';
+import { captureDesktopRequestScope, onWebSocketConnect } from '../lib/api';
 import { useAppearance } from '../lib/appearance-service';
 import { availableUpdate, libraryKey, libraryVersions, readLinks } from '../lib/theme-library';
 
@@ -35,7 +36,7 @@ export function ExtensionUpdates({ widgets, userId, open }: {
   const directory = workspace?.directory;
   useEffect(() => {
     if (!directory) return;
-    const key = JSON.stringify(['extension-updates', API_BASE, userId, directory, widgets.directory]);
+    const key = JSON.stringify(['extension-updates', instanceKey(), userId, directory, widgets.directory]);
     const current = captureDesktopRequestScope();
     const controller = new AbortController();
     const { signal } = controller;

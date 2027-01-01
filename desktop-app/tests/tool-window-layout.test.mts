@@ -10,6 +10,10 @@ const context: any = { exports: {}, console, window: { addEventListener: () => {
   openToolWindow: async (payload: any) => { opens.push(payload); return { opened: true }; },
   dockToolWindow: (id: string) => { docks.push(id); return new Promise<void>(resolve => { dockResolve = () => { context.exports.setToolLayout(id, { mode: 'sidebar' }); resolve(); }; }); },
 } } };
+context.require = (id: string) => {
+  assert.equal(id, './storage-identity');
+  return { accountScope: () => '["fixture",1]' };
+};
 vm.createContext(context); vm.runInContext(code, context);
 const tools = context.exports;
 tools.handleDesktopAction({ action: 'open_widget', target: 'browser', value: { layout: 'fullscreen' } });

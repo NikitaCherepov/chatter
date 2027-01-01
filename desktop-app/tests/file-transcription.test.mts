@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -98,6 +98,40 @@ test('history survives reopening, is account-specific and deletes only the saved
   const missing = await archive.save(scope, data, source + '.missing.wav');
   assert.equal(missing.audioUrl, null);
   assert.deepEqual((await archive.open(scope, missing.id)).cues, data.cues);
+});
+
+test('recover copies validated history once and never follows links or replaces target data', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chatter-recover-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const archive = new TranscriptArchive(dir);
+  const source = JSON.stringify(['http://127.0.0.1:39101', 1]);
+  const target = JSON.stringify(['local:272993b1-c34f-4696-946c-4c236b019ef1', 1]);
+  const wav = encodeDictationWav(Buffer.alloc(bytesPerSecond));
+  const path = join(dir, 'clip.wav');
+  writeFileSync(path, wav);
+  const data = { name: 'clip.wav', size: wav.length, status: 'done', engine: 'gigaam', language: 'auto',
+    elapsed: 350, processed: 1000, format: 'txt', timestamps: true, cues: [{ start: 0, end: 1000, text: 'Привет' }] };
+  const { id, audioUrl } = await archive.save(source, data, path);
+  const folder = join(await archive.folder(source), id);
+  await archive.saveTranslation(source, id, 'en', ['Hello']);
+  writeFileSync(join(folder, 'translation-fr.json'), '{}');
+  writeFileSync(join(folder, 'extra.txt'), 'private');
+  const broken = await archive.save(source, data, path);
+  writeFileSync(join(await archive.folder(source), broken.id, 'audio.wav'), 'short');
+  symlinkSync(folder, join(await archive.folder(source), '12345678-4321-4321-4321-fbcd12123456'), 'junction');
+  assert.equal(await archive.recover(source, target), 2);
+  const copy = await archive.open(target, id);
+  assert.deepEqual(copy.translations, { en: ['Hello'] });
+  assert.notEqual(copy.audioUrl, audioUrl);
+  assert.deepEqual(readFileSync(await archive.audioPath(copy.audioUrl)), wav);
+  assert.equal((await archive.open(target, broken.id)).audioUrl, null);
+  for (const [key, file] of [[id, 'extra.txt'], [id, 'translation-fr.json'], [broken.id, 'audio.wav']])
+    assert(!existsSync(join(await archive.folder(target), key, file)));
+  await archive.saveTranslation(target, id, 'en', ['Hi']);
+  assert.equal(await archive.recover(source, target), 0);
+  assert.deepEqual((await archive.open(target, id)).translations, { en: ['Hi'] });
+  assert.deepEqual((await archive.open(source, id)).translations, { en: ['Hello'] });
+  assert.deepEqual(readFileSync(await archive.audioPath(audioUrl)), wav);
 });
 
 test('resuming a stopped transcript appends once and keeps its audio and translation prefix', async t => {

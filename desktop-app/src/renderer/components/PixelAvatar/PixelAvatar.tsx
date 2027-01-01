@@ -6,6 +6,7 @@ import { getGifDurationMs } from './gifDuration';
 import type { SetDisplayStatePayload } from './schema';
 import { resolveImageUrl } from '../../lib/api';
 import { openToolInLastLayout } from '../../lib/tools';
+import { accountScope } from '../../lib/storage-identity';
 import type { BackgroundActivity, BackgroundActivitySnapshot } from '../../../main/background-activity-registry';
 import s from './PixelAvatar.module.scss';
 
@@ -24,19 +25,17 @@ function randomBlinkDelay(): number {
 
 // ── Persistence ────────────────────────────────────────────────────────────
 
-const CACHE_KEY = 'pixel_avatar_mood';
-
-function loadCachedMood(): BaseMood {
+function loadCachedMood(key: string): BaseMood {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = localStorage.getItem(key);
     if (raw) return raw;
   } catch {}
   return 'idle';
 }
 
-function cacheMood(mood: BaseMood) {
+function cacheMood(key: string, mood: BaseMood) {
   try {
-    localStorage.setItem(CACHE_KEY, mood);
+    localStorage.setItem(key, mood);
   } catch {}
 }
 
@@ -81,7 +80,8 @@ export function PixelAvatar({ chatId = null, dockAlign = 'end', fallbackImageUrl
   const [activeReaction, setActiveReaction] = useState<{ src: string; duration: number } | null>(null);
 
   // -- State: Base mood (lowest priority) --
-  const [baseMood, setBaseMood] = useState<BaseMood>(loadCachedMood);
+  const moodKey = 'pixel_avatar_mood:' + accountScope();
+  const [baseMood, setBaseMood] = useState<BaseMood>(() => loadCachedMood(moodKey));
   const [blinking, setBlinking] = useState(false);
   const [blinkKey, setBlinkKey] = useState(0);
 
@@ -188,7 +188,7 @@ export function PixelAvatar({ chatId = null, dockAlign = 'end', fallbackImageUrl
 
     if (payload.base_mood) {
       setBaseMood(payload.base_mood);
-      cacheMood(payload.base_mood);
+      cacheMood(moodKey, payload.base_mood);
     }
 
     // Start a looping reaction (replaces any current loop)
@@ -200,7 +200,7 @@ export function PixelAvatar({ chatId = null, dockAlign = 'end', fallbackImageUrl
     if (payload.reactions && payload.reactions.length > 0) {
       setReactionQueue((prev) => [...prev, ...payload.reactions!]);
     }
-  }, [controlEnabled]);
+  }, [controlEnabled, moodKey]);
 
   useEffect(() => {
     if (controlEnabled) return;

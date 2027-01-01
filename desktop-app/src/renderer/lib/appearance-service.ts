@@ -1,3 +1,4 @@
+import { accountScope } from './storage-identity';
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useAuth } from './auth';
@@ -251,7 +252,7 @@ export function useAppearance() {
   const mutation = useMutation({
     // Saving from a preview or a bot proposal follows the same selection as the editor.
     mutationFn: async ({ localDraftOf, ...command }: AppearanceCommand & { localDraftOf?: AppearanceProfile }) => {
-      const scope = JSON.stringify([api.API_BASE, user?.id]);
+      const scope = accountScope(user?.id);
       const snapshot = await updateAppearance(
         command.action === 'save' && command.apply && !command.profile.shell && shellActive
           ? { ...command, keepShell: true } : command,

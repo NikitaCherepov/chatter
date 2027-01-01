@@ -9,6 +9,7 @@ import { ChatComposerPanel } from '../components/ChatComposerPanel';
 import { useComposerDrop } from '../components/ChatComposer';
 import { ChatRoomSidebar } from '../components/ChatRoomSidebar';
 import * as api from '../lib/api';
+import { instanceKey } from '../lib/storage-identity';
 import { useAuth } from '../lib/auth';
 import type { ChatLayout } from '../lib/chat-layout-schema';
 import { useChatPromptKey } from '../lib/chat-prompt-queries';
@@ -96,7 +97,8 @@ export function useChatSession(view: ReturnType<typeof useSessionView>, services
   const voicePreviewRef = useRef<HTMLOutputElement>(null);
   const conversationCaptionRef = useRef<HTMLDivElement>(null);
   const manualVoiceRef = useRef({ id: 0, pending: false });
-  const dice = useChatDice();
+  const composerScope = JSON.stringify([instanceKey(), user?.id, viewChatId]);
+  const dice = useChatDice(composerScope);
   const { diceMode, startDiceRollAnimation, finishDiceRoll } = dice;
   const [roomOpen, setRoomOpen] = useState(false);
   const roomState = useChatRoom({
@@ -146,7 +148,6 @@ export function useChatSession(view: ReturnType<typeof useSessionView>, services
   useEffect(() => ttsSubscribe((_id, state) => setTtsPlayback(state)), []);
 
   const composerScopeRef = useRef({ key: '', epoch: 0 });
-  const composerScope = JSON.stringify([api.API_BASE, user?.id, viewChatId]);
   if (composerScopeRef.current.key !== composerScope) {
     composerScopeRef.current = { key: composerScope, epoch: composerScopeRef.current.epoch + 1 };
   }

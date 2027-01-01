@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { DEVICE_SCOPE } from './storage-identity';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -40,6 +41,7 @@ type RecordData = {
   selected_tools: string[] | null;
   tool_mode_exceptions?: string[];
   approval_policy?: McpApprovalPolicy;
+  account_approvals?: Record<string, McpApprovalPolicy>;
   config_revision?: string;
   config: LocalMcpConfig;
   metadata: Metadata;
@@ -72,6 +74,16 @@ const visibleBotArgs = new Set([
 ]);
 const accountIdPattern = /^[1-9][0-9]*$/;
 const localIdPattern = /^[a-f0-9-]{36}$/;
+
+// Account-scoped approvals travel with the encrypted record. The package stays on the device.
+function storageScope(scope: string) {
+  if (typeof scope !== 'string' || !scope.startsWith('[')) return scope;
+  const pair = JSON.parse(scope);
+  if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || !pair[0] ||
+      !Number.isSafeInteger(pair[1]) || pair[1] < 1 || scope.length > 2048)
+    throw new Error('mcp_invalid_account_scope');
+  return DEVICE_SCOPE;
+}
 
 export class LocalMcpManager {
   private sessions = new Map<string, { client: Client; stderr: string }>();
@@ -147,7 +159,9 @@ export class LocalMcpManager {
     return record;
   }
   private async scanLegacyScopes() {
-    const scopes = new Map<string, string[]>();
+    // Keep packages in place. Their executables and working directories depend on the original scope.
+    const deviceScopes: string[] = [];
+    const scopes = new Map<string, string[]>([[DEVICE_SCOPE, deviceScopes]]);
     const root = path.resolve(this.root, 'accounts');
     const folders = await fs.readdir(root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return [];
@@ -165,9 +179,10 @@ export class LocalMcpManager {
           record.id !== entry.name || this.account(record.scope) !== directory
         ) continue;
         const separator = record.scope.lastIndexOf(':');
-        if (separator < 0) break;
         const id = record.scope.slice(separator + 1);
         if (accountIdPattern.test(id)) {
+          deviceScopes.push(record.scope);
+          if (separator < 0) break;
           const matches = scopes.get(id) || [];
           matches.push(record.scope);
           scopes.set(id, matches);
@@ -178,7 +193,7 @@ export class LocalMcpManager {
     return scopes;
   }
   private async getLegacyScopes(scope: string): Promise<string[]> {
-    if (!accountIdPattern.test(scope)) return [];
+    if (scope !== DEVICE_SCOPE && !accountIdPattern.test(scope)) return [];
     this.legacyScopes ??= this.scanLegacyScopes().catch((error) => {
       this.legacyScopes = undefined;
       throw error;
@@ -186,6 +201,7 @@ export class LocalMcpManager {
     return (await this.legacyScopes).get(scope) ?? [];
   }
   private async read(scope: string, id: string): Promise<RecordData> {
+    scope = storageScope(scope);
     try {
       return await this.readStored(scope, id);
     } catch (error: any) {
@@ -207,7 +223,7 @@ export class LocalMcpManager {
     await fs.writeFile(path.join(dir, 'config.tmp'), encrypted);
     await fs.rename(path.join(dir, 'config.tmp'), path.join(dir, 'config.bin'));
   }
-  private public(record: RecordData) {
+  private public(record: RecordData, scope = record.scope) {
     const source = localMcpSource(record.config);
     const pinnedVersion = source?.version;
     const legacyVersion =
@@ -217,7 +233,8 @@ export class LocalMcpManager {
         : undefined;
     return {
       id: record.id,
-      approval_policy: record.approval_policy || emptyMcpApproval(),
+      approval_policy: (storageScope(scope) === DEVICE_SCOPE
+        ? record.account_approvals?.[scope] : record.approval_policy) ?? emptyMcpApproval(),
       config_revision: record.config_revision,
       name: record.name,
       enabled: record.enabled,
@@ -412,7 +429,8 @@ export class LocalMcpManager {
     }
     return result;
   }
-  async list(scope: string) {
+  async list(owner: string) {
+    const scope = storageScope(owner);
     const result = new Map<string, ReturnType<LocalMcpManager['public']>>();
     for (const storedScope of [scope, ...(await this.getLegacyScopes(scope))]) {
       const entries = await fs.readdir(this.account(storedScope)).catch((error: NodeJS.ErrnoException) => {
@@ -425,10 +443,32 @@ export class LocalMcpManager {
           if (error.code === 'ENOENT') return null;
           throw error;
         });
-        if (record) result.set(id, this.public(record));
+        if (record) result.set(id, this.public(record, owner));
       }
     }
     return [...result.values()];
+  }
+  // Called only after explicit recovery of an address and account. A numeric folder alone
+  // cannot establish which instance originally approved an operation.
+  async recoverApprovals(source: string, target: string): Promise<number> {
+    if (storageScope(source) !== DEVICE_SCOPE || storageScope(target) !== DEVICE_SCOPE ||
+        source === DEVICE_SCOPE || target === DEVICE_SCOPE) throw new Error('mcp_invalid_account_scope');
+    const [base, user] = JSON.parse(source);
+    if (user !== JSON.parse(target)[1]) throw new Error('mcp_local_account_mismatch');
+    let copied = 0;
+    for (const { id } of await this.list(target)) {
+      await this.serialized(id, async () => {
+        const record = await this.read(target, id);
+        if (record.account_approvals?.[target]) return;
+        const policy = record.account_approvals?.[source] ??
+          (record.scope === base + ':' + user ? record.approval_policy : undefined);
+        if (!policy) return;
+        (record.account_approvals ??= {})[target] = normalizeMcpApproval(policy);
+        await this.write(record);
+        copied++;
+      });
+    }
+    return copied;
   }
   private async preparePython(
     scope: string,
@@ -485,17 +525,18 @@ export class LocalMcpManager {
     config.env = { ...config.user_env, ...config.managed_env };
   }
   async install(
-    scope: string,
+    owner: string,
     input: LocalMcpInput,
     progress?: (phase: LocalMcpInstallPhase) => void,
     signal?: AbortSignal,
   ) {
+    const scope = storageScope(owner);
     if (this.installing.has(scope)) throw new Error('mcp_install_busy');
     this.installing.add(scope);
     try {
       const config = resolveLocalInput(input);
       config.user_env = { ...config.env };
-      const entries = await this.list(scope);
+      const entries = await this.list(owner);
       signal?.throwIfAborted();
       const source = localMcpSource(config);
       if (input.reuse_existing && source) {
@@ -561,7 +602,7 @@ export class LocalMcpManager {
         record.error = detail.length > 2000 ? detail.slice(0, 1960) + '\n[diagnostic truncated]' : detail;
         await this.write(record);
       }
-      return this.public(record);
+      return this.public(record, owner);
     } finally {
       this.installing.delete(scope);
     }
@@ -741,7 +782,7 @@ export class LocalMcpManager {
           config.git)
       )
         throw new Error('mcp_invalid_package_version');
-      if (version && config.installed_version === version) return this.public(current);
+      if (version && config.installed_version === version) return this.public(current, scope);
       const npm = config.npm
         ? npmSpec(config.npm.replace(/@[^/@]+$/, '') + (version ? '@' + version : ''))
         : undefined;
@@ -781,14 +822,14 @@ export class LocalMcpManager {
         await this.removePackageGeneration(current.scope, id, generation).catch(() => {});
         current.error = String(error instanceof Error ? error.message : error).slice(0, 2000);
         await this.write(current);
-        return this.public(current);
+        return this.public(current, scope);
       } finally {
         this.busy.delete(id);
       }
       const previousGeneration = config.package_generation ?? config.git_generation;
       if (previousGeneration)
         await this.removePackageGeneration(current.scope, id, previousGeneration).catch(() => {});
-      return this.public(candidate);
+      return this.public(candidate, scope);
     });
   }
   async configure(scope: string, id: string, patch: any, bot = false) {
@@ -813,7 +854,7 @@ export class LocalMcpManager {
         await this.write(current);
       });
     }
-    return this.public(await this.read(scope, id));
+    return this.public(await this.read(scope, id), scope);
   }
   private async configureRecord(scope: string, id: string, patch: any, bot: boolean) {
     const record = await this.read(scope, id);
@@ -832,8 +873,12 @@ export class LocalMcpManager {
       record.name = patch.name.trim().slice(0, 120);
       record.config.name = record.name;
     }
-    if (patch.approval_policy !== undefined)
-      record.approval_policy = normalizeMcpApproval(patch.approval_policy);
+    if (patch.approval_policy !== undefined) {
+      const policy = normalizeMcpApproval(patch.approval_policy);
+      if (scope === DEVICE_SCOPE) throw new Error('mcp_invalid_account_scope');
+      if (storageScope(scope) === DEVICE_SCOPE) (record.account_approvals ??= {})[scope] = policy;
+      else record.approval_policy = policy;
+    }
     if (patch.enabled !== undefined) {
       if (typeof patch.enabled !== 'boolean') throw new Error('mcp_invalid_connection');
       record.enabled = patch.enabled;
@@ -943,7 +988,7 @@ export class LocalMcpManager {
       record.config_revision = crypto.randomUUID();
     if (!record.enabled) await this.stop(id);
     await this.write(record);
-    return { summary: this.public(record), restart: launchConfigChanged && record.enabled };
+    return { summary: this.public(record, scope), restart: launchConfigChanged && record.enabled };
   }
   async control(scope: string, payload: any, progress?: (phase?: LocalMcpInstallPhase) => void) {
     if (payload.action === 'read_settings') {

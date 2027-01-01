@@ -51,6 +51,17 @@ export class ThemeStorage {
       throw new Error('theme_storage_read_failed');
     }
   }
+  copyMissing(source: string, target: string) {
+    const saved = this.read(source).values;
+    const current = this.read(target).values;
+    let count = 0;
+    for (const [key, value] of Object.entries(saved)) {
+      if (Object.prototype.hasOwnProperty.call(current, key)) continue;
+      this.request(target, { operation: 'set', key, value });
+      count++;
+    }
+    return count;
+  }
   request(id: string, request: ThemeStorageRequest, origin?: string): ThemeStorageSnapshot {
     if (!request || !['read', 'set', 'remove'].includes(request.operation))
       throw new Error('theme_storage_invalid_request');

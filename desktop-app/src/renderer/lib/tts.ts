@@ -1,3 +1,4 @@
+import { accountScope } from './storage-identity';
 /**
  * Text-to-Speech service.
  *
@@ -17,7 +18,7 @@ import { DEFAULT_LOCAL_VOICE, LOCAL_SPEECH_MODELS, isLocalSpeechId, synthesisPro
 import { voiceLanguageLabel } from './tts-voices';
 import { audioManager } from './audioManager';
 import i18n from '../i18n';
-import { API_BASE, captureDesktopRequestScope, fetchAudioBuffer, finishServerTtsStream, streamServerTts } from './api';
+import { captureDesktopRequestScope, fetchAudioBuffer, finishServerTtsStream, streamServerTts } from './api';
 import type { ServerTtsStreamRequest, MessageAudio } from './api';
 
 export type TtsPlaybackState = { messageId: number | null; status: 'idle' | 'loading' | 'playing' | 'paused' };
@@ -77,7 +78,7 @@ function loadSettings(): StoredTtsSettings {
 
 function selectedServerVoice(settings = loadSettings()): ServerVoiceSelection | undefined {
   const voice = settings.serverVoice;
-  if (voice?.base === API_BASE && voice?.modelId === settings.modelId && voice?.voiceId === settings.voiceId
+  if (voice?.base === accountScope() && voice?.modelId === settings.modelId && voice?.voiceId === settings.voiceId
     && typeof voice.lang === 'string') return voice;
 }
 
@@ -86,7 +87,7 @@ function saveSettings(s: TtsSettings): void {
   const voice = model?.voices.find(voice => voice.id === s.voiceId);
   const previous = selectedServerVoice();
   const serverVoice = voice && (model?.streamedAudio || s.modelId === 'cartesia')
-    ? { base: API_BASE, modelId: s.modelId, voiceId: s.voiceId, lang: voice.lang }
+    ? { base: accountScope(), modelId: s.modelId, voiceId: s.voiceId, lang: voice.lang }
     : previous?.modelId === s.modelId && previous.voiceId === s.voiceId ? previous : undefined;
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...s, serverVoice }));
 }

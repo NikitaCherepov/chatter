@@ -1,3 +1,4 @@
+import { DEVICE_SCOPE } from './storage-identity';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -172,7 +173,7 @@ export class WidgetStore {
   private scope(scope: unknown) {
     if (typeof scope !== 'string' || !scope || scope.length > 1000)
       throw Error('widget_scope_required');
-    return widgetStorageId(scope, 'layout');
+    return widgetStorageId(DEVICE_SCOPE, 'layout');
   }
   private instances(scope: string): WidgetInstance[] {
     const value = this.preferences.read(this.scope(scope)).values.instances;
@@ -184,6 +185,21 @@ export class WidgetStore {
       key: 'instances',
       value: instances as any,
     });
+  }
+  recoverLayout(source: string, target: string, storage: ThemeStorage) {
+    const saved = this.preferences.read(widgetStorageId(source, 'layout')).values.instances;
+    if (!Array.isArray(saved)) return 0;
+    const instances = this.instances(target);
+    let count = 0;
+    for (const item of saved as unknown as WidgetInstance[]) {
+      if (!item || !validId(item.id) || !validId(item.projectId)) continue;
+      const existing = instances.find(instance => instance.id === item.id);
+      if (existing && existing.projectId !== item.projectId) continue;
+      if (!existing) { instances.push(item); count++; }
+      count += storage.copyMissing(widgetStorageId(source, item.id), widgetStorageId(target, item.id));
+    }
+    if (count) this.save(target, instances);
+    return count;
   }
   load(scope: string): WidgetSnapshot {
     const snapshot = this.projects.load();

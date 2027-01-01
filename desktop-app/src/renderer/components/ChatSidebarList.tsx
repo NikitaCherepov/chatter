@@ -3,6 +3,7 @@ import { ChatApprovalBadge } from './ChatConfirmations/ChatApprovalBadge';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useChatWindow } from '../lib/chat-window-context';
+import { accountScope } from '../lib/storage-identity';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -422,11 +423,12 @@ export const ChatSidebarList = memo(function ChatSidebarList({
     ? activityGroupCounts(activityDays, chatGroupingNow)
     : undefined;
 
+  const foldersKey = 'chatter_expanded_folders:' + accountScope();
   const toggleFolder = (folderId: number) => {
     setExpandedFolders((current) => {
       const next = { ...current, [folderId]: current[folderId] === false };
       try {
-        localStorage.setItem('chatter_expanded_folders', JSON.stringify(next));
+        localStorage.setItem(foldersKey, JSON.stringify(next));
       } catch {
         /* ignore */
       }

@@ -65,6 +65,8 @@ export const getApiErrorMessage=(error,fallback)=>fallback;
 export const API_BASE='https://chatter.example';
 export const captureDesktopRequestScope=()=>()=>true;
 export const onRuntimeResourceUpdate=()=>()=>{};
+export const onRoomSession=()=>()=>{}, onWebSocketConnectionState=()=>()=>{};
+export const getWebSocketConnectionState=()=>'disconnected', isWsConnected=()=>false, sendRoomSession=()=>false;
 const unexpectedAudio=async()=>{throw new Error('Unexpected speech request in MCP UI test');};
 export const fetchAudioBuffer=unexpectedAudio, finishServerTtsStream=unexpectedAudio, streamServerTts=unexpectedAudio;
 let mcpUpdate;

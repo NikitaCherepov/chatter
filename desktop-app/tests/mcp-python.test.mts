@@ -468,6 +468,67 @@ try {
   });
   assert.equal(afterNpmFailure.content[0].text, 'still running');
   await manager.remove('test-account', npmEntry.id);
+  const { DEVICE_SCOPE: device } = require('../src/main/storage-identity.ts');
+  const legacy = await manager.install('http://127.0.0.1:39101:7', {
+    source: 'npx -y @example/fixture@1.0.0',
+  });
+  const numeric = await manager.install('19', {
+    source: JSON.stringify({ command: 'uvx', args: ['fake-mcp', fixture] }),
+  });
+  const allow = { allow_all: true, tools: [], resources: [] };
+  const deny = { allow_all: false, tools: [], resources: [] };
+  await manager.configure('http://127.0.0.1:39101:7', legacy.id, { approval_policy: allow });
+  await manager.configure('19', numeric.id, { approval_policy: allow });
+  await manager.closeAll();
+  const restarted = new LocalMcpManager(path.join(root, 'managed'),
+    (s: string) => Buffer.from(s), (b: Buffer) => b.toString());
+  try {
+    const owner = JSON.stringify(['local:272993b1-c34f-4696-946c-4c236b019ef1', 7]);
+    const other = JSON.stringify(['server:272993b1-c34f-4696-946c-4c236b019ef1', 7]);
+    const second = JSON.stringify(['local:272993b1-c34f-4696-946c-4c236b019ef1', 19]);
+    const old = JSON.stringify(['http://127.0.0.1:39101', 7]);
+    const fresh = await restarted.install(owner, {
+      source: JSON.stringify({ command: process.execPath, args: [fixture] }),
+    });
+    assert.deepEqual((await restarted.list(device)).map(item => item.id).sort(),
+      [legacy.id, numeric.id, fresh.id].sort(), 'device includes old URL and numeric account folders');
+    const policy = async (account: string, id: string) =>
+      (await restarted.list(account)).find((item: any) => item.id === id).approval_policy;
+    assert.deepEqual(await policy(owner, legacy.id), deny);
+    assert.deepEqual(await policy(second, numeric.id), deny);
+    assert.equal(await restarted.recoverApprovals(old, owner), 1);
+    assert.deepEqual(await policy(owner, legacy.id), allow);
+    assert.deepEqual(await policy(other, legacy.id), deny);
+    await restarted.configure(owner, legacy.id, { approval_policy: deny });
+    assert.equal(await restarted.recoverApprovals(old, owner), 0);
+    assert.deepEqual(await policy(owner, legacy.id), deny);
+    assert.deepEqual(await policy('http://127.0.0.1:39101:7', legacy.id), allow);
+    await restarted.configure(owner, fresh.id, { approval_policy: allow });
+    assert.deepEqual(await policy(owner, fresh.id), allow);
+    assert.deepEqual(await policy(other, fresh.id), deny);
+    assert.deepEqual(await policy(second, fresh.id), deny);
+    const tools = { ...deny, tools: ['echo'] };
+    const resources = { ...deny, resources: ['file:///fixture'] };
+    const changes = await Promise.all([
+      restarted.configure(owner, fresh.id, { approval_policy: tools }),
+      restarted.configure(other, fresh.id, { approval_policy: resources }),
+      restarted.configure(second, fresh.id, { approval_policy: allow }),
+    ]);
+    assert.deepEqual(changes.map(item => item.approval_policy), [tools, resources, allow]);
+    assert.deepEqual(await Promise.all([owner, other, second].map(key => policy(key, fresh.id))),
+      [tools, resources, allow], 'concurrent updates keep their own instance and account');
+    assert.equal(JSON.stringify(await restarted.list(owner)).includes('file:///fixture'), false);
+    for (const { id } of [legacy, numeric, fresh]) {
+      const call = await restarted.control(owner, {
+        local_id: id, action: 'call', tool: 'echo', arguments: { text: 'shared' },
+      });
+      assert.equal(call.content[0].text, 'shared');
+      await restarted.remove(device, id);
+    }
+    assert.deepEqual(await restarted.list(device), []);
+  } finally {
+    await restarted.closeAll();
+  }
   for (const directory of installedDirs) await assert.rejects(() => fs.access(directory), /ENOENT/);
   console.log(
     'PASS: Python and Git MCP parsing, manifest settings, discovery, restart, update rollback and cleanup',

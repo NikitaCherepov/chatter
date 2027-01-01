@@ -3778,6 +3778,18 @@
     "browser": "Navegador compartilhado",
     "interrupted": "Trabalho interrompido"
   },
+  "storageRecovery": {
+    "mcp": "Restaurar aprovações automáticas anteriores do MCP",
+    "title": "Restaurar dados de uma conexão anterior",
+    "help": "Informe o endereço anterior desta mesma instância do Chatter e desta conta. Os dados ausentes, incluindo o arquivo e as permissões, serão copiados. Os registros originais serão mantidos.",
+    "source": "Endereço anterior",
+    "global": "Incluir registros antigos sem endereço",
+    "restore": "Restaurar",
+    "done": "Registros adicionados: {{count}}. Reabra o armazenamento para ver todas as alterações.",
+    "empty": "Não há novos registros para restaurar",
+    "error": "Não foi possível restaurar os dados. Confira o endereço e tente novamente.",
+    "claimed": "Esta origem já está vinculada a outra conta"
+  },
   "storageSwitch": {
     "title": "Armazenamento",
     "local": "Este PC",

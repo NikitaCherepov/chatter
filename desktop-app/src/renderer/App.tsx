@@ -1,3 +1,4 @@
+import { accountScope } from './lib/storage-identity';
 import { Loader } from './components/Loader';
 import { RendererRecoveryProvider, useRendererRecovery } from './components/RendererRecovery';
 import { AppearanceController } from './components/AppearanceController';
@@ -120,7 +121,7 @@ function AppContent() {
 function NativeWidgetSession({ ready }: { ready: boolean }) {
   const { user, initialized } = useAuth();
   const scope = user && !user.must_change_password
-    ? JSON.stringify([api.API_BASE, user.id])
+    ? accountScope(user.id)
     : null;
   useEffect(() => {
     if (initialized && ready) {

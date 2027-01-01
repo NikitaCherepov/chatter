@@ -17,7 +17,9 @@ const build = await esbuild.build({
         b.onResolve({ filter: /^\.\/api$/ }, () => ({ path: 'mock-api', namespace: 'fixture' }));
         b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
           loader: 'js',
+          // Use API_BASE to simulate changing the active connection.
           contents:
+            "export const captureDesktopRequestScope=()=>{const base=API_BASE;return ()=>base===API_BASE};" +
             "export let API_BASE='https://chatter.example/backend';globalThis.__setMcpApiBase=value=>API_BASE=value;export const apiFetch=async(url,options)=>{globalThis.__mcpCalls.push({url,...options});if(url.startsWith('/api/v1/mcp/catalog?'))return {items:[{name:'Match',repository_url:'https://github.com/example/tool'},{name:'Other',repository_url:'https://github.com/other/tool'}]};return {authorization_url:'https://auth.example/authorize'}};export const localMcpScope=()=>'fixture-account';export const syncLocalMcp=async()=>{globalThis.__mcpCalls.push({url:'local-sync'})};",
         }));
       },
@@ -73,6 +75,11 @@ try {
       /fixture_restart_failed/);
     assert.equal((globalThis as any).__mcpCalls.at(-1).url,'local-sync',
       'persisted restart errors still resync public metadata before surfacing');
+    const pending = fixture.exports.removeLocalMcp('fixture-id');
+    (globalThis as any).__setMcpApiBase('https://other.example');
+    await pending;
+    assert.equal((globalThis as any).__mcpCalls.at(-1).url, 'native-settings',
+      'finishing an operation after a switch must not sync with the new connection');
   } finally {
     (globalThis as any).window=originalWindow;
   }

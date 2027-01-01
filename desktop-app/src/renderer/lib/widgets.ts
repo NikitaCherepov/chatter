@@ -1,7 +1,7 @@
+import { accountScope } from './storage-identity';
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './auth';
-import { API_BASE } from './api';
 import { normalizeWidgetShape, widgetPreset } from '../../main/widget-shape';
 import { carryDraftPermissions } from './theme-permissions';
 import { widgetEffectProfile, withWidgetLayout } from '../../main/widget-effects';
@@ -55,7 +55,7 @@ export function applyWidgetLayout(
 export function useWidgets(enabled = true) {
   const { user } = useAuth(),
     client = useQueryClient(),
-    scope = JSON.stringify([API_BASE, user?.id]),
+    scope = accountScope(user?.id),
     key = ['widgets', scope];
   const load = () =>
     window.electronAPI.localWidgets({ action: 'load', scope }) as Promise<WidgetSnapshot>;

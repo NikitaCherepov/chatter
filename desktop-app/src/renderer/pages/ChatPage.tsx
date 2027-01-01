@@ -1,3 +1,4 @@
+import { instanceKey } from '../lib/storage-identity';
 import { startPractice, WindowPractice, type Practice } from '../components/WindowPractice';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore, type ComponentProps } from 'react';
@@ -79,7 +80,7 @@ const ENABLE_PREVIEW_EFFECT_SDK = import.meta.env.DEV;
 
 export function ChatPage({ viewId = 'main' }: { viewId?: string } = {}) {
   const { user } = useAuth();
-  const key = JSON.stringify([api.API_BASE, user?.id ?? null, viewId]);
+  const key = JSON.stringify([instanceKey(), user?.id ?? null, viewId]);
   return <DesktopChatPage key={key} viewId={viewId} />;
 }
 
@@ -89,7 +90,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const { connection, notifyIfUpdating } = useChatConnection();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const account = [api.API_BASE, user?.id ?? null];
+  const account = [instanceKey(), user?.id ?? null];
 
   const appearanceProfile = useCurrentAppearance();
   const appearancePreview = useSyncExternalStore(subscribeAppearancePreview, getAppearancePreview);

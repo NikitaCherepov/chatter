@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { accountScope } from './storage-identity';
 
 // ── Tool Definition ──────────────────────────────────────────────────────
 
@@ -220,6 +221,7 @@ const widgetListeners = new Map<string, Set<WidgetDataListener>>();
 // Pending commands that arrived before any listener subscribed
 const pendingCommands = new Map<string, WidgetDataCommand[]>();
 const WIDGET_COMMAND_KEY_PREFIX = 'chatter_widget_command:';
+const widgetCommandPrefix = () => WIDGET_COMMAND_KEY_PREFIX + accountScope() + ':';
 
 function deliverWidgetData(widgetId: string, cmd: WidgetDataCommand) {
   const listeners = widgetListeners.get(widgetId);
@@ -232,31 +234,32 @@ function deliverWidgetData(widgetId: string, cmd: WidgetDataCommand) {
 }
 
 export function subscribeWidgetData(widgetId: string, fn: WidgetDataListener): () => void {
-  if (!widgetListeners.has(widgetId)) widgetListeners.set(widgetId, new Set());
-  widgetListeners.get(widgetId)!.add(fn);
+  const key = widgetCommandPrefix() + widgetId;
+  if (!widgetListeners.has(key)) widgetListeners.set(key, new Set());
+  widgetListeners.get(key)!.add(fn);
   // Drain pending commands
-  const pending = pendingCommands.get(widgetId);
+  const pending = pendingCommands.get(key);
   if (pending) {
-    pendingCommands.delete(widgetId);
+    pendingCommands.delete(key);
     for (const cmd of pending) fn(cmd);
   }
-  return () => { widgetListeners.get(widgetId)?.delete(fn); };
+  return () => { widgetListeners.get(key)?.delete(fn); };
 }
 
 export function dispatchWidgetData(widgetId: string, cmd: WidgetDataCommand) {
-  deliverWidgetData(widgetId, cmd);
+  const key = widgetCommandPrefix() + widgetId;
+  deliverWidgetData(key, cmd);
   try {
-    localStorage.setItem(`${WIDGET_COMMAND_KEY_PREFIX}${widgetId}`, JSON.stringify({ nonce: crypto.randomUUID(), cmd }));
+    localStorage.setItem(key, JSON.stringify({ nonce: crypto.randomUUID(), cmd }));
   } catch {}
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (!event.key?.startsWith(WIDGET_COMMAND_KEY_PREFIX) || !event.newValue) return;
+    if (!event.key?.startsWith(widgetCommandPrefix()) || !event.newValue) return;
     try {
-      const widgetId = event.key.slice(WIDGET_COMMAND_KEY_PREFIX.length);
       const payload = JSON.parse(event.newValue) as { cmd?: WidgetDataCommand };
-      if (payload.cmd) deliverWidgetData(widgetId, payload.cmd);
+      if (payload.cmd) deliverWidgetData(event.key, payload.cmd);
     } catch {}
   });
 }
@@ -297,34 +300,38 @@ export type MapData = {
 
 type MapDataListener = (data: MapData) => void;
 
-const mapListeners = new Set<MapDataListener>();
-const MAP_DATA_STORAGE_KEY = 'chatter_tool_map_data';
-let currentMapData: MapData | null = (() => {
-  try { return JSON.parse(localStorage.getItem(MAP_DATA_STORAGE_KEY) || 'null') as MapData | null; } catch { return null; }
-})();
+const mapListeners = new Map<MapDataListener, string>();
+const mapDataKey = () => 'chatter_tool_map_data:' + accountScope();
+let currentMapData: { key: string; data: MapData } | undefined;
+
+function deliverMapData(key: string, data: MapData) {
+  currentMapData = { key, data };
+  mapListeners.forEach((scope, fn) => { if (scope === key) fn(data); });
+}
 
 export function dispatchMapData(data: MapData) {
-  currentMapData = data;
-  try { localStorage.setItem(MAP_DATA_STORAGE_KEY, JSON.stringify(data)); } catch {}
-  mapListeners.forEach(fn => fn(data));
+  const key = mapDataKey();
+  try { localStorage.setItem(key, JSON.stringify(data)); } catch {}
+  deliverMapData(key, data);
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key !== MAP_DATA_STORAGE_KEY || !event.newValue) return;
+    if (event.key !== mapDataKey() || !event.newValue) return;
     try {
-      currentMapData = JSON.parse(event.newValue) as MapData;
-      mapListeners.forEach((fn) => fn(currentMapData!));
+      deliverMapData(event.key, JSON.parse(event.newValue) as MapData);
     } catch {}
   });
 }
 
 export function getMapData(): MapData | null {
-  return currentMapData;
+  const key = mapDataKey();
+  if (currentMapData?.key === key) return currentMapData.data;
+  try { return JSON.parse(localStorage.getItem(key) || 'null') as MapData | null; } catch { return null; }
 }
 
 export function subscribeMapData(fn: MapDataListener): () => void {
-  mapListeners.add(fn);
+  mapListeners.set(fn, mapDataKey());
   return () => { mapListeners.delete(fn); };
 }
 
@@ -339,22 +346,12 @@ type NotebookDraft = {
   originalContent?: string;
 };
 const emptyNotebook = (): NotebookDraft => ({ title: '', content: '', isOpen: false });
-function notebookDraftKey() {
-  try {
-    const user = JSON.parse(localStorage.getItem('chatter_user') || 'null'),
-      server = JSON.parse(localStorage.getItem('chatter_server_connection') || 'null');
-    return (
-      'chatter_tool_notebook_draft:' + JSON.stringify([server?.apiBase ?? '', user?.id ?? null])
-    );
-  } catch {
-    return 'chatter_tool_notebook_draft:anonymous';
-  }
-}
+const notebookDraftKey = (owner = accountScope()) => 'chatter_tool_notebook_draft:' + owner;
 let notebookDraftState = emptyNotebook(),
   notebookScope = '';
-export function setNotebookDraftState(state: NotebookDraft) {
+export function setNotebookDraftState(state: NotebookDraft, owner?: string) {
   notebookDraftState = state;
-  notebookScope = notebookDraftKey();
+  notebookScope = notebookDraftKey(owner);
   try {
     localStorage.setItem(notebookScope, JSON.stringify(state));
   } catch {}
@@ -362,14 +359,7 @@ export function setNotebookDraftState(state: NotebookDraft) {
 export function getNotebookDraftState(): NotebookDraft {
   const scope = notebookDraftKey();
   try {
-    let text = localStorage.getItem(scope);
-    if (!text && !localStorage.getItem('chatter_tool_notebook_draft_migrated')) {
-      text = localStorage.getItem('chatter_tool_notebook_draft');
-      if (text) {
-        localStorage.setItem(scope, text);
-        localStorage.setItem('chatter_tool_notebook_draft_migrated', scope);
-      }
-    }
+    const text = localStorage.getItem(scope);
     const saved = JSON.parse(text || 'null');
     if (saved && typeof saved.title === 'string' && typeof saved.content === 'string') return saved;
   } catch {}

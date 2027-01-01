@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { accountScope } from './storage-identity';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import * as api from './api';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +21,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
+  const client = useQueryClient();
   const [user, setUser] = useState<UserInfo | null>(null);
   const [initialized, setInitialized] = useState(false);
 
@@ -27,10 +30,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const clearSession = useCallback(() => {
     api.closeWebSocket();
     api.logout();
+    client.clear();
     setUsingCachedUser(false);
     setUser(null);
     localStorage.removeItem('chatter_user');
-  }, []);
+  }, [client]);
 
   const logoutFn = useCallback(() => {
     if (window.electronAPI.localSession) {
@@ -45,14 +49,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const restoreSession = async (allowCache: boolean) => {
       if (!api.loadTokens()?.access_token) return;
+      const current = api.captureDesktopRequestScope();
+      const previous = accountScope();
       try {
         const profile = await api.fetchMe();
-        if (disposed) return;
+        if (disposed || !current()) return;
         setUsingCachedUser(false);
+        localStorage.setItem('chatter_user', JSON.stringify(profile));
+        if (previous !== accountScope()) client.clear();
         setUser(profile);
         api.initWebSocket();
       } catch (error) {
-        if (disposed) return;
+        // An expired refresh clears its own tokens before rejecting.
+        if (disposed || (!current() && (api.loadTokens() || previous !== accountScope()))) return;
         if (error instanceof api.ApiError && (
           error.status === 401 || (error.status === 404 && error.code === 'user_not_found')
         )) {
@@ -102,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubscribeBackendRestored();
       api.closeWebSocket();
     };
-  }, [clearSession]);
+  }, [clearSession, client]);
 
   // Keep the existing offline user snapshot in sync with explicit settings changes.
   useEffect(() => {

@@ -64,3 +64,27 @@ test('a task started during cold startup blocks the switch until it finishes', a
   await job;
   await assert.rejects(api.switchLocal(false), /unexpected_switch/);
 });
+
+test('port changes preserve ownership, account and instance changes invalidate pending work', () => {
+  const { storage, load } = workspace();
+  const api = load(false);
+  const connect = (port: number, id: number, instance_id: string, local = false) => {
+    storage.setItem('chatter_server_connection', JSON.stringify({ apiBase: 'http://127.0.0.1:' + port, key: 'test', local }));
+    storage.setItem('chatter_user', JSON.stringify({ id, instance_id }));
+  };
+  const db = '925df707-f7b7-4116-a7db-a0f11db5490a';
+  connect(3000, 1, db);
+  const scope = api.localMcpScope();
+  const pending = api.captureDesktopRequestScope();
+  connect(4000, 1, db);
+  assert.equal(api.localMcpScope(), scope);
+  connect(4000, 2, db);
+  assert.notEqual(api.localMcpScope(), scope);
+  assert.equal(pending(), false);
+  connect(3000, 1, 'b2804b95-7c79-4bdb-b52c-291e0f94c026');
+  assert.notEqual(api.localMcpScope(), scope);
+  assert.equal(pending(), false);
+  connect(3000, 1, db, true);
+  assert.notEqual(api.localMcpScope(), scope);
+  assert.equal(api.localSkillScope(), 'device');
+});

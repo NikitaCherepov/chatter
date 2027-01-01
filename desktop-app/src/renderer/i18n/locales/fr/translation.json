@@ -3778,6 +3778,18 @@
     "browser": "Navigateur partagé",
     "interrupted": "Travail interrompu"
   },
+  "storageRecovery": {
+    "mcp": "Restaurer les autorisations automatiques MCP précédentes",
+    "title": "Restaurer les données d’une ancienne connexion",
+    "help": "Saisissez l’ancienne adresse de cette même instance de Chatter pour ce compte. Les données manquantes, y compris les archives et les autorisations, seront copiées. Les entrées d’origine seront conservées.",
+    "source": "Ancienne adresse",
+    "global": "Inclure les anciennes entrées sans adresse",
+    "restore": "Restaurer",
+    "done": "Entrées ajoutées : {{count}}. Rouvrez le stockage pour voir toutes les modifications.",
+    "empty": "Aucune nouvelle entrée à restaurer",
+    "error": "Impossible de restaurer les données. Vérifiez l’adresse et réessayez.",
+    "claimed": "Cette source est déjà liée à un autre compte"
+  },
   "storageSwitch": {
     "title": "Stockage",
     "local": "Ce PC",

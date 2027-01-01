@@ -3787,6 +3787,18 @@
     "browser": "Sdílený prohlížeč",
     "interrupted": "Práce přerušena"
   },
+  "storageRecovery": {
+    "mcp": "Obnovit dřívější automatická schválení MCP",
+    "title": "Obnovit data z předchozího připojení",
+    "help": "Zadejte předchozí adresu téže instance Chatteru pro tento účet. Chybějící data včetně archivu a oprávnění se zkopírují. Původní záznamy zůstanou zachovány.",
+    "source": "Předchozí adresa",
+    "global": "Zahrnout starší záznamy bez adresy",
+    "restore": "Obnovit",
+    "done": "Počet přidaných záznamů: {{count}}. Znovu otevřete úložiště, abyste viděli všechny změny.",
+    "empty": "Žádné nové záznamy k obnovení",
+    "error": "Data se nepodařilo obnovit. Zkontrolujte adresu a zkuste to znovu.",
+    "claimed": "Tento zdroj je již propojen s jiným účtem"
+  },
   "storageSwitch": {
     "title": "Úložiště",
     "local": "Tento počítač",

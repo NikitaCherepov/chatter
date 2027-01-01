@@ -1060,6 +1060,11 @@ export const parseUiSettings = (user: UserRecord): {
   }
 };
 
+// The identity follows the database through restarts, upgrades and address changes.
+db.prepare("INSERT OR IGNORE INTO system_settings (key, value_json, updated_at) VALUES ('instance_id', ?, ?)")
+  .run(JSON.stringify(crypto.randomUUID()), Date.now());
+const instanceId: string = JSON.parse(db.prepare("SELECT value_json FROM system_settings WHERE key = 'instance_id'").pluck().get() as string);
+
 const toAuthUserDto = (user: UserRecord) => {
   const accountId = resolveAccountId(user.id);
   const effectiveUser = getUserById(accountId) || user;
@@ -1068,6 +1073,7 @@ const toAuthUserDto = (user: UserRecord) => {
 
   return {
     id: accountId,
+    instance_id: instanceId,
     name: effectiveUser.name,
     username: telegramIdentity?.username ?? null,
     role: effectiveUser.role,

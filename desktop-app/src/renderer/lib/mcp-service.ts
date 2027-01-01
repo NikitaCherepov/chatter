@@ -3,7 +3,7 @@ import {
   type LocalMcpManifest,
   type McpApprovalPolicy,
 } from '../../main/local-mcp-spec';
-import { API_BASE, apiFetch, localMcpScope, syncLocalMcp } from './api';
+import { API_BASE, apiFetch, captureDesktopRequestScope, localMcpScope, syncLocalMcp } from './api';
 import type { LocalMcpInput, LocalMcpInstallPhase, NpmMcpPackage } from '../../main/local-mcp-spec';
 export type McpTool = { name: string; description?: string };
 export type McpServer = {
@@ -100,6 +100,7 @@ export async function importGithubMcp(
 ): Promise<{ items: CatalogItem[] }> {
   const repository = githubMcpRepository(url);
   if (!repository) throw new Error('mcp_invalid_github_url');
+  const current = captureDesktopRequestScope();
   signal?.throwIfAborted();
   let manifestError: unknown;
   try {
@@ -114,7 +115,7 @@ export async function importGithubMcp(
     manifestError = error;
   }
 
-  if (allowRegistry && repository.repo.length >= 3) {
+  if (allowRegistry && repository.repo.length >= 3 && current()) {
     const result = await getMcpCatalog(repository.repo, '', signal);
     const items = result.items.filter(
       (item) =>
@@ -164,11 +165,12 @@ async function localManage(
   body: any,
   onProgress?: (phase: LocalMcpInstallPhase) => void,
 ) {
+  const current = captureDesktopRequestScope();
   const requestId = onProgress ? crypto.randomUUID() : undefined;
   const unsubscribe =
     onProgress &&
     window.electronAPI.onLocalMcpInstallProgress?.((progress) => {
-      if (progress.requestId === requestId) onProgress(progress.phase);
+      if (progress.requestId === requestId && current()) onProgress(progress.phase);
     });
   let result;
   try {
@@ -181,7 +183,7 @@ async function localManage(
   } finally {
     unsubscribe?.();
   }
-  await syncLocalMcp();
+  if (current()) await syncLocalMcp();
   if (action === 'configure' && body.patch?.env !== undefined && result?.error)
     throw new Error(result.error);
   return result;
@@ -199,11 +201,12 @@ export const configureLocalMcp = (id: string, patch: any) =>
   localManage('configure', { id, patch });
 export const removeLocalMcp = (id: string) => localManage('remove', { id });
 export const refreshLocalMcp = async (id: string) => {
+  const current = captureDesktopRequestScope();
   const result = await window.electronAPI.localMcpControl({
     action: 'discover',
     scope: localMcpScope(),
     local_id: id,
   });
-  await syncLocalMcp();
+  if (current()) await syncLocalMcp();
   return result;
 };

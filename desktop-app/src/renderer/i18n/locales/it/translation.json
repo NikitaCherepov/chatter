@@ -3787,6 +3787,18 @@
     "browser": "Browser condiviso",
     "interrupted": "Lavoro interrotto"
   },
+  "storageRecovery": {
+    "mcp": "Ripristina le approvazioni automatiche MCP precedenti",
+    "title": "Ripristina i dati di una connessione precedente",
+    "help": "Inserisci l’indirizzo precedente della stessa istanza di Chatter per questo account. I dati mancanti, inclusi l’archivio e le autorizzazioni, verranno copiati. Le voci originali saranno conservate.",
+    "source": "Indirizzo precedente",
+    "global": "Includi le vecchie voci senza indirizzo",
+    "restore": "Ripristina",
+    "done": "Voci aggiunte: {{count}}. Riapri l’archivio per vedere tutte le modifiche.",
+    "empty": "Nessuna nuova voce da ripristinare",
+    "error": "Impossibile ripristinare i dati. Controlla l’indirizzo e riprova.",
+    "claimed": "Questa origine è già associata a un altro account"
+  },
   "storageSwitch": {
     "title": "Archiviazione",
     "local": "Questo PC",

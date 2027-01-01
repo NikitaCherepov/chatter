@@ -1,3 +1,4 @@
+import { accountScope } from '../lib/storage-identity';
 import { Loader } from './Loader';
 import { useEffect, useState, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -37,7 +38,7 @@ const normalizeSettings = (settings: api.UiSettings): BrowserSettingsValues => (
 export function BrowserSettings({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const scope = JSON.stringify([api.API_BASE, user?.id]);
+  const scope = accountScope(user?.id);
   const owner = useRef({ scope, epoch: 0, mounted: true });
   if (owner.current.scope !== scope) owner.current = { scope, epoch: owner.current.epoch + 1, mounted: true };
   useEffect(() => { owner.current.mounted = true; return () => { owner.current.mounted = false; }; }, [scope]);

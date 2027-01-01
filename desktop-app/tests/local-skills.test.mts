@@ -92,9 +92,25 @@ try {
   await fs.mkdir(legacy);
   await fs.writeFile(path.join(legacy, 'index.json'), JSON.stringify([{ name, description, id: oldId, enabled: true }]));
   await fs.writeFile(path.join(legacy, oldId + '.json'), JSON.stringify(files));
+  assert.equal(await store.recover('legacy', 'device'), 1);
+  assert.equal((await store.list('device'))[0].id, oldId);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(legacy, oldId + '.json'), 'utf8')), files);
+  assert.equal(await store.recover('legacy', 'device'), 0);
   assert.equal((await store.read('legacy', { name })).text, main.toString());
   assert.equal((await store.list('legacy'))[0].id, oldId);
   assert.equal(await fs.readFile(path.join(await store.directory('legacy', oldId), 'SKILL.md'), 'utf8'), main.toString());
+  const source = JSON.stringify(['http://127.0.0.1:39101', '7']);
+  const [original] = await store.change(source, save);
+  await store.change(source, { action: 'toggle', id: original.id, enabled: false });
+  await store.change(source, { ...save, action: 'stage', replaceId: original.id });
+  const [oldDraft] = await store.drafts(source);
+  assert.equal(await store.recover(source, 'device'), 0, 'keep same-name target and avoid orphan draft');
+  assert.equal(await store.recover(source, 'empty'), 2);
+  assert.equal((await store.list('empty'))[0].enabled, false);
+  assert.equal((await store.review('empty', oldDraft.id)).conflict, false);
+  assert.equal(await store.recover(source, 'empty'), 0);
+  assert.notEqual(await store.directory(source, original.id), await store.directory('empty', original.id));
+  assert.deepEqual(await store.drafts(source), [oldDraft]);
 
   const drawing = path.resolve(import.meta.dirname, '../skills/chatter-drawing');
   const bundled = path.join(root, 'chatter-drawing');
