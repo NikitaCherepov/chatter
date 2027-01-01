@@ -49,11 +49,29 @@ async function fixture(t: TestContext, download: Download, archive = Buffer.allo
     },
   });
   t.after(async () => {
-    models.close();
+    await models.close();
     await fs.rm(tmp, { recursive: true, force: true, maxRetries: 3 });
   });
   return { models, root };
 }
+
+test('shutdown waits for download cleanup and preserves installed packages', { timeout: 5000 }, async t => {
+  let started!: () => void;
+  const downloading = new Promise<void>(resolve => { started = resolve; });
+  const { models, root } = await fixture(t, async (url, { signal }) => {
+    if (url.endsWith('whisper')) return new Response(raw);
+    started();
+    return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+  await models.change('local', 'install');
+  const cancelled = assert.rejects(models.change('kitten', 'install'), /speech_download_cancelled/);
+  await downloading;
+  await models.close();
+  assert.equal(models.packageStatus('kitten').downloading, false);
+  assert.deepEqual(await fs.readdir(root), ['whisper']);
+  assert.equal(await fs.readFile(join(root, 'whisper', 'model.bin'), 'utf8'), raw);
+  await cancelled;
+});
 
 test('cancellation reports progress, clears staging and allows retry', { timeout: 5000 }, async t => {
   const bytes = new TextEncoder().encode(raw);

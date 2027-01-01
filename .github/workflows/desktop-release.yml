@@ -31,7 +31,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: desktop-app/package-lock.json
+          cache-dependency-path: |
+            admin-panel/package-lock.json
+            backend-api/package-lock.json
+            desktop-app/package-lock.json
 
       - name: Read release version
         id: version
@@ -63,9 +66,17 @@ jobs:
           path: desktop-app/models
           key: desktop-resources-${{ runner.os }}-${{ hashFiles('desktop-app/scripts/prepare-release-resources.ps1', 'desktop-app/scripts/prepare-gigaam.cjs', 'desktop-app/src/main/speech-model-manifest.json', 'desktop-app/scripts/download-default-piper-voices.ps1', 'desktop-app/scripts/prepare-chimera.ps1', 'desktop-app/native/chimera/speech.patch') }}
 
+      - name: Install admin panel dependencies
+        working-directory: admin-panel
+        run: npm ci --include=dev --include=optional
+
+      - name: Install local backend dependencies
+        working-directory: backend-api
+        run: npm ci --include=dev --include=optional
+
       - name: Install Desktop dependencies
         working-directory: desktop-app
-        run: npm ci
+        run: npm ci --include=dev --include=optional
 
       - name: Build Windows packages
         working-directory: desktop-app
@@ -84,15 +95,28 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $assets = @(
-            Get-ChildItem -LiteralPath desktop-app/release -File |
-              Where-Object {
-                $_.Extension -in '.exe', '.blockmap', '.zip' -or $_.Name -eq 'latest.yml'
-              } |
-              ForEach-Object { $_.FullName }
-          )
+          $installer = "Chatter-Setup-$env:RELEASE_VERSION.exe"
+          $portable = "Chatter-$env:RELEASE_VERSION-win.zip"
+          $assets = foreach ($name in $installer, "$installer.blockmap", $portable, 'latest.yml') {
+            $file = Get-Item -LiteralPath "desktop-app/release/$name" -ErrorAction Stop
+            if (-not $file.Length) { throw "Empty release file: $name" }
+            $file.FullName
+          }
+          $update = Get-Content -LiteralPath desktop-app/release/latest.yml
+          if ($update -notcontains "version: $env:RELEASE_VERSION" -or $update.Trim() -notcontains "- url: $installer") {
+            throw 'latest.yml does not match the Windows installer.'
+          }
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath "desktop-app/release/$portable").Path)
+          try {
+            foreach ($name in 'node.exe', 'qdrant.exe', 'start.cjs', 'dist/server.js', 'node_modules/better-sqlite3/build/Release/better_sqlite3.node') {
+              if (-not $zip.GetEntry("resources/local-backend/$name").Length) {
+                throw "Missing or empty local backend file in ${portable}: $name"
+              }
+            }
+          } finally {
+            $zip.Dispose()
+          }
           $assets += (Resolve-Path -LiteralPath .release/desktop-changelog.json).Path
-          if ($assets.Count -eq 0) { throw 'Desktop build produced no release files.' }
 
           gh release create $env:RELEASE_TAG @assets `
             --repo $env:GITHUB_REPOSITORY `

@@ -22,8 +22,8 @@
     "chimera:prepare": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-chimera.ps1",
     "gigaam:prepare": "node scripts/prepare-gigaam.cjs",
     "resources:prepare": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-release-resources.ps1",
-    "build:win": "npm run resources:prepare && npm run chimera:prepare && npm run build && electron-builder --win",
-    "build:local": "npm run resources:prepare && npm run build && electron-builder --win --x64 --dir -c.npmRebuild=false -c.directories.output=release/local-pilot && node scripts/prepare-local.cjs",
+    "build:win": "npm run resources:prepare && npm run chimera:prepare && npm run build && npm run build:admin && electron-builder --win --config.npmRebuild=false",
+    "build:local": "npm run build:win -- --x64 --dir --publish never --config.directories.output=release/local-pilot",
     "build:mac": "npm run gigaam:prepare && npm run build && electron-builder --mac",
     "build:linux": "npm run gigaam:prepare && npm run build && electron-builder --linux",
     "voices:download": "powershell -ExecutionPolicy Bypass -File scripts/download-default-piper-voices.ps1",
@@ -90,6 +90,7 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@electron/asar": "^3.4.1",
     "@electron/fuses": "^2.1.3",
     "@types/hark": "^1.2.5",
     "@types/leaflet": "^1.9.23",
@@ -191,6 +192,13 @@
     ],
     "win": {
       "icon": "build/icon.ico",
+      "files": [
+        "package.json",
+        "!node_modules/onnxruntime-node/bin/*/{darwin,linux}/**/*",
+        "!node_modules/onnxruntime-node/bin/*/win32/!(${arch})/**/*",
+        "!node_modules/node-pty/prebuilds/!(win32-${arch})/**/*",
+        "!node_modules/node-pty/build/**/*.vcxproj*"
+      ],
       "target": [
         "nsis",
         "zip"

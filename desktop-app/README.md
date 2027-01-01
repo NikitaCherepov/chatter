@@ -17,6 +17,21 @@ npm run dev
 npm run build
 ```
 
+## Windows x64 packaging
+
+Run these commands from `desktop-app` on Windows x64 with Node.js 24. Repeat the dependency installs after changing Node versions so the SQLite binding matches the bundled Node runtime.
+
+```powershell
+npm --prefix ../backend-api ci --include=dev --include=optional
+npm --prefix ../admin-panel ci --include=dev --include=optional
+npm ci --include=dev --include=optional
+npm run build:win -- --publish never
+```
+
+The first build needs internet access. Both the installer and the ZIP in `release` include the static admin panel inside `app.asar` and Node.js, the backend and Qdrant in `resources/local-backend`. Local mode works without Docker or chatter-manager. For an unpacked test build, run `npm run build:local` and open `release/local-pilot/win-unpacked/Chatter.exe`.
+
+For GitHub Releases, publish the installer, its `.blockmap` and `latest.yml` from the same build. Local data and the encrypted key stay in `userData/backend`. Optional D3 Edge and E5 Small downloads stay in `userData/local-models`. After a test update, verify chat history, model assignments and memory search results across a restart.
+
 ## Server Connection and Content Security Policy
 
 The Desktop server-access key, account JWT, and Content Security Policy (CSP) solve different problems:

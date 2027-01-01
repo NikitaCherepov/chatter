@@ -29,7 +29,27 @@ export function rememberLocal(enabled: boolean) {
   else fs.rmSync(preference, { force: true });
 }
 
-export async function startLocalBackend(onStopped: () => void, models: { packages: LocalModelPackages; runtime: LocalModelRuntime }) {
+export type LocalServices = { packages: LocalModelPackages; runtime: LocalModelRuntime; stopBackend?: () => Promise<void> };
+
+// Keep Electron alive until SQLite, Qdrant and any loaded models have stopped.
+export function registerLocalShutdown(services: LocalServices) {
+  let closing = false;
+  function onQuit(event: Electron.Event) {
+    event.preventDefault();
+    if (closing) return;
+    closing = true;
+    const models = Promise.allSettled([services.packages.close(), services.runtime.close()]);
+    // A utility process may fail to report its exit. The backend has its own kill timeout.
+    const timeout = new Promise<void>(resolve => setTimeout(resolve, 5000).unref());
+    void Promise.allSettled([services.stopBackend?.(), Promise.race([models, timeout])]).then(() => {
+      app.off('will-quit', onQuit);
+      app.quit();
+    });
+  }
+  app.on('will-quit', onQuit);
+}
+
+export async function startLocalBackend(onStopped: () => void, models: LocalServices) {
   const node = path.join(runtime, 'node.exe');
   const data = path.join(app.getPath('userData'), 'backend');
   fs.mkdirSync(data, { recursive: true });
@@ -102,18 +122,13 @@ export async function startLocalBackend(onStopped: () => void, models: { package
   async function stop() {
     if (closing) return exited;
     closing = true;
-    if (worker.connected) worker.send('shutdown');
+    if (worker.connected) worker.send('shutdown', () => {});
     const timer = setTimeout(() => worker.kill(), 5000);
     await exited;
     clearTimeout(timer);
   }
-  // Keep Electron alive until the backend has flushed SQLite and stopped Qdrant.
-  function onQuit(event: Electron.Event) {
-    event.preventDefault();
-    void stop().then(() => app.quit());
-  }
-  app.on('will-quit', onQuit);
-  void exited.then(() => app.off('will-quit', onQuit));
+  models.stopBackend = stop;
+  void exited.then(() => { if (models.stopBackend === stop) delete models.stopBackend; });
   try {
     const ready = await new Promise<Ready>((resolve, reject) => {
       const timeout = setTimeout(() => reject(Error('Local backend startup timed out')), 45000);

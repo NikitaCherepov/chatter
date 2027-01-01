@@ -1,4 +1,4 @@
-import { localAvailable, localPilot, restoreLocal, rememberLocal, startLocalBackend } from './local-pilot';
+import { localAvailable, localPilot, restoreLocal, rememberLocal, startLocalBackend, registerLocalShutdown, type LocalServices } from './local-pilot';
 import { adminAsset } from './local-admin';
 import { desktopDisplays, EffectDesktop, geometryHelper } from './effect-desktop';
 import { configureChatWindows, detachedBounds } from './chat-windows';
@@ -4462,7 +4462,7 @@ let localBackend: ReturnType<typeof startLocalBackend> | undefined;
 let switchingLocal = false;
 const fetchModel = (url: string, options: { signal: AbortSignal }) =>
   session.defaultSession.fetch(url, { ...options, credentials: 'omit', cache: 'no-store' });
-let localModels: { packages: LocalModelPackages; runtime: LocalModelRuntime };
+let localServices: LocalServices;
 
 // Starting the worker never changes the renderer's selected server.
 function ensureLocalBackend() {
@@ -4473,7 +4473,7 @@ function ensureLocalBackend() {
         trustedServerOrigin = null;
         mainWindow?.reload();
       }
-    }, localModels);
+    }, localServices);
     void localBackend.catch(() => { localBackend = undefined; });
   }
   return localBackend;
@@ -4490,8 +4490,8 @@ function registerLocalSession() {
   };
   const packages = new LocalModelPackages(path.join(app.getPath('userData'), 'local-models'), fetchModel);
   const runtime = new LocalModelRuntime(packages);
-  localModels = { packages, runtime };
-  app.once('before-quit', () => { packages.close(); void runtime.close(); });
+  localServices = { packages, runtime };
+  registerLocalShutdown(localServices);
   ipcMain.handle('local-models:status', event => {
     assertLocalSender(event);
     if (!localActive) throw Error('local_backend_unavailable');
@@ -4719,7 +4719,11 @@ function setupGithubDesktopUpdater() {
       total: progress.total,
     });
   });
-  autoUpdater.on('update-downloaded', (info) => log(`update downloaded: ${info.version}, final transfer: ${previousTotal ? transferred + " bytes" : "cached or no progress reported"}`));
+  let downloadedFile: string | undefined;
+  autoUpdater.on('update-downloaded', (info) => {
+    downloadedFile = info.downloadedFile;
+    log(`update downloaded: ${info.version}, final transfer: ${previousTotal ? transferred + " bytes" : "cached or no progress reported"}`);
+  });
   autoUpdater.on('error', (error) => log(`error: ${error.message}`));
 
   ipcMain.handle('update:check', async (event) => {
@@ -4752,6 +4756,7 @@ function setupGithubDesktopUpdater() {
 
     try {
       transferred = previousTotal = 0;
+      downloadedFile = undefined;
       await autoUpdater.downloadUpdate();
       return { success: true };
     } catch (error) {
@@ -4764,10 +4769,16 @@ function setupGithubDesktopUpdater() {
   ipcMain.handle('update:install', (event) => {
     assertTrustedIpcSender(event);
     if (!enabled) return { error: 'updates_disabled' };
+    if (localAvailable && (!downloadedFile || !fs.existsSync(downloadedFile))) return { error: 'update_not_downloaded' };
 
     setImmediate(() => {
+      if (isQuitting) return;
       isQuitting = true;
-      autoUpdater.quitAndInstall(true, true); // silent: no setup wizard on updates
+      const install = () => autoUpdater.quitAndInstall(true, true); // silent, relaunch after update
+      if (!localAvailable) return install();
+      // NSIS can terminate processes in the installation directory. Start it only after will-quit finishes.
+      app.once('quit', (_event, code) => { if (code === 0) install(); });
+      app.quit();
     });
     return { success: true };
   });

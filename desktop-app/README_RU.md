@@ -17,6 +17,21 @@ npm run dev
 npm run build
 ```
 
+## Сборка для Windows x64
+
+Выполняйте из `desktop-app` на Windows x64 с Node.js 24. После смены версии Node повторите установку зависимостей, чтобы нативная библиотека SQLite соответствовала встроенному Node.
+
+```powershell
+npm --prefix ../backend-api ci --include=dev --include=optional
+npm --prefix ../admin-panel ci --include=dev --include=optional
+npm ci --include=dev --include=optional
+npm run build:win -- --publish never
+```
+
+Для первой сборки нужен интернет. Установщик и ZIP в `release` содержат одну и ту же версию Chatter. В `app.asar` входит статическая админка, а в `resources/local-backend` — Node.js, бэкенд и Qdrant. Локальный запуск работает без Docker и chatter-manager. Для проверки без создания архивов используйте `npm run build:local` и откройте `release/local-pilot/win-unpacked/Chatter.exe`.
+
+Для обновления через GitHub Releases публикуйте установщик, его `.blockmap` и `latest.yml` из одной сборки. Данные и зашифрованный ключ остаются в `userData/backend`, а скачанные по выбору пользователя D3 Edge и E5 Small — в `userData/local-models`. При проверке обновления убедитесь, что после перезапуска сохранились чаты, назначения моделей и результаты поиска в памяти.
+
 ## Подключение к серверу и Content Security Policy
 
 Ключ доступа к серверу, JWT аккаунта и Content Security Policy (CSP) решают разные задачи:

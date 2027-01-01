@@ -85,6 +85,7 @@ export class ModelPackages<PackageId extends string, DownloadablePackage extends
 
   close() {
     for (const job of this.jobs.values()) job.controller.abort();
+    return Promise.allSettled([...this.jobs.values()].map(job => job.done));
   }
 
   private async download(url: string, destination: string, bytes: number, sha256: string, signal: AbortSignal, job: Job) {

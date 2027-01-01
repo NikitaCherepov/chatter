@@ -1,5 +1,5 @@
 'use strict';
-// Separate, opt-in unpacked Windows build. Never add server files to normal installers.
+// Build the same isolated Node runtime for Windows installers and local development.
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
@@ -23,12 +23,28 @@ async function download(url, file, hash) {
 
 function checkRuntime(cwd) {
   const options = { cwd, stdio: 'inherit', windowsHide: true };
-  execFileSync(path.join(cwd, 'node.exe'), ['-e', "require('better-sqlite3')(':memory:').close();require('sharp')"], options);
-  execFileSync(path.join(cwd, 'qdrant.exe'), ['--version'], options);
+  execFileSync(path.join(cwd, 'node.exe'), ['-e', `
+    if (process.version !== '${process.version}') throw Error('Stale local Node runtime');
+    require('./node_modules/better-sqlite3')(':memory:').close();
+    require('./node_modules/sharp');
+    require('./node_modules/@napi-rs/canvas').createCanvas(1, 1);
+  `], options);
+  const version = execFileSync(path.join(cwd, 'qdrant.exe'), ['--version'], { cwd, windowsHide: true, encoding: 'utf8' });
+  if (version.trim() !== 'qdrant ' + qdrant.slice(1)) throw Error('Unexpected Qdrant version: ' + version);
+}
+
+function trimDependencies(root) {
+  // Keep runtime assets, TypeScript's standard library and licenses.
+  for (const file of fs.readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (file.isFile() && /\.(?:[mc]?js|d\.[mc]?ts)\.map$/.test(file.name)) {
+      fs.unlinkSync(path.join(file.parentPath, file.name));
+    }
+  }
+  fs.rmSync(path.join(root, 'better-sqlite3/deps'), { recursive: true, force: true });
 }
 
 async function prepare() {
-  if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Local pilot requires Windows x64');
+  if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Local backend requires Windows x64');
   if (dev) fs.mkdirSync(path.dirname(dest), { recursive: true });
   else {
     fs.accessSync(path.join(app, 'Chatter.exe'));
@@ -38,20 +54,27 @@ async function prepare() {
   const run = (exe, args) => execFileSync(exe, args, { cwd: temp, stdio: 'inherit', windowsHide: true });
   const copy = (src, target) => fs.cpSync(src, path.join(temp, target), { recursive: true });
   try {
-    run(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', path.join(backend, 'tsconfig.json'), '--outDir', 'dist']);
+    run(process.execPath, [require.resolve('typescript/bin/tsc', { paths: [backend] }), '-p', path.join(backend, 'tsconfig.json'), '--outDir', 'dist']);
     for (const folder of ['i18n/locales', 'services/subagents/prompts']) copy(path.join(backend, 'src', folder), 'dist/' + folder);
+    copy(path.join(backend, 'scripts/room-rules-worker.cjs'), 'scripts/room-rules-worker.cjs');
     copy(path.join(__dirname, 'local-start.cjs'), 'start.cjs');
     const manifests = ['package.json', 'package-lock.json'];
     for (const file of manifests) copy(path.join(backend, file), file);
     // Rebuild application code offline while the dev runtime dependencies still match.
-    if (dev && ['node.exe', 'qdrant.exe', 'node_modules', ...manifests].every(file => fs.existsSync(path.join(dest, file)))
-        && manifests.every(file => fs.readFileSync(path.join(dest, file)).equals(fs.readFileSync(path.join(temp, file))))) {
-      checkRuntime(dest);
+    let reuse = dev && ['node.exe', 'qdrant.exe', 'node_modules', ...manifests].every(file => fs.existsSync(path.join(dest, file)))
+        && manifests.every(file => fs.readFileSync(path.join(dest, file)).equals(fs.readFileSync(path.join(temp, file))));
+    if (reuse) {
+      try { checkRuntime(dest); } catch { reuse = false; }
+    }
+    if (reuse) {
+      fs.cpSync(path.join(temp, 'scripts'), path.join(dest, 'scripts'), { recursive: true });
       fs.rmSync(path.join(dest, 'dist'), { recursive: true, force: true });
       for (const file of ['dist', 'start.cjs']) fs.renameSync(path.join(temp, file), path.join(dest, file));
       return;
     }
-    run(process.execPath, [process.env.npm_execpath, 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund']);
+    const npm = process.env.npm_execpath || path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+    run(process.execPath, [npm, 'ci', '--omit=dev', '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline']);
+    if (!dev) trimDependencies(path.join(temp, 'node_modules'));
     // Use the same Node ABI as the build host. Only ship the SQLite binding, not its build tree.
     const sqlite = 'node_modules/better-sqlite3/build/Release/better_sqlite3.node';
     copy(path.join(backend, sqlite), sqlite);
@@ -65,7 +88,6 @@ async function prepare() {
     checkRuntime(temp);
     if (dev) fs.rmSync(dest, { recursive: true, force: true });
     fs.renameSync(temp, dest);
-    if (!dev) fs.writeFileSync(path.join(app, 'Chatter Local.cmd'), '@start "" "%~dp0Chatter.exe" --chatter-local\r\n');
   } finally {
     if (fs.existsSync(temp)) fs.rmSync(temp, { recursive: true, force: true });
   }
