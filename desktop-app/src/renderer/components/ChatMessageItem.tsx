@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, animate as animateValue } from 'framer-motion';
 import type * as api from '../lib/api';
@@ -191,7 +191,7 @@ export const MessageItem = React.memo(function MessageItem({
   const displayedVariantContentRef = useRef(msg.content);
   const [displayedVariantContent, setDisplayedVariantContent] = useState(msg.content);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const variantChanged = previousVariantIndexRef.current !== activeVariantIndex;
     previousVariantIndexRef.current = activeVariantIndex;
 
@@ -221,7 +221,8 @@ export const MessageItem = React.memo(function MessageItem({
 
     if (msg.role !== 'assistant' || !variantChanged) {
       displayedVariantContentRef.current = msg.content;
-      setDisplayedVariantContent(msg.content);
+      // Stream directly and sync the final text before the first non-streaming paint.
+      if (!isGenerating) setDisplayedVariantContent(msg.content);
       return;
     }
 
@@ -249,7 +250,7 @@ export const MessageItem = React.memo(function MessageItem({
     });
 
     return () => animation.stop();
-  }, [activeVariantIndex, isRegenerating, msg.content, msg.role]);
+  }, [activeVariantIndex, isRegenerating, isGenerating, msg.content, msg.role]);
 
   const speakAction = <MessageSpeechActions message={msg} playing={isTtsPlaying}
     disabled={msg.id <= 0 || isGenerating} className={s.playBtn} playingClassName={s.playBtnPlaying}
@@ -344,7 +345,8 @@ export const MessageItem = React.memo(function MessageItem({
     content: msg.content,
     disabled: questionnaires.disabled || msg.id <= 0,
   }), [questionnaires, msg.id, msg.variant_index, msg.content]);
-  const workContent = splitWorkContent(isGenerating ? msg.content : displayedVariantContent, msg.intermediate_messages);
+  const visibleContent = isGenerating ? msg.content : displayedVariantContent;
+  const workContent = splitWorkContent(visibleContent, msg.intermediate_messages);
   const answer = workContent.answer;
   // Use the committed variant, not the partial Markdown shown during the switch animation.
   const topImages = useMemo(() => {
@@ -357,7 +359,7 @@ export const MessageItem = React.memo(function MessageItem({
     onSetViewerImageSrc(src, image ? msg.id : undefined, image?.url);
   }, [msg.images, msg.id, resolveImageUrl, onSetViewerImageSrc]);
   const hasAnswerBody = Boolean(answer.trim() || msg.images?.length || msg.attachments?.length || isEditing);
-  const showReasoningDots = (isStreamingReasoning || isRegenerating) && !displayedVariantContent && !msg.tool_status;
+  const showReasoningDots = (isStreamingReasoning || isRegenerating) && !visibleContent && !msg.tool_status;
 
   return (
     <div
