@@ -235,8 +235,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   localAvailable: process.argv.includes('--chatter-local-available'),
   manageLocalModels: (method: string, route: string, body?: string) => ipcRenderer.invoke('local:manage-models', method, route, body),
-  serverAuth: (server: string, key: string, action: string, body?: string) =>
-    ipcRenderer.invoke('local:server-auth', server, key, action, body),
+  serverAuth: (server: string, key: string, action: string, body?: string, switchOnLogin?: boolean) =>
+    ipcRenderer.invoke('local:server-auth', server, key, action, body, switchOnLogin),
   connectModels: (session: import('./model-link').LinkSession | null) => ipcRenderer.invoke('local:model-link', session),
   onModelLinkExpired: (callback: () => void) => {
     const listener = () => callback();
@@ -245,7 +245,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   prepareLocal: () => ipcRenderer.invoke('local:prepare'),
   recoverStorage: (base: string, target: string, mcp: boolean) => ipcRenderer.invoke('storage:recover', base, target, mcp),
-  switchLocal: (enabled: boolean) => ipcRenderer.invoke('local:switch', enabled),
+  switchLocal: (enabled: boolean, replacement?: string) => ipcRenderer.invoke('local:switch', enabled, replacement),
   localSession: process.argv.includes('--chatter-local-available') && ipcRenderer.sendSync('local:active')
     ? () => ipcRenderer.invoke('local:session') : undefined,
   authorizeServer: (server: string, key: string, forceValidation = false) =>
@@ -377,7 +377,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // File save: shows save dialog, writes ArrayBuffer to chosen path
   showMessageFile: (url: string) => ipcRenderer.invoke('show-message-file', url),
-  saveRemoteFile: (fileName: string, url: string) => ipcRenderer.invoke('save-remote-file', fileName, url),
+  saveRemoteFile: (fileName: string, url: string, archive?: { access: string; key: string }) => ipcRenderer.invoke('save-remote-file', fileName, url, archive),
   saveFile: (fileName: string, data: ArrayBuffer) =>
     ipcRenderer.invoke('save-file', fileName, data),
 

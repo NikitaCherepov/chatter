@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { ServerDialog } from './ServerDialog';
 import { AuthPage } from '../pages/AuthPage';
 import { savedServerHost, storageSwitchError, switchLocal } from '../lib/api';
 import { isTerminal, panes, windowAreas, type WindowLayout } from '../lib/chat-windows';
@@ -41,7 +42,7 @@ function StorageSwitcher({ open, disabled, toggle, select }: {
       <div className={s.list}>
         {['local', 'server'].map(id => <div key={id} className={s.row} data-current={id === current}>
           <button type="button" className={s.choose} aria-pressed={id === current} disabled={disabled}
-            onClick={() => id === current ? toggle() : select(id === 'local')}>
+            onClick={() => id === 'local' && id === current ? toggle() : select(id === 'local')}>
             <Icon name={id === 'local' ? 'monitor' : 'server'} size={16} />
             <span>{id === 'server' && current === 'local'
               ? host ? t('storageSwitch.server') + ' · ' + host : t('auth.start.server')
@@ -98,6 +99,7 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
     };
   }, [menu, edit]);
 
+  const [serverOpen, setServerOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
   useEffect(() => {
     const open = () => {
@@ -110,8 +112,8 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
   if (!slot) return null;
   const selectStorage = async (local: boolean) => {
     setMenu(null);
-    if (!local && window.electronAPI.localSession && !savedServerHost()) {
-      setConnecting(true);
+    if (!local) {
+      setServerOpen(true);
       return;
     }
     setBusy(true);
@@ -152,6 +154,9 @@ export function WorkspaceMenu({ workspace, mainId, widgets, restore }: {
     p.name.toLowerCase() === name.trim().toLowerCase());
 
   return <>
+    <AnimatePresence>
+      {serverOpen && <ServerDialog key="server" onClose={() => setServerOpen(false)} />}
+    </AnimatePresence>
     {connecting && <AuthPage dialog={{
       onClose: () => setConnecting(false),
       onConnected: needsPassword => {

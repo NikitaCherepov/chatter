@@ -4,16 +4,19 @@ import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../lib/auth';
 import { Icon } from '../components/Icon';
-import { prepareServerLogin, signInServer, type ServerConnection, clearServerConnection, configureServerConnection, loadServerConnection, openServerSetup, switchLocal } from '../lib/api';
+import { prepareServerLogin, signInServer, storageSwitchError, type ServerConnection, clearServerConnection, configureServerConnection, loadServerConnection, openServerSetup, switchLocal } from '../lib/api';
 import { lazyView, preloadOnIntent } from '../components/LazyView';
 import s from './AuthPage.module.scss';
 
 const ForgotPasswordModal = lazyView(() => import('../components/ForgotPasswordModal').then(m => m.ForgotPasswordModal));
 
-type DialogProps = { onClose: () => void; onConnected: (needsPassword: boolean) => void };
+type DialogProps = { account?: ServerConnection; onClose: () => void } & (
+  | { switchOnLogin: true }
+  | { switchOnLogin?: false; onConnected: (needsPassword: boolean) => void }
+);
 
 export function AuthPage({ dialog }: { dialog?: DialogProps }) {
-  const [target, setTarget] = useState<ServerConnection>();
+  const [target, setTarget] = useState<ServerConnection | undefined>(dialog?.account);
   const modal = React.useRef<HTMLDialogElement>(null);
   React.useEffect(() => {
     const element = modal.current;
@@ -33,7 +36,7 @@ export function AuthPage({ dialog }: { dialog?: DialogProps }) {
   const [loading, setLoading] = useState(false);
   const { localAvailable, localSession } = window.electronAPI;
   const [step, setStep] = useState<'home' | 'help' | 'server' | 'account' | 'recovery'>(() =>
-    dialog ? 'server' : localSession ? 'recovery' : loadServerConnection() ? 'account' : localAvailable && !openServerSetup ? 'home' : 'server'
+    dialog?.account ? 'account' : dialog ? 'server' : localSession ? 'recovery' : loadServerConnection() ? 'account' : localAvailable && !openServerSetup ? 'home' : 'server'
   );
   const [connectionLink, setConnectionLink] = useState('');
   const [showForgotPassword, setShowForgotPassword] = useState(false);
@@ -89,8 +92,8 @@ export function AuthPage({ dialog }: { dialog?: DialogProps }) {
     try {
       if (dialog) {
         if (!target) return;
-        const user = await signInServer(target, mode, login, password, name || undefined);
-        dialog.onConnected(!!user.must_change_password);
+        const user = await signInServer(target, mode, login, password, name || undefined, dialog.switchOnLogin);
+        if (!dialog.switchOnLogin) dialog.onConnected(!!user.must_change_password);
         return;
       }
       if (mode === 'login') {
@@ -101,6 +104,7 @@ export function AuthPage({ dialog }: { dialog?: DialogProps }) {
       navigate('/chat', { replace: true });
     } catch (err: any) {
       if (!dialog) setError(err?.message || err?.code || t('auth.error.generic'));
+      else if (String(err?.message).includes('storage_')) setError(t(storageSwitchError(err)));
       else if (err?.code === 'invalid_credentials') setError(t('storageSwitch.invalidLogin'));
       else if (err?.code === 'login_already_exists') setError(t('storageSwitch.taken'));
       else if (err?.code === 'access_not_approved') setError(t('storageSwitch.pending'));
@@ -122,8 +126,8 @@ export function AuthPage({ dialog }: { dialog?: DialogProps }) {
         {dialog ? <div className={s.dialogHeading}>
           <span><Icon name="server" size={23} /></span>
           <div>
-            <h2 id="server-login-heading">{t('auth.start.server')}</h2>
-            <small>{target ? new URL(target.apiBase).host : t('storageSwitch.stay')}</small>
+            <h2 id="server-login-heading">{t(dialog.account && target ? 'storageSwitch.changeAccount' : 'auth.start.server')}</h2>
+            <small>{target ? new URL(target.apiBase).host : t(dialog.switchOnLogin ? 'storageSwitch.replaceHint' : 'storageSwitch.stay')}</small>
           </div>
           <button type="button" className={s.subtle} aria-label={t('common.close')} disabled={loading} onClick={dialog.onClose}><Icon name="close" size={18} /></button>
         </div> : <div className={s.logoRow}>

@@ -101,6 +101,12 @@
     "claimed": "This source is already linked to another account"
   },
   "storageSwitch": {
+    "changeAccount": "Switch account",
+    "changeServer": "Switch server",
+    "replaceHint": "Signing in opens the server account. Local data stays on this PC.",
+    "disconnect": "Disconnect",
+    "offline": "No server connected",
+    "resume": "Open server",
     "passwordRequired": "Open Server in the storage menu to change your password.",
     "stay": "This chat will stay on this PC.",
     "signedIn": "Signed in. Your local chat is still open.",
@@ -1242,7 +1248,32 @@
     },
     "data": {
       "individualImports": "Import individual items",
-      "help": "Import data from other applications. Chatter backup and export will be added here later.",
+      "help": "Export and import data for the current account.",
+      "chatter": {
+        "title": "Chatter archive",
+        "help": "Personal chats, files, memories, prompts and personas. Shared rooms, keys and permissions are excluded. Keep the ZIP file in a safe place.",
+        "export": "Export",
+        "import": "Import",
+        "saving": "Saving…",
+        "reading": "Checking…",
+        "importing": "Importing…",
+        "confirm": "Import Chatter archive",
+        "apply": "Import",
+        "summary": "{{chats}} chats, {{messages}} messages, {{files}} files ({{size}}), {{memories}} memories, {{prompts}} prompts and {{personas}} personas.",
+        "merge": "Only missing data will be added. Existing entries will be preserved.",
+        "memory": "Indexing memories sends their text to the configured embedding provider. Processing fees may apply.",
+        "saved": "Archive saved",
+        "done": "Import complete.",
+        "refresh": "Reopen Chatter to refresh the list.",
+        "transfer_invalid": "Choose a valid Chatter ZIP archive.",
+        "transfer_token_quota": "Not enough tokens to index memories.",
+        "transfer_quota": "Insufficient account storage.",
+        "transfer_expired": "Confirmation expired. Select the archive again.",
+        "transfer_busy": "Another archive operation is in progress.",
+        "transfer_too_large": "The archive exceeds the size limit.",
+        "transfer_memory_unavailable": "Configure vector memory before importing memories.",
+        "transfer_failed": "Chatter could not process the archive. Check the connection and file access."
+      },
       "sillyTavern": {
         "title": "Move from SillyTavern",
         "help": "Import the complete backup archive at once, or move individual data manually."

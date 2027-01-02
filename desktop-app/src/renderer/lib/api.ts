@@ -56,23 +56,35 @@ export let API_BASE: string = loadServerConnection()?.apiBase || DEFAULT_API_BAS
 
 // Older servers and accounts awaiting a password change can still open their
 // workspace even if they cannot currently issue a model ticket.
-export function savedServerHost(): string | null {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SERVER_SESSION) || 'null');
-    if (!saved || !JSON.parse(saved[1])?.access_token) return null;
-    return new URL(JSON.parse(saved[0]).apiBase).host;
-  } catch { return null; }
-}
-
-export function serverModelLink() {
-  if (!window.electronAPI?.localAvailable) return null;
+function serverSession() {
   try {
     const saved = window.electronAPI.localSession ? JSON.parse(localStorage.getItem(SERVER_SESSION) || 'null') : null;
     const connection: ServerConnection = saved ? JSON.parse(saved[0]) : loadServerConnection();
     const tokens = saved ? JSON.parse(saved[1]) : loadTokens();
     const profile: User = JSON.parse((saved ? saved[2] : localStorage.getItem('chatter_user')) || 'null');
-    if (!connection?.key || connection.local || !tokens?.access_token || !profile?.id ||
-        !profile.instance_id || profile.must_change_password) return null;
+    if (!connection?.key || connection.local || !tokens?.access_token) return null;
+    return { connection, tokens, profile, host: new URL(connection.apiBase).host };
+  } catch { return null; }
+}
+
+export function serverSummary() {
+  const session = serverSession();
+  if (!session) return null;
+  const { host, profile } = session;
+  return { host, account: profile?.name || profile?.username || (profile?.id ? '#' + profile.id : '') };
+}
+
+export function savedServerHost() {
+  return serverSession()?.host ?? null;
+}
+
+export function serverModelLink() {
+  if (!window.electronAPI?.localAvailable) return null;
+  try {
+    const session = serverSession();
+    if (!session) return null;
+    const { connection, tokens, profile } = session;
+    if (!profile?.id || !profile.instance_id || profile.must_change_password) return null;
     const instance = instanceKey(connection, profile.instance_id);
     if (!instance.startsWith('server:')) return null;
     return {
@@ -116,26 +128,34 @@ export async function configureServerConnection(connectionLink: string) {
   return { connection, reloadRequired: authorization.reloadRequired };
 }
 
-export async function prepareServerLogin(link: string): Promise<ServerConnection> {
-  const { server, key } = parseServerLink(link);
+export async function prepareServerLogin(link?: string): Promise<ServerConnection> {
+  const saved = link === undefined ? serverSession()?.connection : null;
+  const { server, key } = saved ? { server: saved.apiBase, key: saved.key } : parseServerLink(link ?? '');
   const { data } = await trackDesktopOperation(window.electronAPI.serverAuth(server, key, 'validate'));
   return { apiBase: String(data.apiBase), key };
 }
 
-export async function serverAuthRequest<T>(connection: ServerConnection, action: string, body: string): Promise<T> {
+export async function serverAuthRequest<T>(connection: ServerConnection, action: string, body: string, switchOnLogin = false): Promise<T> {
   const { status, data } = await trackDesktopOperation(
-    window.electronAPI.serverAuth(connection.apiBase, connection.key, action, body));
+    window.electronAPI.serverAuth(connection.apiBase, connection.key, action, body, switchOnLogin));
   if (status >= 400) throw new ApiError(status, String(data.error || 'unknown_error'), data);
   return data as T;
 }
 
 export async function signInServer(connection: ServerConnection, mode: 'login' | 'register',
-    login: string, password: string, name?: string) {
+    login: string, password: string, name?: string, switchOnLogin = false) {
+  const replacing = switchOnLogin || !window.electronAPI.localSession;
+  if (replacing) checkStorageSwitch();
   const { user, ...tokens } = await serverAuthRequest<AuthResponse>(connection, mode,
-    JSON.stringify({ login, password, name: mode === 'register' ? name : undefined }));
+    JSON.stringify({ login, password, name: mode === 'register' ? name : undefined }), replacing);
+  if (replacing) {
+    checkStorageSwitch();
+    await window.electronAPI.switchLocal(false, connection.apiBase);
+  }
   // Same snapshot restored by selectWorkspaceSession on an explicit switch.
   localStorage.setItem(SERVER_SESSION, JSON.stringify([connection, tokens, user].map(item => JSON.stringify(item))));
-  syncModelLink();
+  if (replacing) window.location.reload();
+  else syncModelLink();
   return user;
 }
 
@@ -177,7 +197,23 @@ export function storageSwitchError(error: unknown) {
   return 'storageSwitch.failed';
 }
 
-export async function switchLocal(enabled: boolean, openSetup = false) {
+export async function disconnectServer() {
+  const leaveServer = !window.electronAPI.localSession;
+  if (leaveServer) await selectStorage(true);
+  if (modelLinkRetry) clearTimeout(modelLinkRetry);
+  localStorage.removeItem(SERVER_SESSION);
+  try {
+    await window.electronAPI.clearTrustedServer();
+  } finally {
+    if (leaveServer) {
+      // Changing API_BASE here would reload the old sidebar against the default URL.
+      clearStoredConnection();
+      window.location.reload();
+    }
+  }
+}
+
+async function selectStorage(enabled: boolean) {
   checkStorageSwitch();
   if (enabled) {
     // A cold worker can take seconds to start. Recheck before committing the choice.
@@ -185,6 +221,10 @@ export async function switchLocal(enabled: boolean, openSetup = false) {
     checkStorageSwitch();
   }
   await window.electronAPI.switchLocal(enabled);
+}
+
+export async function switchLocal(enabled: boolean, openSetup = false) {
+  await selectStorage(enabled);
   if (!enabled && openSetup) sessionStorage.setItem('chatter_open_server', '1');
   window.location.reload();
 }
@@ -195,10 +235,14 @@ export async function clearServerConnection() {
 }
 
 function resetConnection() {
+  clearStoredConnection();
+  API_BASE = DEFAULT_API_BASE;
+}
+
+function clearStoredConnection() {
   localStorage.removeItem(CONNECTION_KEY);
   localStorage.removeItem('chatter_user');
   clearTokens();
-  API_BASE = DEFAULT_API_BASE;
 }
 
 type Tokens = {

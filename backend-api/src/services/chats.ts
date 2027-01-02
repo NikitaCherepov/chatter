@@ -2809,6 +2809,7 @@ export const removeUser = (userId: number) => {
   db.prepare('DELETE FROM mail_accounts WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM user_plan_quota_periods WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM user_plan_subscriptions WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM account_transfer_ids WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM account_identities WHERE account_id = ?').run(userId);
   db.prepare('DELETE FROM account_namespace_migrations WHERE source_account_id = ? OR target_account_id = ?').run(userId, userId);
   db.prepare('DELETE FROM account_redirects WHERE source_account_id = ? OR target_account_id = ?').run(userId, userId);

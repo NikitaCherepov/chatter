@@ -1,3 +1,4 @@
+import { ChatterArchive } from './ChatterArchive';
 import { StorageRecovery } from './StorageRecovery';
 import { accountScope } from '../lib/storage-identity';
 import { Button as SetupButton } from './UiPrimitives';
@@ -1301,21 +1302,25 @@ export function SettingsModal({
     }
   };
 
+  const refreshImportedData = async () => {
+    invalidateSettingsRead('prompts');
+    await loadPersonas();
+    const { data: promptData } = await reads.prompts.refetch({ throwOnError: true });
+    if (promptData) setPrompts(promptData.prompts);
+    setCustomPrompts(promptData?.custom_prompts || []);
+    setSelectedPromptId(promptData?.selected_prompt_id ?? promptData?.prompts.find(prompt => prompt.is_default === 1)?.id ?? null);
+    window.dispatchEvent(new Event('chatter:personas-changed'));
+    await onAccountChanged?.();
+  };
+
   const handleSillyTavernBackupImport = async () => {
     if (!sillyTavernBackupDialog) return;
     setSillyTavernBackupImporting(true);
     try {
       const { result } = await api.importSillyTavernBackup(sillyTavernBackupDialog.importId, setBackupImportProgress);
-      invalidateSettingsRead('prompts');
       setLastBackupImport(result);
       setSillyTavernBackupDialog(null);
-      await loadPersonas();
-      const { data: promptData } = await reads.prompts.refetch({ throwOnError: true });
-      if (promptData) setPrompts(promptData.prompts);
-      setCustomPrompts(promptData?.custom_prompts || []);
-      setSelectedPromptId(promptData?.selected_prompt_id ?? promptData?.prompts.find(prompt => prompt.is_default === 1)?.id ?? null);
-      window.dispatchEvent(new Event('chatter:personas-changed'));
-      await onAccountChanged?.();
+      await refreshImportedData();
       toast.success(t('settings.data.backup.success', {
         characters: result.characters.created,
         personas: result.personas.created + result.personas.updated,
@@ -2314,6 +2319,7 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.sections.data')}</div>
               <p className={s.connectionsHelp}>{t('settings.data.help')}</p>
 
+              <ChatterArchive onImported={refreshImportedData} />
               <div className={s.voiceSectionTitle}>{t('settings.data.sillyTavern.title')}</div>
               <p className={s.connectionsHelp}>{t('settings.data.sillyTavern.help')}</p>
 

@@ -219,10 +219,29 @@ export const resolveTelegramAccountForUpsert = (telegramId: number) => {
   return allocateAccountId();
 };
 
+// An archive token identifies the row only while that account still owns a live copy.
+// Manual restore can reuse the token after a deletion, including a soft-deleted memory.
+const liveTransferTarget = `CASE kind
+  WHEN 'chat' THEN EXISTS (SELECT 1 FROM user_chats WHERE id = t.local_id AND user_id = t.user_id)
+  WHEN 'message' THEN EXISTS (SELECT 1 FROM chat_messages WHERE id = t.local_id AND user_id = t.user_id)
+  WHEN 'folder' THEN EXISTS (SELECT 1 FROM chat_folders WHERE id = t.local_id AND user_id = t.user_id)
+  WHEN 'agent' THEN EXISTS (SELECT 1 FROM chat_agents WHERE id = t.local_id AND owner_user_id = t.user_id)
+  WHEN 'persona' THEN EXISTS (SELECT 1 FROM personas WHERE id = t.local_id AND user_id = t.user_id)
+  WHEN 'prompt' THEN EXISTS (SELECT 1 FROM user_prompts WHERE id = t.local_id AND user_id = t.user_id)
+  WHEN 'memory' THEN EXISTS (SELECT 1 FROM memory_records WHERE id = t.local_id AND user_id = t.user_id AND deleted_at IS NULL)
+  WHEN 'space' THEN EXISTS (SELECT 1 FROM memory_spaces WHERE id = t.local_id AND user_id = t.user_id AND archived_at IS NULL)
+  WHEN 'image' THEN EXISTS (SELECT 1 FROM media_assets WHERE id = t.local_id AND user_id = t.user_id)
+  ELSE 0 END`;
+
+export const prepareTransferLookup = () => db.prepare(`
+  SELECT local_id FROM account_transfer_ids AS t WHERE user_id=? AND kind=? AND token=? AND ${liveTransferTarget}
+`).pluck();
+
 const moveSimpleOwnership = (sourceAccountId: number, targetAccountId: number) => {
   const tables = [
     'chat_messages',
     'user_chats',
+    'chat_folders',
     'notes',
     'tasks',
     'newspapers',
@@ -250,6 +269,13 @@ const moveSimpleOwnership = (sourceAccountId: number, targetAccountId: number) =
     db.prepare('UPDATE chat_agents SET owner_user_id = ? WHERE owner_user_id = ?')
       .run(targetAccountId, sourceAccountId);
   }
+
+  // Keep the surviving account's mapping on collision unless its copy was deleted.
+  db.prepare(`DELETE FROM account_transfer_ids AS t WHERE user_id = ? AND NOT (${liveTransferTarget})`)
+    .run(targetAccountId);
+  db.prepare(`UPDATE OR IGNORE account_transfer_ids SET user_id = ? WHERE user_id = ?
+    AND kind IN ('chat', 'message', 'folder', 'agent', 'prompt')`).run(targetAccountId, sourceAccountId);
+  db.prepare('DELETE FROM account_transfer_ids WHERE user_id = ?').run(sourceAccountId);
 
   if (tableHasColumn('user_plan_subscriptions', 'user_id')) {
     if (tableHasColumn('user_plan_subscriptions', 'is_current')) {

@@ -46,7 +46,7 @@ const VECTOR_MEMORY_CHUNK_OVERLAP = Math.max(0, Number.parseInt(process.env.VECT
 const VECTOR_MEMORY_GROUP_SIZE = 2;
 const VECTOR_MEMORY_LOG_SUCCESS = `${process.env.VECTOR_MEMORY_LOG_SUCCESS || '0'}`.trim() === '1';
 
-const memoryEmbeddingText = (source: string, text: string) => `[Context: ${source}] ${text}`;
+export const memoryEmbeddingText = (source: string, text: string) => `[Context: ${source}] ${text}`;
 const stripMemoryContextPrefix = (source: string, text: string) => {
   const prefixes = [`[Context: ${source}] `, `[Контекст: ${source}] `];
   const prefix = prefixes.find(candidate => text.startsWith(candidate));
@@ -258,7 +258,7 @@ export const rerankMemoryGroups = async (
     }));
 };
 
-const createEmbeddings = async (
+export const createEmbeddings = async (
   input: string | string[],
   settings = getVectorMemoryRuntimeSettings(),
   chargeContext?: EmbeddingChargeContext,
@@ -350,7 +350,7 @@ const namespacesForSpace = (userId: number, space: MemorySpace) => (
     : [space.namespace_key]
 );
 
-const chunkText = (text: string, chunkSize = VECTOR_MEMORY_CHUNK_SIZE, overlap = VECTOR_MEMORY_CHUNK_OVERLAP): string[] => {
+export const chunkText = (text: string, chunkSize = VECTOR_MEMORY_CHUNK_SIZE, overlap = VECTOR_MEMORY_CHUNK_OVERLAP): string[] => {
   const chunks: string[] = [];
   const paragraphs = text.split(/\n\n+/);
   let currentChunk = '';

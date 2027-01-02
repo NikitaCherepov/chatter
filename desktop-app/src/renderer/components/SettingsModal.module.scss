@@ -1135,6 +1135,11 @@
   line-height: 1.45;
 }
 
+.dataImportCard[data-chatter-archive] .dataImportActions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .dataImportActions {
   display: flex;
   flex: 0 0 auto;
@@ -1211,3 +1216,26 @@
 
 .settingsPanelHost > * { @include motion.reveal(5px); }
 .closeBtn { @include motion.icon; }
+
+.overlay[data-server-dialog] { z-index: 200; }
+.serverDialog {
+  position: relative;
+  width: min(590px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: var(--appearance-radius, 12px);
+  box-shadow: var(--shadow-modal);
+}
+.serverBody {
+  padding: 18px 20px;
+  font-size: calc(14px * var(--appearance-ui-scale, 1));
+  strong { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+}
+.serverActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+}

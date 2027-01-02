@@ -1479,6 +1479,15 @@ db.exec("CREATE INDEX IF NOT EXISTS idx_utu_created_at ON user_token_usage(creat
 // Memory spaces are logical collections. Pinecone maps them to namespaces;
 // the local backend maps them to memory_space_id rows in SQLite.
 db.exec(`
+  CREATE TABLE IF NOT EXISTS account_transfer_ids (
+    user_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    token TEXT NOT NULL,
+    local_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, kind, token)
+  );
+  CREATE INDEX IF NOT EXISTS idx_transfer_local ON account_transfer_ids(user_id, kind, local_id);
+
   CREATE TABLE IF NOT EXISTS personas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,

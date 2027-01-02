@@ -126,10 +126,10 @@ declare global {
       onModelLinkExpired: (callback: () => void) => () => void;
       prepareLocal: () => Promise<void>;
       recoverStorage: (base: string, target: string, mcp: boolean) => Promise<number>;
-      switchLocal: (enabled: boolean) => Promise<void>;
+      switchLocal: (enabled: boolean, replacement?: string) => Promise<void>;
       localSession?: () => Promise<import('./api').ServerConnection & { tokens: Parameters<typeof import('./api').saveTokens>[0] }>;
       manageLocalModels: (method: string, route: string, body?: string) => Promise<{ status: number; data: any }>;
-      serverAuth: (server: string, key: string, action: string, body?: string) => Promise<{ status: number; data: Record<string, unknown> }>;
+      serverAuth: (server: string, key: string, action: string, body?: string, switchOnLogin?: boolean) => Promise<{ status: number; data: Record<string, unknown> }>;
       authorizeServer: (server: string, key: string, forceValidation?: boolean) => Promise<{ apiBase: string; reloadRequired: boolean }>;
       clearTrustedServer: () => Promise<{ reloadRequired: boolean }>;
       browserGetState: () => Promise<BrowserTabsState>;
@@ -186,7 +186,7 @@ declare global {
       onToolWindowClosed: (callback: (payload: { toolId: string }) => void) => () => void;
       onAvatarState: (callback: (payload: unknown) => void) => () => void;
       showMessageFile?: (url: string) => Promise<boolean>;
-      saveRemoteFile: (fileName: string, url: string) => Promise<{ canceled: boolean; filePath?: string }>;
+      saveRemoteFile: (fileName: string, url: string, archive?: { access: string; key: string }) => Promise<{ canceled: boolean; filePath?: string; error?: string }>;
       saveFile: (fileName: string, data: ArrayBuffer) => Promise<{ canceled: boolean; filePath?: string }>;
       setZoomLevel: (level: number) => Promise<void>;
       getZoomFactor: () => number;

@@ -207,6 +207,7 @@ import { registerIntuitionRoutes } from './services/intuition-routes.js';
 import { registerAutoConfirmationRoutes } from './services/auto-confirmation-routes.js';
 import { registerThemeLibraryRoutes } from './services/theme-library-routes.js';
 import { contextSettings, saveContextSettings } from './services/context-settings.js';
+import { registerTransferRoutes } from './services/user-transfer.js';
 import { preferDecision, decisionPanelSettings, saveDecisionPanelSettings, getDecisionSettings, decisionKeyUsage, replaceDecisionKey } from './services/decision-settings.js';
 import { runDecision } from './services/decision-runner.js';
 import { registerPlayerInstructionRoutes } from './services/player-instructions-routes.js';
@@ -2170,6 +2171,8 @@ app.get('/api/v1/account/quota', (req: AuthedRequest, res) => {
 const accountIdFromRequest = (req: AuthedRequest): number => {
   return resolveAccountId(req.authUserId!);
 };
+
+registerTransferRoutes(app, accountIdFromRequest);
 
 app.post('/api/v1/vector-memory/chunks', async (req: AuthedRequest, res) => {
   if (!BACKEND_VECTOR_MEMORY_API_ENABLED) {

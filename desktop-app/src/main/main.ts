@@ -3015,18 +3015,34 @@ function createWindow() {
   });
 
   // Stream server attachments to disk without copying them through renderer IPC.
-  ipcMain.handle('save-remote-file', async (event, fileName: string, source: string) => {
+  ipcMain.handle('save-remote-file', async (event, fileName: string, source: string, archive?: { access: string; key: string }) => {
     assertTrustedIpcSender(event);
     if (!mainWindow) return { canceled: true };
     if (typeof source !== 'string' || source.length > 16384 || typeof fileName !== 'string' || fileName.length > 255) throw new Error('invalid_download');
     const url = new URL(source);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
-      || url.origin !== (trustedServerOrigin || 'http://127.0.0.1:3050') || !/^\/(?:.*\/)?api\/v1\/attachments\/[^/]+$/.test(url.pathname)) throw new Error('untrusted_download');
+      || url.origin !== (trustedServerOrigin || 'http://127.0.0.1:3050')) throw new Error('untrusted_download');
+    if (archive) {
+      if (event.senderFrame !== mainWindow.webContents.mainFrame || url.origin !== trustedServerOrigin ||
+          !url.pathname.endsWith('/api/v1/data/chatter/export') || url.search || url.hash ||
+          typeof archive.access !== 'string' || typeof archive.key !== 'string') throw Error('untrusted_download');
+    } else if (!/^\/(?:.*\/)?api\/v1\/attachments\/[^/]+$/.test(url.pathname)) throw Error('untrusted_download');
     const chosen = await dialog.showSaveDialog(mainWindow, { defaultPath: path.basename(fileName), filters: [{ name: 'All files', extensions: ['*'] }] });
     if (chosen.canceled || !chosen.filePath) return { canceled: true };
     const temporary = chosen.filePath + '.chatter-' + randomUUID() + '.part';
     try {
-      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30 * 60 * 1000) });
+      const response = await fetch(url, {
+        redirect: 'error', signal: AbortSignal.timeout(30 * 60 * 1000),
+        headers: archive ? { Authorization: 'Bearer ' + archive.access, 'X-Chatter-Server-Key': archive.key } : undefined,
+      });
+      if (archive && response.ok && !/^application\/(?:zip|x-zip-compressed|octet-stream)\b/i.test(response.headers.get('content-type') ?? '')) {
+        await response.body?.cancel();
+        return { canceled: false, error: 'transfer_failed' };
+      }
+      if (archive && !response.ok) {
+        const failure = await response.json().catch(() => null) as { error?: string } | null;
+        return { canceled: false, error: failure?.error || 'transfer_failed' };
+      }
       if (!response.ok || !response.body) throw new Error('download_failed_' + response.status);
       await pipeline(Readable.fromWeb(response.body as any), fs.createWriteStream(temporary, { flags: 'wx' }));
       await fs.promises.rename(temporary, chosen.filePath);
@@ -4553,12 +4569,17 @@ function registerLocalSession() {
 
   // Authenticate a second workspace without giving the local renderer network
   // access to the remote origin or replacing the active worker's credentials.
-  let pendingServer: { apiBase: string; key: string } | undefined;
+  let pendingServer: { apiBase: string; key: string; authorizedOrigin?: string } | undefined;
   const authActions = new Set(['login', 'register', 'forgot-password', 'verify-reset-code', 'reset-password']);
-  ipcMain.handle('local:server-auth', async (event, server: string, key: string, action: string, body?: string) => {
+  const assertWorkspaceIdle = () => {
+    if (detachedToolWindows.size || terminals.active) throw Error('storage_windows');
+    if (voiceTray || speechBusy()) throw Error('storage_voice');
+  };
+  ipcMain.handle('local:server-auth', async (event, server: string, key: string, action: string, body?: string, switchOnLogin = false) => {
     assertLocalSender(event);
-    if (!localActive || switchingLocal || event.senderFrame !== mainWindow?.webContents.mainFrame)
+    if (switchingLocal || event.senderFrame !== mainWindow?.webContents.mainFrame)
       throw Error('untrusted_local_session');
+    const startedLocal = localActive;
     const { apiBase, origin } = normalizeServerUrl(server);
     const url = new URL(apiBase);
     if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
@@ -4572,16 +4593,22 @@ function registerLocalSession() {
     const target = pendingServer;
     if (!target || target.apiBase !== apiBase || target.key !== key || !authActions.has(action) || typeof body !== 'string')
       throw Error('invalid_connection_link');
+    if (switchOnLogin) assertWorkspaceIdle();
     const response = await fetch(apiBase + '/api/v1/auth/' + action, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), body,
       headers: { 'X-Chatter-Server-Key': key, 'Content-Type': 'application/json' },
     });
     const data = await response.json();
-    if (!localActive || switchingLocal || target !== pendingServer) throw Error('invalid_local_switch');
+    if (startedLocal !== localActive || switchingLocal || target !== pendingServer) throw Error('invalid_local_switch');
     if (response.ok && (action === 'login' || action === 'register')) {
       if (!data?.user?.id || !data.access_token || !data.refresh_token) throw Error('invalid_server_response');
-      saveTrustedServerOrigin(origin);
-      pendingServer = undefined;
+      if (localActive && !switchOnLogin) {
+        saveTrustedServerOrigin(origin);
+        pendingServer = undefined;
+      } else {
+        // Keep the current origin until the workspace can actually switch.
+        target.authorizedOrigin = origin;
+      }
     }
     return { status: response.status, data };
   });
@@ -4604,15 +4631,21 @@ function registerLocalSession() {
     assertLocalSender(event);
     await ensureLocalBackend();
   });
-  ipcMain.handle('local:switch', async (event, enabled: boolean) => {
+  ipcMain.handle('local:switch', async (event, enabled: boolean, replacement?: string) => {
     assertLocalSender(event);
     if (switchingLocal || typeof enabled !== 'boolean') throw Error('invalid_local_switch');
     switchingLocal = true;
     try {
       const backend = enabled ? await localBackend : undefined;
       if (enabled && !backend) throw Error('local_backend_unavailable');
-      if (detachedToolWindows.size || terminals.active) throw Error('storage_windows');
-      if (voiceTray || speechBusy()) throw Error('storage_voice');
+      assertWorkspaceIdle();
+      if (replacement !== undefined) {
+        if (enabled || event.senderFrame !== mainWindow?.webContents.mainFrame ||
+            !pendingServer?.authorizedOrigin || pendingServer.apiBase !== replacement) throw Error('invalid_local_switch');
+        await (await localBackend)?.link.connect(null);
+        saveTrustedServerOrigin(pendingServer.authorizedOrigin);
+      }
+      pendingServer = undefined;
       rememberLocal(enabled);
       localActive = enabled;
       if (backend) trustedServerOrigin = backend.apiBase;
@@ -4782,9 +4815,12 @@ ipcMain.handle('chatgpt:connect', async (event, input: { apiBase: string; access
   try { return await connectChatGptOnDesktop({ ...input, apiBase: target.apiBase }, url => shell.openExternal(url)); }
   finally { chatGptSignInRunning = false; }
 });
-ipcMain.handle('security:clear-server', (event) => {
+ipcMain.handle('security:clear-server', async (event) => {
   assertTrustedIpcSender(event);
-  trustedServerOrigin = null;
+  if (localActive) {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame) throw Error('untrusted_local_session');
+    await (await localBackend)?.link.connect(null);
+  } else trustedServerOrigin = null;
   try {
     fs.rmSync(getTrustedServerPath(), { force: true });
   } catch {}
