@@ -1,4 +1,4 @@
-import { LocalServiceSelect } from './LocalServicePackages';
+import { DecisionPreference } from './LocalServicePackages';
 import { Loader } from './Loader';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,7 +35,7 @@ function Chevron({ open = false }: { open?: boolean }) {
   );
 }
 
-export function IntuitionSettings({ chatId }: { chatId?: number }) {
+export function IntuitionSettings({ chatId, onConfigure }: { chatId?: number; onConfigure?: () => void }) {
   const { t } = useTranslation();
   const { query, save } = useIntuitionSettings(chatId);
   const config = query.data;
@@ -46,6 +46,7 @@ export function IntuitionSettings({ chatId }: { chatId?: number }) {
     <IntuitionEditor
       key={String(chatId) + ':' + config.revision}
       data={config}
+      onConfigure={onConfigure}
       chatId={chatId}
       reload={() => void query.refetch()}
       save={async (settings) => {
@@ -91,11 +92,13 @@ export function IntuitionSettings({ chatId }: { chatId?: number }) {
 
 function IntuitionEditor({
   data,
+  onConfigure,
   chatId,
   save,
   reload,
 }: {
   data: IntuitionConfig;
+  onConfigure?: () => void;
   chatId?: number;
   save: (settings: Settings) => Promise<unknown>;
   reload: () => void;
@@ -156,8 +159,7 @@ function IntuitionEditor({
             </header>
           )}
           {chatId ? !data.available && <p className={s.notice} role="note">{t('intuition.notConfigured')}</p> :
-            <LocalServiceSelect role="decision" decision={data.decision} fallback={!data.available &&
-              <p className={s.notice} role="note">{t('intuition.notConfigured')}</p>} />}
+            <DecisionPreference choice={data.decision} available={data.available} onConfigure={changed ? () => toast.info(t('intuition.unsaved')) : onConfigure} />}
           <div className={s.preferences}>
             {chatId ? (
               <label className={s.field}>

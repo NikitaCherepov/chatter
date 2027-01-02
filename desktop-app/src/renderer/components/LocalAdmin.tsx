@@ -63,11 +63,11 @@ function CatalogCheck({ provider }: { provider: Provider }) {
   </div>;
 }
 
-export default function LocalAdmin({ onModels, children }: { onModels: () => void; children?: React.ReactNode }) {
+export default function LocalAdmin({ onModels, children, openAssignments }: { openAssignments?: boolean; onModels: () => void; children?: React.ReactNode }) {
   const { t } = useTranslation();
   const { apiFetch } = useApi();
   const fullPanel = !!window.electronAPI.localSession;
-  const [view, setView] = useState<View>({ page: 'connections' });
+  const [view, setView] = useState<View>({ page: openAssignments ? 'assignments' : 'connections' });
   const [data, setData] = useState<Awaited<ReturnType<typeof load>>>();
   const [error, setError] = useState('');
   const [reload, refresh] = useState(0);

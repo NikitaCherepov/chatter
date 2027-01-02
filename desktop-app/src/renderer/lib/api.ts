@@ -501,6 +501,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestInit = {}, sc
 }
 
 export type DecisionChoice = {
+  connected?: boolean;
   own?: string;
   peer?: { id: string; model: string };
   preferred: string | null;

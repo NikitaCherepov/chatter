@@ -75,11 +75,14 @@ export function decisionChoice(userId: number) {
 
 export function decisionConfig(userId: number) {
   const { own, peer, preferred, available } = decisionChoice(userId);
-  return { available, decision: { own, preferred, peer: peer && { id: peer.id, model: peer.model } } };
+  return { available, decision: { connected: Boolean(linkedCatalog(userId)), own, preferred, peer: peer && { id: peer.id, model: peer.model } } };
 }
 
 export function preferDecision(userId: number, id: unknown) {
-  if (id !== null && (typeof id !== 'string' || decisionChoice(userId).peer?.id !== id)) return false;
+  if (id !== null) {
+    const { own, peer } = decisionChoice(userId);
+    if (id === 'own' ? !own : typeof id !== 'string' || peer?.id !== id) return false;
+  }
   db.prepare('UPDATE users SET preferred_decision = ? WHERE id = ?').run(id, userId);
   return true;
 }

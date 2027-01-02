@@ -264,7 +264,13 @@ export function SettingsModal({
     selectTarget();
   };
   const { panelRef, selectTarget, unavailable } = useSettingsSearchTarget(section);
+  const [openAssignments, setOpenAssignments] = useState(false);
+  const configureDecision = () => {
+    selectSettingsSection('admin');
+    setOpenAssignments(true);
+  };
   const selectSettingsSection = (next: Section, result?: SettingsSearchResult) => {
+    setOpenAssignments(false);
     if (next !== section) setImportedProfile(undefined);
     setSection(next);
     selectTarget(result);
@@ -1956,8 +1962,8 @@ export function SettingsModal({
           )}
 
           {section === 'memory' && <GlobalMemorySettings />}
-          {section === 'intuition' && <IntuitionSettings />}
-          {section === 'autoConfirmation' && <AutoConfirmationSettings />}
+          {section === 'intuition' && <IntuitionSettings onConfigure={configureDecision} />}
+          {section === 'autoConfirmation' && <AutoConfirmationSettings onConfigure={configureDecision} />}
 
           {section === 'connections' && (
             <div className={s.panel}>
@@ -2896,7 +2902,7 @@ export function SettingsModal({
 
           {section === 'admin' && canOpenAdmin && (
             window.electronAPI?.localAvailable ? <ApiContext.Provider value={localApi}>
-              <LocalAdmin key={appScope} onModels={() => selectSettingsSection('models')}>
+              <LocalAdmin key={appScope} openAssignments={openAssignments} onModels={() => selectSettingsSection('models')}>
                 {!window.electronAPI.localSession && isAdmin && <ApiContext.Provider value={activeApi}>
                   <ChatGptSettings />
                 </ApiContext.Provider>}

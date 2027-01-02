@@ -1,4 +1,4 @@
-import { LocalServiceSelect } from './LocalServicePackages';
+import { DecisionPreference } from './LocalServicePackages';
 import { Loader } from './Loader';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,7 +21,7 @@ import rows from './RestrictionsSettings.module.scss';
 import toggle from './MemoryPopover.module.scss';
 import s from './AutoConfirmationSettings.module.scss';
 
-export function AutoConfirmationSettings({ serverId }: { serverId?: number }) {
+export function AutoConfirmationSettings({ serverId, onConfigure }: { serverId?: number; onConfigure?: () => void }) {
   const { t } = useTranslation();
   const id = useId();
   const { query, save } = useAutoConfirmation();
@@ -131,8 +131,7 @@ export function AutoConfirmationSettings({ serverId }: { serverId?: number }) {
           <header className={layout.heading}>
             <h3 className={shared.panelTitle}>{t('autoConfirmation.title')}</h3>
           </header>
-          <LocalServiceSelect role="decision" decision={config.decision} fallback={!config.available &&
-            <p className={layout.notice}>{t('autoConfirmation.unavailable')}</p>} />
+          <DecisionPreference choice={config.decision} available={config.available} onConfigure={onConfigure} />
           <section className={`${rows.group} ${s.commands}`} aria-labelledby={id + '-commands'}>
             <h3 id={id + '-commands'}>{t('autoConfirmation.commands')}</h3>
             {(['pc', 'servers'] as ApprovalScope[]).map((scope) => {

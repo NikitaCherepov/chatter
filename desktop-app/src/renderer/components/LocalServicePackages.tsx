@@ -20,34 +20,57 @@ const packages = {
   embeddings: { id: 'e5-small', name: 'Multilingual E5 Small', path: 'vector-memory' },
 } as const;
 type Role = keyof typeof packages;
-type Props = { decision?: DecisionChoice; role: Role; compact?: boolean; disabled?: boolean; fallback?: ReactNode };
+type Props = { role: Role; compact?: boolean; disabled?: boolean; fallback?: ReactNode };
 type Service = { enabled?: boolean; source?: string; provider: string; model: string; hasApiKey: boolean };
 type Collection = { collectionName: string; status: string; provider: string; model: string; baseUrl: string; apiKeyId: number | null };
 const statusKey = ['local-model-packages', 'status'] as const;
 const actionKey = ['local-model-packages', 'action'] as const;
 
-export function LocalServiceSelect({ fallback, decision, ...props }: Props) {
+export function LocalServiceSelect({ fallback, ...props }: Props) {
   const { user } = useAuth();
   const pc = window.electronAPI?.localSession;
   const manage = typeof window.electronAPI?.localModelPackageStatus === 'function' &&
     (pc ? user?.is_admin === 1 || user?.role === 'admin' : props.compact && props.role === 'decision');
-  return <>
-    {decision && (decision.peer || decision.preferred) && <DecisionPreference choice={decision} />}
-    {manage ? <ServiceField decision={decision} {...props} /> : fallback}
-  </>;
+  return manage ? <ServiceField {...props} /> : <>{fallback}</>;
 }
 
-function DecisionPreference({ choice }: { choice: DecisionChoice }) {
+export function DecisionPreference({ choice, available, onConfigure }: {
+  choice?: DecisionChoice; available: boolean; onConfigure?: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const { own, preferred, peer } = choice;
+  const { own, preferred, peer, connected } = choice ?? {};
   const pc = !!window.electronAPI?.localSession;
-  const here = t(pc ? 'storageSwitch.local' : 'storageSwitch.server');
-  const there = t(pc ? 'storageSwitch.server' : 'storageSwitch.local');
-  const offline = preferred && preferred !== peer?.id;
-  const options: SelectOption[] = [{ value: '', label: t('modelManager.decisionDefault') + ' · ' + here + (own ? ' · ' + own : '') }];
-  if (offline) options.push({ value: preferred, disabled: true, label: there + ' · ' + t('modelManager.decisionOffline') });
-  if (peer) options.push({ value: peer.id, label: there + ' · ' + peer.model });
+  const local = t('storageSwitch.local');
+  const server = t('storageSwitch.server');
+  const here = pc ? local : server;
+  const there = pc ? server : local;
+  const missing = t('modelManager.decisionUnset');
+  const unavailable = t('modelManager.decisionUnavailable');
+  const native = own || (!choice && available ? t('modelManager.decisionCurrent') : missing);
+  const peerStatus = connected === false
+    ? t(pc ? 'modelManager.decisionDisconnected' : 'modelManager.decisionOffline')
+    : connected ? missing : unavailable;
+  const offline = preferred && preferred !== 'own' && preferred !== peer?.id;
+  const options: SelectOption[] = [
+    { value: '', label: [t('modelManager.decisionDefault'), here, native].join(' · ') },
+  ];
+  for (const source of ['pc', 'server']) {
+    const isPc = source === 'pc';
+    const current = isPc === pc;
+    const model = current ? own : peer?.model;
+    const label = isPc ? local : server;
+    const status = current ? native : peerStatus;
+    options.push({
+      value: current ? 'own' : peer?.id ?? (offline ? preferred : 'missing'),
+      label: label + ' · ' + (model || status),
+      disabled: !model,
+      hint: !isPc && !model && status === missing ? t('modelManager.decisionAdmin') : undefined,
+    });
+  }
+  if (offline && peer) options.push({ value: preferred, label: there + ' · ' + unavailable, disabled: true });
+  if (window.electronAPI?.localAvailable && onConfigure)
+    options.push({ value: 'configure', label: t('modelManager.decisionConfigure') + ' →' });
   const save = useMutation({
     networkMode: 'always',
     mutationFn: (id: string) => apiFetch('/api/v1/user/preferred-decision', {
@@ -65,11 +88,14 @@ function DecisionPreference({ choice }: { choice: DecisionChoice }) {
       <small>{t('modelManager.decisionScope')}{offline && own ? ' · ' + here + ' · ' + own : ''}</small>
     </div>
     <Select floating ariaLabel={label} options={options} disabled={save.isPending}
-      value={preferred ?? ''} onChange={id => save.mutate(id)} />
+      value={preferred ?? ''} onChange={id => {
+        if (id === 'configure') onConfigure?.();
+        else if (id !== (preferred ?? '')) save.mutate(id);
+      }} />
   </div>;
 }
 
-function ServiceField({ role, compact, disabled, decision }: Props) {
+function ServiceField({ role, compact, disabled }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const invalidateMemory = useInvalidateMemory();
@@ -146,8 +172,7 @@ function ServiceField({ role, compact, disabled, decision }: Props) {
   const managing = jobs.some(job => job !== 'install');
   const unavailable = item?.runtimeAvailable === false;
   const active = local ? id : info?.enabled === false ? 'off' : info?.hasApiKey ? 'external' : '';
-  const label = (decision?.peer || decision?.preferred ? t('storageSwitch.local') + ' · ' : '') +
-    t('modelManager.' + (compact ? role : memory ? 'memoryModel' : 'decisionModel'));
+  const label = t('modelManager.' + (compact ? role : memory ? 'memoryModel' : 'decisionModel'));
   const options: SelectOption[] = [{
     value: id, label: name, disabled: unavailable, hint: t('modelManager.onDevice'),
     badge: item && {
